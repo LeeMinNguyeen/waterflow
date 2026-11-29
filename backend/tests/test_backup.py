@@ -375,6 +375,53 @@ def test_the_request_is_copied_not_moved_and_only_a_plain_file_is_taken(tmp_path
     assert os.stat(where / "request.dump").st_uid == os.geteuid()
 
 
+def test_a_request_bigger_than_an_upload_can_be_is_refused_and_leaves_nothing(tmp_path):
+    """A sparse file uses no disk: copied, it would fill the backups volume."""
+    from app.jobs import restore as web_restore
+    backups = tmp_path / "backups"
+    inbox = backups / "restore"
+    inbox.mkdir(parents=True)
+    where = web_restore.state(str(backups))
+    for name, limit in (("request.dump", web_restore.MAX_DUMP), ("purged_accounts.jsonl", web_restore.MAX_PURGED)):
+        (inbox / "request.dump").write_bytes(b"PGDMP")
+        with open(inbox / name, "r+b" if name == "request.dump" else "wb") as f:
+            f.truncate(limit + 1)
+        with pytest.raises(web_restore.RestoreError):
+            web_restore._take(str(backups), where)
+        assert not any(os.path.lexists(d / n) for d in (where, inbox) for n in ("request.dump", "purged_accounts.jsonl"))
+
+
+def test_a_file_that_says_its_small_is_still_copied_only_up_to_the_limit(tmp_path):
+    from app.jobs import restore as web_restore
+    assert os.stat("/proc/self/status").st_size == 0
+    assert web_restore._copy_in(Path("/proc/self/status"), tmp_path / "copy", 100) is False
+    assert not (tmp_path / "copy").exists()
+    assert web_restore._copy_in(Path("/proc/self/status"), tmp_path / "copy", 1 << 20) is True
+
+
+def test_a_status_that_cant_be_written_doesnt_stop_the_server(tmp_path):
+    from app.jobs import restore as web_restore
+    backups = tmp_path / "backups"
+    (backups / "restore" / "request.dump").mkdir(parents=True)
+    (web_restore.state(str(backups)) / web_restore.STATUS).mkdir()
+    assert web_restore.restore_if_requested("postgresql://unused", str(backups)) == "failed"
+
+
+def test_a_purged_line_is_kept_only_as_the_purge_job_writes_it():
+    """Python reads more forms of a uuid than Postgres does (urn:uuid:...): one that Postgres refuses would break
+    every later repurge."""
+    from app.jobs import restore as web_restore
+    good, at = "2a2b2c2d-2222-2222-2222-222222222222", "2026-10-20T00:00:00Z"
+    line = json.dumps({"user_id": good, "purged_at": at})
+    assert web_restore._purged_line(line) == line
+    assert web_restore._purged_line(json.dumps({"purged_at": at, "user_id": good, "more": [1]})) == line
+    for bad in (f"urn:uuid:{good}", "{" + good + "}", good.upper(), good.replace("-", ""), "x", 5, None):
+        assert web_restore._purged_line(json.dumps({"user_id": bad, "purged_at": at})) is None
+    for other in (json.dumps({"user_id": good}), json.dumps({"user_id": good, "purged_at": 5}), "[1]", "not json", "",
+                  "[" * 100_000 + "]" * 100_000):
+        assert web_restore._purged_line(other) is None
+
+
 def test_pruning_skips_a_name_that_only_looks_like_a_backup(tmp_path):
     from datetime import datetime, timezone
     from app.jobs import backup

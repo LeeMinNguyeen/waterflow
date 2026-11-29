@@ -27,8 +27,7 @@ from app.jobs import backup, restore
 
 router = APIRouter()
 
-MAX_DUMP = 100 * 2**20
-MAX_PURGED = 10 * 2**20
+MAX_DUMP, MAX_PURGED = restore.MAX_DUMP, restore.MAX_PURGED
 
 
 def stop_server() -> None:

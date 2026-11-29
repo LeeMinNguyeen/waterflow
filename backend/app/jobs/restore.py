@@ -17,7 +17,6 @@ import contextlib
 import json
 import os
 import re
-import shutil
 import stat
 import subprocess
 import tempfile
@@ -33,6 +32,8 @@ from app.jobs import account_deletion, backup, migrate
 
 REQUEST = "request.dump"
 PURGED = "purged_accounts.jsonl"
+MAX_DUMP = 100 * 2**20
+MAX_PURGED = 10 * 2**20
 STATUS = "status"
 SAFETY = "safety"
 KEEP = "keep"                            # names a backup a failed put-back left to restore by hand; kept from pruning
@@ -68,9 +69,10 @@ def _plain_own(path: Path, owner: int | None = None) -> bool:
     return stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and (owner is None or st.st_uid == owner)
 
 
-def _copy_in(source: Path, target: Path) -> bool:
+def _copy_in(source: Path, target: Path, limit: int) -> bool:
     """Reads the API's entry once, through a handle checked to be a plain file (the API can swap the name between a
-    check and a use), into a new file of the launcher's own. False, and nothing made, for anything else."""
+    check and a use), into a new file of the launcher's own. False, and nothing made, for anything else or for more
+    than limit bytes (a sparse file says it's big and uses no disk; a growing one says it's small)."""
     try:
         fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
@@ -79,11 +81,21 @@ def _copy_in(source: Path, target: Path) -> bool:
         return False
     try:
         st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size > limit:
             return False
         out = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
-        with os.fdopen(out, "wb") as dst, os.fdopen(os.dup(fd), "rb") as src:
-            shutil.copyfileobj(src, dst)
+        try:
+            left = limit + 1
+            with os.fdopen(out, "wb") as dst, os.fdopen(os.dup(fd), "rb") as src:
+                while left and (chunk := src.read(min(left, 2**20))):
+                    dst.write(chunk)
+                    left -= len(chunk)
+        except BaseException:
+            _remove(target)
+            raise
+        if not left:
+            _remove(target)
+            return False
         return True
     finally:
         os.close(fd)
@@ -95,13 +107,17 @@ def _take(backup_dir: str, where: Path) -> None:
     inbox = folder(backup_dir)
     for name in (REQUEST, PURGED):
         _remove(where / name)
-    taken = [_copy_in(inbox / name, where / name) for name in (REQUEST, PURGED)]
-    for name in (REQUEST, PURGED):
-        _remove(inbox / name)
-    if not all(taken) or not (where / REQUEST).exists():
+    taken = False
+    try:
+        copied = [_copy_in(inbox / REQUEST, where / REQUEST, MAX_DUMP), _copy_in(inbox / PURGED, where / PURGED, MAX_PURGED)]
+        taken = all(copied) and (where / REQUEST).exists()
+    finally:
         for name in (REQUEST, PURGED):
-            _remove(where / name)
-        raise RestoreError("the upload is not a plain file")
+            _remove(inbox / name)
+            if not taken:
+                _remove(where / name)
+    if not taken:
+        raise RestoreError("the upload is missing, too big or not a plain file")
 
 
 def _remove(path: Path) -> None:
@@ -241,13 +257,17 @@ def _sign_everyone_out(url: str) -> None:
             conn.execute("update public.instance_settings set signup = 'invite'")
 
 
-def _purged_line(line: str) -> bool:
-    """One the purged list can hold: a JSON object naming an account (the purge job reads every line back)."""
+def _purged_line(line: str) -> str | None:
+    """The line as the purge job writes it, when it names an account in the form Postgres reads; None otherwise. The
+    purge job reads every line back, and one bad id fails every later repurge."""
     try:
         record = json.loads(line)
-        return isinstance(record, dict) and bool(uuid.UUID(str(record.get("user_id"))))
-    except ValueError:
-        return False
+        user_id, at = record["user_id"], record["purged_at"]
+        if isinstance(user_id, str) and isinstance(at, str) and str(uuid.UUID(user_id)) == user_id:
+            return json.dumps({"user_id": user_id, "purged_at": at})
+    except Exception:
+        pass
+    return None
 
 
 def _apply(url: str, path: str, purged: Path | None, purge_log: str, sign_out: bool = True) -> None:
@@ -257,14 +277,15 @@ def _apply(url: str, path: str, purged: Path | None, purge_log: str, sign_out: b
         _sign_everyone_out(url)
     if purged and purged.exists():
         have = set(Path(purge_log).read_text().split("\n")) if os.path.exists(purge_log) else set()
-        lines = [x for x in dict.fromkeys(purged.read_text(errors="replace").split("\n")) if _purged_line(x) and x not in have]
+        lines = [x for x in dict.fromkeys(map(_purged_line, purged.read_text(errors="replace").split("\n"))) if x and x not in have]
         if lines:
             users.append_own(Path(purge_log), "\n".join(lines) + "\n")
     _repurge(url, purge_log)
 
 
 def _record(where: Path, status: str, detail: str | None = None) -> None:
-    (where / STATUS).write_text(json.dumps({"status": status, "at": datetime.now(timezone.utc).isoformat(), "detail": detail}))
+    with contextlib.suppress(OSError):                  # a full disk mustn't stop the server starting
+        (where / STATUS).write_text(json.dumps({"status": status, "at": datetime.now(timezone.utc).isoformat(), "detail": detail}))
 
 
 def _name_safety(where: Path, before: str) -> None:
