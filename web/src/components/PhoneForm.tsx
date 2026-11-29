@@ -12,20 +12,22 @@ import { useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Category } from '../lib/api'
 
-export function Sheet({ open, title, onClose, done, children }: {
-  open: boolean; title: string; onClose: () => void; done?: () => void; children: ReactNode
+// tall: for sheets typed into. A phone's keyboard covers the page instead of shrinking it: one height, and room
+// under the list, keep the rows reachable above the keyboard.
+export function Sheet({ open, title, onClose, done, tall = false, children }: {
+  open: boolean; title: string; onClose: () => void; done?: () => void; tall?: boolean; children: ReactNode
 }) {
   const { t } = useTranslation()
   const id = useId()
   return (
     <Drawer anchor="bottom" open={open} onClose={onClose} sx={{ zIndex: (theme) => theme.zIndex.modal + 1 }}
       slotProps={{ paper: { role: 'dialog', 'aria-labelledby': id, sx: { borderTopLeftRadius: 14, borderTopRightRadius: 14, maxHeight: '85dvh',
-        pb: 'env(safe-area-inset-bottom)' } } }}>
+        ...(tall && { height: '85dvh' }), pb: 'env(safe-area-inset-bottom)' } } }}>
       <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', px: 2.5, pt: 2.5, pb: 1 }}>
         <Typography id={id} sx={{ fontSize: 20, fontWeight: 600 }}>{title}</Typography>
         {done && <Button onClick={done} sx={{ color: 'primary.main', fontWeight: 600 }}>{t('common.done')}</Button>}
       </Stack>
-      <Box sx={{ overflowY: 'auto', px: 2.5, pb: 2 }}>{children}</Box>
+      <Box sx={{ overflowY: 'auto', px: 2.5, pb: tall ? '45dvh' : 2 }}>{children}</Box>
     </Drawer>
   )
 }
@@ -66,7 +68,12 @@ export function CategoryPills({ rows, value, onChange, color, noneLabel, disable
   rows: Row[]; value: string; onChange: (id: string) => void; color: string; noneLabel: string; disabled?: boolean
 }) {
   const { t } = useTranslation()
-  const [sheet, setSheet] = useState<'all' | string | null>(null)
+  const [sheet, setSheet] = useState<'all' | string>('all')
+  const [open, setOpen] = useState(false)
+  const show = (which: 'all' | string) => {
+    setSheet(which)
+    setOpen(true)
+  }
   const [search, setSearch] = useState('')
   const tops = rows.filter((r) => r.depth === 0)
   const branch = (topId: string) => {
@@ -79,12 +86,12 @@ export function CategoryPills({ rows, value, onChange, color, noneLabel, disable
   const chosenTop = value ? topOf(value) : undefined
   const pick = (id: string) => {
     onChange(id)
-    setSheet(null)
+    setOpen(false)
     setSearch('')
   }
   const sheetRows = sheet === 'all'
     ? rows.filter((r) => r.path.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
-    : sheet ? branch(sheet) : []
+    : branch(sheet)
 
   return (
     <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1.25 }}>
@@ -94,11 +101,11 @@ export function CategoryPills({ rows, value, onChange, color, noneLabel, disable
         return (
           <Box key={c.id} sx={{ position: 'relative', minWidth: 0 }}>
             <Pill look="outlined" color={color} selected={on} aria-pressed={on} disabled={disabled} sx={{ width: '100%' }}
-              onClick={() => (on && children ? setSheet(c.id) : onChange(c.id))}>
+              onClick={() => (on && children ? show(c.id) : onChange(c.id))}>
               {on && chosen ? chosen.category.name : c.name}
             </Pill>
             {on && children && !disabled && (
-              <IconButton size="small" aria-label={t('txn.subcategoriesOf', { name: c.name })} onClick={() => setSheet(c.id)}
+              <IconButton size="small" aria-label={t('txn.subcategoriesOf', { name: c.name })} onClick={() => show(c.id)}
                 sx={{ position: 'absolute', right: -6, bottom: -6, width: 22, height: 22, bgcolor: color, color: 'background.default',
                   '&:hover': { bgcolor: color } }}>
                 <MoreHorizIcon sx={{ fontSize: 16 }} />
@@ -107,9 +114,9 @@ export function CategoryPills({ rows, value, onChange, color, noneLabel, disable
           </Box>
         )
       })}
-      <Pill look="outlined" disabled={disabled} onClick={() => setSheet('all')} sx={{ color: 'text.secondary' }}>{t('txn.allCategories')}</Pill>
-      <Sheet open={sheet !== null} title={sheet === 'all' ? t('txn.category') : rows.find((r) => r.category.id === sheet)?.category.name ?? ''}
-        onClose={() => { setSheet(null); setSearch('') }}>
+      <Pill look="outlined" disabled={disabled} onClick={() => show('all')} sx={{ color: 'text.secondary' }}>{t('txn.allCategories')}</Pill>
+      <Sheet open={open} tall={sheet === 'all'} title={sheet === 'all' ? t('txn.category') : rows.find((r) => r.category.id === sheet)?.category.name ?? ''}
+        onClose={() => { setOpen(false); setSearch('') }}>
         {sheet === 'all' && (
           <TextField size="small" autoFocus placeholder={t('txn.searchCategories')} value={search} onChange={(e) => setSearch(e.target.value)}
             slotProps={{ htmlInput: { 'aria-label': t('txn.searchCategories') } }} sx={{ mb: 1 }} />
