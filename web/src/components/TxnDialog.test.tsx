@@ -655,6 +655,7 @@ describe("adding on a phone, the owner's concept (waterflow#143)", () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sub-categories of Đi chơi' }))
     const sheet = await screen.findByRole('dialog', { name: 'Đi chơi' })
     await userEvent.click(within(sheet).getByText('Bar'))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Đi chơi' })).not.toBeInTheDocument())
     expect(await screen.findByRole('button', { name: 'Bar' })).toHaveAttribute('aria-pressed', 'true')
     await userEvent.type(screen.getByLabelText('Amount'), '120000')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -669,6 +670,7 @@ describe("adding on a phone, the owner's concept (waterflow#143)", () => {
     await userEvent.type(within(sheet).getByRole('textbox', { name: 'Search categories' }), 'tiệ')
     expect(within(sheet).queryByText('Di chuyển')).not.toBeInTheDocument()
     await userEvent.click(within(sheet).getByText(/Tiệc/))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Category' })).not.toBeInTheDocument())
     expect(await screen.findByRole('button', { name: 'Tiệc' })).toHaveAttribute('aria-pressed', 'true')
   })
 
