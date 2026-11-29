@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Account, Book, Transaction } from '../lib/api'
@@ -447,6 +447,46 @@ describe('paying a card purchase in installments (waterflow#71)', () => {
       fee_split: false, counts_toward_limit: true, converted_on: (purchase.body as { occurred_on: string }).occurred_on })
   })
 
+  it('bills a purchase on the next statement with a tick, naming the statement (waterflow#142)', async () => {
+    const api = cards()
+    const late: Transaction = { ...laptop, occurred_on: '2026-10-24' }
+    await renderApp(<TxnDialog book={book} txn={late} onClose={() => {}} />)
+    const tick = await screen.findByRole('checkbox', { name: 'Bill on the next statement' })
+    expect(tick).not.toBeChecked()
+    expect(screen.queryByText(/On the statement closing/)).toBeNull()
+    await userEvent.click(tick)
+    expect(screen.getByText('On the statement closing 25 Nov 2026')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes()).toHaveLength(1))
+    expect(api.writes()[0].body).toMatchObject({ occurred_on: '2026-10-24', posted_on: '2026-10-26' })
+  })
+
+  it('shows a saved tick, clears it when unticked, and leaves it to the plan when paid in installments', async () => {
+    const api = cards()
+    const late: Transaction = { ...laptop, occurred_on: '2026-10-24', posted_on: '2026-10-26' }
+    await renderApp(<TxnDialog book={book} txn={late} onClose={() => {}} />)
+    expect(await screen.findByRole('checkbox', { name: 'Bill on the next statement' })).toBeChecked()
+    await userEvent.click(screen.getByRole('switch', { name: 'Pay in installments' }))
+    expect(screen.queryByRole('checkbox', { name: 'Bill on the next statement' })).toBeNull()
+    await userEvent.click(screen.getByRole('switch', { name: 'Pay in installments' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Bill on the next statement' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes()).toHaveLength(1))
+    expect(api.writes()[0].body).toMatchObject({ posted_on: null })
+  })
+
+  it("offers the tick only for an expense on a card with a statement day", async () => {
+    const api = cards()
+    api.routes['GET /v1/books/b1/accounts'] = [cash, visa, { ...visa, id: 'plain', name: 'Plain card', statement_day: null }]
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+    await screen.findByLabelText(/^Amount/)
+    expect(screen.queryByRole('checkbox', { name: 'Bill on the next statement' })).toBeNull()
+    cleanup()
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'plain' }} onClose={() => {}} />)
+    await screen.findByRole('switch', { name: 'Pay in installments' })
+    expect(screen.queryByRole('checkbox', { name: 'Bill on the next statement' })).toBeNull()
+  })
+
   it('is only offered on a credit card', async () => {
     cards()
     await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
@@ -615,6 +655,7 @@ describe("adding on a phone, the owner's concept (waterflow#143)", () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sub-categories of Đi chơi' }))
     const sheet = await screen.findByRole('dialog', { name: 'Đi chơi' })
     await userEvent.click(within(sheet).getByText('Bar'))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Đi chơi' })).not.toBeInTheDocument())
     expect(await screen.findByRole('button', { name: 'Bar' })).toHaveAttribute('aria-pressed', 'true')
     await userEvent.type(screen.getByLabelText('Amount'), '120000')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -629,17 +670,126 @@ describe("adding on a phone, the owner's concept (waterflow#143)", () => {
     await userEvent.type(within(sheet).getByRole('textbox', { name: 'Search categories' }), 'tiệ')
     expect(within(sheet).queryByText('Di chuyển')).not.toBeInTheDocument()
     await userEvent.click(within(sheet).getByText(/Tiệc/))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Category' })).not.toBeInTheDocument())
     expect(await screen.findByRole('button', { name: 'Tiệc' })).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('saves an expense as a refund with the Refund tick', async () => {
+  it("opens the date sheet's calendar above the sheet (waterflow#240)", async () => {
+    phoneServer()
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+    await userEvent.click(await screen.findByRole('button', { name: /^Date:/ }))
+    const sheet = await screen.findByRole('dialog', { name: 'Date' })
+    await userEvent.click(within(sheet).getByRole('button', { name: /^Choose date/ }))
+    const calendar = await screen.findByRole('grid')
+    const layer = (el: HTMLElement) => Number(getComputedStyle(el.closest('.MuiModal-root, .MuiPopper-root') as HTMLElement).zIndex)
+    expect(layer(calendar)).toBeGreaterThan(layer(sheet))
+  })
+
+  it('keeps the sheets typed into at one height, so a few matches stay above the keyboard (waterflow#241)', async () => {
+    phoneServer()
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'All' }))
+    const all = await screen.findByRole('dialog', { name: 'Category' })
+    await userEvent.type(within(all).getByRole('textbox', { name: 'Search categories' }), 'bar')
+    expect(all).toHaveStyle({ height: '85dvh' })
+    expect(all.lastElementChild).toHaveStyle({ paddingBottom: '45dvh' })
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Category' })).not.toBeInTheDocument())
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Account/ }))
+    expect(await screen.findByRole('dialog', { name: 'Account' })).toHaveStyle({ height: '85dvh' })
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Account' })).not.toBeInTheDocument())
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Payee' }))
+    expect(await screen.findByRole('dialog', { name: 'Payee' })).toHaveStyle({ height: '85dvh' })
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Payee' })).not.toBeInTheDocument())
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Đi chơi' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Sub-categories of Đi chơi' }))
+    expect(await screen.findByRole('dialog', { name: 'Đi chơi' })).not.toHaveStyle({ height: '85dvh' })
+  })
+
+  const pressed = () => ['Expense', 'Income', 'Transfer'].filter((name) => screen.getByRole('button', { name }).getAttribute('aria-pressed') === 'true')
+  async function pickType(name: string) {
+    await userEvent.click(await screen.findByRole('button', { name: 'More actions' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name }))
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+  }
+
+  it('picks Refund from the ⋮ menu, as desktop does from More, instead of a tick (waterflow#247)', async () => {
     const api = phoneServer()
     await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
     await userEvent.type(await screen.findByLabelText('Amount'), '189000')
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Refund' }))
+    expect(screen.queryByRole('checkbox', { name: 'Refund' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Refund', 'Adjustment'])
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Refund' }))
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+    expect(screen.getByText('Refund')).toBeInTheDocument()
+    expect(pressed()).toEqual([])
     expect(screen.getByText('+')).toHaveStyle({ color: '#18803E' })
+    await userEvent.click(screen.getByRole('button', { name: 'Di chuyển' }))
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(api.writes()[0].body).toMatchObject({ type: 'refund', entries: [{ account_id: 'cash', amount: 189_000 }] }))
+    await waitFor(() => expect(api.writes()[0].body).toMatchObject({ type: 'refund', category_id: 'move', entries: [{ account_id: 'cash', amount: 189_000 }] }))
+  })
+
+  it('adds an adjustment from the ⋮ menu, below zero with ± (waterflow#247)', async () => {
+    const api = phoneServer()
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+    await pickType('Adjustment')
+    expect(screen.getByText('Adjustment')).toBeInTheDocument()
+    expect(pressed()).toEqual([])
+    await userEvent.type(screen.getByLabelText('Amount'), '30000')
+    await userEvent.click(screen.getByRole('button', { name: 'Change sign' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes()[0].body).toMatchObject({ type: 'adjustment', entries: [{ account_id: 'cash', amount: -30_000 }] }))
+  })
+
+  it('goes back to an expense from its pill (waterflow#247)', async () => {
+    phoneServer()
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+    await pickType('Refund')
+    await userEvent.click(screen.getByRole('button', { name: 'Expense' }))
+    expect(pressed()).toEqual(['Expense'])
+    expect(screen.queryByText('Refund')).not.toBeInTheDocument()
+  })
+
+  it("shows an edited refund's type, marked in the ⋮ menu above edit history (waterflow#247)", async () => {
+    phoneServer()
+    const refund: Transaction = { ...lunch, type: 'refund', entries: [{ account_id: 'cash', amount: 65_000, currency: 'VND' }] }
+    await renderApp(<TxnDialog book={book} txn={refund} onClose={() => {}} />)
+    expect(await screen.findByText('Refund')).toBeInTheDocument()
+    expect(pressed()).toEqual([])
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Refund', 'Adjustment', 'Edit history', 'Duplicate', 'Delete'])
+    expect(within(menu).getByRole('menuitem', { name: 'Refund' })).toHaveClass('Mui-selected')
+  })
+
+  it("shows an edited adjustment's type, and an opening balance's with no types to pick (waterflow#247)", async () => {
+    phoneServer()
+    const adjustment: Transaction = { ...lunch, type: 'adjustment', payee: null, entries: [{ account_id: 'cash', amount: -30_000, currency: 'VND' }] }
+    const { unmount } = await renderApp(<TxnDialog book={book} txn={adjustment} onClose={() => {}} />)
+    expect(await screen.findByText('Adjustment')).toBeInTheDocument()
+    expect(pressed()).toEqual([])
+    unmount()
+    await renderApp(<TxnDialog book={book} txn={{ ...adjustment, type: 'opening_balance' }} onClose={() => {}} />)
+    expect(await screen.findByText('Opening balance')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Expense' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit history', 'Delete'])
+  })
+
+  it("gives a viewer no types in the ⋮ menu (waterflow#247)", async () => {
+    phoneServer()
+    await renderApp(<TxnDialog book={{ ...book, role: 'viewer' }} txn={lunch} onClose={() => {}} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'More actions' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit history'])
   })
 
   it('sets the payee from its chip', async () => {
@@ -1071,5 +1221,28 @@ describe('the amount on a phone (waterflow#161)', () => {
     expect(amount).toHaveFocus()
     const outline = amount.closest('.MuiOutlinedInput-root')!.querySelector('.MuiOutlinedInput-notchedOutline')!
     expect(outline).toHaveStyle({ borderWidth: '0px' })
+  })
+})
+
+describe('undo a delete (waterflow#119)', () => {
+  it('deletes without asking, and Undo in the message brings it back', async () => {
+    const api = fakeApi({
+      'GET /v1/currencies': currencies,
+      'GET /v1/books/b1/accounts': [cash],
+      'GET /v1/books/b1/categories': [],
+      'DELETE /v1/books/b1/transactions/t1': undefined,
+      'POST /v1/books/b1/transactions/t1/restore': { ...lunch, version: 3 },
+    })
+    const onClose = vi.fn()
+    await renderApp(<TxnDialog book={book} txn={lunch} onClose={onClose} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(api.writes().map((c) => `${c.method} ${c.url}`)).toEqual(['DELETE /v1/books/b1/transactions/t1?version=2']))
+    expect(screen.queryByText('Delete this transaction?')).toBeNull()
+    expect(onClose).toHaveBeenCalled()
+    expect(await screen.findByText('Transaction deleted')).toBeInTheDocument()
+    // The test keeps the dialog open, which hides the rest of the page from the accessibility tree.
+    await userEvent.click(screen.getByRole('button', { name: 'Undo', hidden: true }))
+    await waitFor(() => expect(api.writes().at(-1)).toMatchObject({ method: 'POST', path: '/v1/books/b1/transactions/t1/restore' }))
+    expect(await screen.findByText('Transaction restored')).toBeInTheDocument()
   })
 })

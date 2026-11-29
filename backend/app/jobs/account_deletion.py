@@ -8,10 +8,13 @@ import json
 import os
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
+
+from app.core import users
 
 
 def request_deletion(db: Session) -> datetime:
@@ -30,11 +33,7 @@ def _log_path(purge_log: str | None) -> str:
 
 
 def _append(log: str, records: list[dict]) -> None:
-    with open(log, "a") as f:
-        for r in records:
-            f.write(json.dumps(r) + "\n")
-        f.flush()
-        os.fsync(f.fileno())
+    users.append_own(Path(log), "".join(json.dumps(r) + "\n" for r in records))
 
 
 def _read(log: str) -> list[dict]:
@@ -61,6 +60,11 @@ def purge_expired_sign_in(engine) -> int:
         return conn.execute(text("select purge_expired_sign_in()")).scalar_one()
 
 
+def purge_usage(engine) -> int:
+    with engine.begin() as conn:
+        return conn.execute(text("select purge_usage()")).scalar_one()
+
+
 def repurge(engine, purge_log: str) -> int:
     ids = list(dict.fromkeys(r["user_id"] for r in _read(purge_log) if "purged_at" in r))
     with engine.begin() as conn:
@@ -74,7 +78,8 @@ if __name__ == "__main__":
     else:
         errors = []
         for name, step in (("purged {} accounts", lambda: len(run_purge(eng))),
-                           ("deleted {} expired sessions", lambda: purge_expired_sign_in(eng))):
+                           ("deleted {} expired sessions", lambda: purge_expired_sign_in(eng)),
+                           ("deleted {} old usage numbers", lambda: purge_usage(eng))):
             try:                    # one step failing doesn't skip the other
                 print(name.format(step()))
             except Exception as e:

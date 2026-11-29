@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db
 from app.api.models import Name
 from app.api.routes.v1.books import get_book, require_role
+from app.core import usage
 
 router = APIRouter(prefix="/books/{book_id}/categories")
 
@@ -62,6 +63,7 @@ def create_category(book_id: UUID, body: CreateCategory, db: Session = Depends(g
     db.execute(text("insert into categories (id, book_id, parent_id, name, kind, color) values (:i, :b, :p, :n, :k, :c)"
                     " on conflict (id) do nothing"),
                {"i": body.id, "b": book_id, "p": body.parent_id, "n": body.name, "k": body.kind, "c": body.color})
+    usage.count(db, "category")
     db.commit()
     return get_category(db, book_id, body.id)
 
@@ -81,6 +83,9 @@ def update_category(book_id: UUID, category_id: UUID, body: UpdateCategory, db: 
     require_role(get_book(db, book_id), "owner", "editor")
     get_category(db, book_id, category_id)
     if body.parent_id is not None:
+        # Else two moves at once (A under B, B under A) both pass the check.
+        db.execute(text("select pg_advisory_xact_lock(hashtextextended('categories ' || cast(:b as text), 0))"),
+                   {"b": book_id})
         loop = db.execute(text("select 1 from category_ancestors where category_id = :p and ancestor_id = :c"),
                           {"p": body.parent_id, "c": category_id}).first()
         if loop:                               # under itself or one of its own sub-categories

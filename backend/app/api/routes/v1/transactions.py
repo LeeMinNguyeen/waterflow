@@ -16,6 +16,7 @@ from app.api.models import MAX_AMOUNT, CurrencyCode
 from app.api.routes.v1.books import get_book, require_role
 from app.domain.transactions import Entry as EntryIn
 from app.domain.transactions import TxnIn, create_transaction, delete_transaction, update_transaction
+from app.core import usage
 
 router = APIRouter(prefix="/books/{book_id}/transactions")
 
@@ -39,6 +40,7 @@ class Transaction(BaseModel):
     type: Type
     occurred_on: date
     occurred_time: time
+    posted_on: date | None = None              # a card purchase billed on the next statement: that statement's first day
     category_id: UUID | None
     payee: str | None
     note: str | None
@@ -52,7 +54,7 @@ class Transaction(BaseModel):
 
 
 SELECT = """
-select t.id, t.type::text as type, t.occurred_on, t.occurred_time, t.category_id, t.payee, t.note, t.version, t.created_at, t.modified_at,
+select t.id, t.type::text as type, t.occurred_on, t.occurred_time, t.posted_on, t.category_id, t.payee, t.note, t.version, t.created_at, t.modified_at,
        (select p.name from book_people p where p.book_id = t.book_id and p.user_id = t.created_by) as created_by,
        (select p.name from book_people p where p.book_id = t.book_id and p.user_id = t.modified_by) as modified_by,
        coalesce((select jsonb_agg(jsonb_build_object('account_id', e.account_id, 'amount', e.amount, 'currency', a.currency)
@@ -87,20 +89,83 @@ def _uncursor(c: str) -> tuple[date, time, datetime, UUID]:
         raise HTTPException(422, "invalid") from None
 
 
-@router.get("")
-def list_transactions(
-    book_id: UUID,
+class Filters(BaseModel):
+    account_id: UUID | None = None
+    category_id: UUID | None = None            # includes its sub-categories
+    no_category: bool = False                  # without one: expenses, income and refunds, or any of the type asked
+    type: Type | None = None
+    date_from: date | None = None
+    date_to: date | None = None
+    q: str | None = None                       # in payee or note
+    currencies: list[str] | None = None        # the amount's: the filtered account's side, else what left
+    # Minor units of the filtered account's currency, else the only currency asked for, else the book's; each amount is
+    # read in its own currency, without its sign.
+    min: int | None = None
+    max: int | None = None
+
+    def params(self) -> dict:
+        return {"acc": self.account_id, "cat": self.category_id, "no_cat": self.no_category, "type": self.type,
+                "from": self.date_from, "to": self.date_to, "q": self.q.strip() if self.q and self.q.strip() else None,
+                "cur": self.currencies, "min": self.min, "max": self.max}
+
+
+def filters(
     account_id: UUID | None = None,
-    category_id: UUID | None = None,           # includes its sub-categories
+    category_id: UUID | Literal["none"] | None = None,
     type: Type | None = None,
     date_from: date | None = Query(None, alias="from"),
     date_to: date | None = Query(None, alias="to"),
-    q: Annotated[str | None, Query(max_length=100)] = None,     # in payee or note
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    currency: Annotated[str | None, Query(pattern=r"^[A-Z]{3}(,[A-Z]{3}){0,19}$")] = None,
+    min: Annotated[int | None, Query(ge=0, le=MAX_AMOUNT)] = None,
+    max: Annotated[int | None, Query(ge=0, le=MAX_AMOUNT)] = None,
+) -> Filters:
+    none = category_id == "none"
+    return Filters(account_id=account_id, category_id=None if none else category_id, no_category=none, type=type,
+                   date_from=date_from, date_to=date_to, q=q, currencies=currency.split(",") if currency else None,
+                   min=min, max=max)
+
+
+FILTERS = """
+   and (cast(:acc as uuid) is null or exists (select 1 from entries e where e.transaction_id = t.id and e.account_id = cast(:acc as uuid)))
+   and (cast(:cat as uuid) is null or t.category_id in (select category_id from category_ancestors where ancestor_id = cast(:cat as uuid)))
+   and (not cast(:no_cat as boolean)
+        or (t.category_id is null and (cast(:type as text) is not null or t.type in ('expense', 'income', 'refund'))))
+   and (cast(:type as text) is null or t.type = cast(:type as txn_type))
+   and (cast(:from as date) is null or t.occurred_on >= cast(:from as date))
+   and (cast(:to as date) is null or t.occurred_on <= cast(:to as date))
+   and (cast(:q as text) is null
+        or position(lower(cast(:q as text)) in lower(coalesce(t.payee, '') || ' ' || coalesce(t.note, ''))) > 0)
+   and (cast(:cur as text[]) is null or exists (
+        select 1 from entries e join accounts a on a.id = e.account_id
+         where e.transaction_id = t.id and a.currency = any (cast(:cur as text[]))
+           and case when cast(:acc as uuid) is not null then e.account_id = cast(:acc as uuid)
+                    else t.type <> 'transfer' or e.amount < 0 end))
+   and ((cast(:min as bigint) is null and cast(:max as bigint) is null)
+        or (select abs(sum(e.amount * power(10::numeric, ref.minor_unit - c.minor_unit)))
+              from entries e join accounts a on a.id = e.account_id join currencies c on c.code = a.currency,
+                   (select minor_unit from currencies where code = coalesce(
+                      (select currency from accounts where id = cast(:acc as uuid)),
+                      case when cardinality(cast(:cur as text[])) = 1 then (cast(:cur as text[]))[1] end,
+                      (select base_currency from books where id = :b))) ref
+             where e.transaction_id = t.id
+               and case when cast(:acc as uuid) is not null then e.account_id = cast(:acc as uuid)
+                        else t.type <> 'transfer' or e.amount < 0 end)
+           between coalesce(cast(:min as bigint), 0) and coalesce(cast(:max as bigint), 9223372036854775807))"""
+
+
+@router.get("")
+def list_transactions(
+    book_id: UUID,
+    f: Annotated[Filters, Depends(filters)],
     after: str | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     db: Session = Depends(get_db),
 ) -> Page:
     get_book(db, book_id)
+    if after is None and f.model_dump(exclude={"account_id"}, exclude_defaults=True):
+        usage.count(db, "filters")
+        db.commit()
     c_on, c_tm, c_at, c_id = _uncursor(after) if after else (None, None, None, None)
     rows = db.execute(text(SELECT + """,
        r.running_balance
@@ -109,20 +174,12 @@ def list_transactions(
                     sum(e.amount) over (order by t2.occurred_on, t2.occurred_time, t2.created_at, t2.id rows unbounded preceding) as running_balance
                from entries e join transactions t2 on t2.id = e.transaction_id
               where e.account_id = cast(:acc as uuid)) r on r.transaction_id = t.id
- where t.book_id = :b
-   and (cast(:acc as uuid) is null or exists (select 1 from entries e where e.transaction_id = t.id and e.account_id = cast(:acc as uuid)))
-   and (cast(:cat as uuid) is null or t.category_id in (select category_id from category_ancestors where ancestor_id = cast(:cat as uuid)))
-   and (cast(:type as text) is null or t.type = cast(:type as txn_type))
-   and (cast(:from as date) is null or t.occurred_on >= cast(:from as date))
-   and (cast(:to as date) is null or t.occurred_on <= cast(:to as date))
-   and (cast(:q as text) is null
-        or position(lower(cast(:q as text)) in lower(coalesce(t.payee, '') || ' ' || coalesce(t.note, ''))) > 0)
+ where t.book_id = :b""" + FILTERS + """
    and (cast(:c_on as date) is null
         or (t.occurred_on, t.occurred_time, t.created_at, t.id)
            < (cast(:c_on as date), cast(:c_tm as time), cast(:c_at as timestamptz), cast(:c_id as uuid)))
  order by t.occurred_on desc, t.occurred_time desc, t.created_at desc, t.id desc
- limit :n"""), {"b": book_id, "acc": account_id, "cat": category_id, "type": type, "from": date_from, "to": date_to,
-                "q": q.strip() if q and q.strip() else None, "c_on": c_on, "c_tm": c_tm, "c_at": c_at, "c_id": c_id,
+ limit :n"""), {"b": book_id, **f.params(), "c_on": c_on, "c_tm": c_tm, "c_at": c_at, "c_id": c_id,
                 "n": limit + 1}).mappings().all()
     items = [Transaction(**r) for r in rows[:limit]]
     return Page(items=items, next=_cursor(items[-1]) if len(rows) > limit else None)
@@ -132,6 +189,7 @@ class TxnBody(BaseModel):
     type: Type
     occurred_on: date
     occurred_time: time | None = None          # none: 00:00 on a new one, unchanged on an edit
+    posted_on: date | None = None              # left out: the purchase is billed by its date
     entries: list[NewEntry] = Field(min_length=1, max_length=2)
     category_id: UUID | None = None
     payee: Text | None = None
@@ -139,6 +197,7 @@ class TxnBody(BaseModel):
 
     def to_domain(self, txn_id: UUID, book_id: UUID) -> TxnIn:
         return TxnIn(id=txn_id, book_id=book_id, type=self.type, occurred_on=self.occurred_on, occurred_time=self.occurred_time,
+                     posted_on=self.posted_on,
                      entries=[EntryIn(e.account_id, e.amount) for e in self.entries],
                      category_id=self.category_id, payee=self.payee or None, note=self.note or None)
 
@@ -147,10 +206,22 @@ class CreateTxn(TxnBody):
     id: UUID                                   # generated by the client when the user taps Save
 
 
+def _on_a_card_with_statements(db: Session, book_id: UUID, body: TxnBody) -> None:
+    """The database checks the rest: an expense, posted within a month after its date."""
+    if body.posted_on and not db.execute(text(
+            "select 1 from accounts where id = :a and book_id = :b and kind = 'credit_card' and statement_day is not null"),
+            {"a": body.entries[0].account_id, "b": book_id}).first():
+        raise HTTPException(422, "invalid")
+
+
 @router.post("", status_code=201)
 def create(book_id: UUID, body: CreateTxn, db: Session = Depends(get_db)) -> Transaction:
     require_role(get_book(db, book_id), "owner", "editor")
+    _on_a_card_with_statements(db, book_id, body)
     create_transaction(db, body.to_domain(body.id, book_id))
+    usage.count(db, f"transaction_{body.type}" if body.type in ("expense", "income", "transfer", "refund") else "transaction_other")
+    if body.posted_on:
+        usage.count(db, "next_statement")
     db.commit()
     return get_transaction(db, book_id, body.id)
 
@@ -216,6 +287,73 @@ def usual(book_id: UUID, type: Literal["expense", "income"], db: Session = Depen
     return [Usual(**r) for r in db.execute(text(USUAL), {"b": book_id, "ty": type}).mappings()]
 
 
+class Deleted(BaseModel):
+    id: UUID
+    type: Type
+    occurred_on: date
+    occurred_time: time | None
+    category_id: UUID | None
+    payee: str | None
+    entries: list[Entry]                       # as last saved
+    deleted_at: datetime
+    deleted_by: str | None
+
+
+@router.get("/deleted")
+def deleted(book_id: UUID, db: Session = Depends(get_db)) -> list[Deleted]:
+    """Deleted in the last 30 days and not brought back, the latest deleted first."""
+    get_book(db, book_id)
+    rows = db.execute(text("""
+select distinct on (h.transaction_id) h.transaction_id as id, h.changed_at as deleted_at,
+       (select p.name from book_people p where p.book_id = h.book_id and p.user_id = h.changed_by) as deleted_by, s.snapshot
+  from transaction_history h
+  join lateral (select x.snapshot from transaction_history x
+                 where x.book_id = h.book_id and x.transaction_id = h.transaction_id and x.action <> 'deleted' and x.version <= h.version
+                 order by x.version desc, x.id desc limit 1) s on true
+ where h.book_id = :b and h.action = 'deleted' and h.changed_at > now() - interval '30 days'
+   and not exists (select 1 from transactions t where t.id = h.transaction_id)
+ order by h.transaction_id, h.version desc, h.id desc"""), {"b": book_id}).mappings().all()
+    out = [Deleted(id=r["id"], deleted_at=r["deleted_at"], deleted_by=r["deleted_by"], type=r["snapshot"]["type"],
+                   occurred_on=r["snapshot"]["occurred_on"], occurred_time=r["snapshot"].get("occurred_time"),
+                   category_id=r["snapshot"].get("category_id"), payee=r["snapshot"].get("payee"),
+                   entries=r["snapshot"].get("entries") or []) for r in rows]
+    return sorted(out, key=lambda d: d.deleted_at, reverse=True)
+
+
+@router.post("/{txn_id}/restore")
+def restore(book_id: UUID, txn_id: UUID, db: Session = Depends(get_db)) -> Transaction:
+    require_role(get_book(db, book_id), "owner", "editor")
+    db.execute(text("select restore_transaction(:b, :t)"), {"b": book_id, "t": txn_id})
+    usage.count(db, "transaction_restore")
+    db.commit()
+    return get_transaction(db, book_id, txn_id)
+
+
+class Summary(BaseModel):
+    count: int
+    spent: int                                 # in the book's currency: expenses minus refunds
+    income: int
+    net: int
+    not_converted: int                         # transactions left out of the sums for want of a rate
+
+
+@router.get("/summary")
+def summary(book_id: UUID, f: Annotated[Filters, Depends(filters)], db: Session = Depends(get_db)) -> Summary:
+    get_book(db, book_id)
+    r = db.execute(text("""
+with m as (select t.id, t.type, t.occurred_on from transactions t where t.book_id = :b""" + FILTERS + """),
+     x as (select m.id, m.type, convert_minor(:b, e.amount, a.currency, bk.base_currency, m.occurred_on) as base
+             from m join entries e on e.transaction_id = m.id join accounts a on a.id = e.account_id
+             join books bk on bk.id = :b
+            where m.type in ('expense', 'refund', 'income') and (cast(:acc as uuid) is null or e.account_id = cast(:acc as uuid)))
+select (select count(*) from m)::int as count,
+       coalesce(-sum(base) filter (where type in ('expense', 'refund')), 0)::bigint as spent,
+       coalesce(sum(base) filter (where type = 'income'), 0)::bigint as income,
+       count(distinct id) filter (where base is null)::int as not_converted
+  from x"""), {"b": book_id, **f.params()}).mappings().one()
+    return Summary(**r, net=r["income"] - r["spent"])
+
+
 @router.get("/{txn_id}")
 def read(book_id: UUID, txn_id: UUID, db: Session = Depends(get_db)) -> Transaction:
     get_book(db, book_id)
@@ -237,7 +375,9 @@ def update(book_id: UUID, txn_id: UUID, body: UpdateTxn, db: Session = Depends(g
     """Replaces the whole transaction (header and entries)."""
     require_role(get_book(db, book_id), "owner", "editor")
     _not_in_another_book(db, book_id, txn_id)
+    _on_a_card_with_statements(db, book_id, body)
     update_transaction(db, body.to_domain(txn_id, book_id), body.version)
+    usage.count(db, "transaction_edit")
     db.commit()
     return get_transaction(db, book_id, txn_id)
 
@@ -247,18 +387,20 @@ def delete(book_id: UUID, txn_id: UUID, version: int, db: Session = Depends(get_
     require_role(get_book(db, book_id), "owner", "editor")
     _not_in_another_book(db, book_id, txn_id)
     delete_transaction(db, book_id, txn_id, version)
+    usage.count(db, "transaction_delete")
     db.commit()
     return Response(status_code=204)
 
 
 class HistoryEntry(BaseModel):
     version: int
-    action: Literal["created", "edited", "deleted"]
+    action: Literal["created", "edited", "deleted", "restored"]
     changed_at: datetime
     changed_by: str | None                     # username, or "Deleted user"
     type: Type
     occurred_on: date
     occurred_time: time | None                 # none: saved before times were kept
+    posted_on: date | None = None
     category_id: UUID | None
     payee: str | None
     note: str | None
@@ -278,6 +420,6 @@ def history(book_id: UUID, txn_id: UUID, db: Session = Depends(get_db)) -> list[
         raise HTTPException(404, "not_found")
     return [HistoryEntry(version=r["version"], action=r["action"], changed_at=r["changed_at"], changed_by=r["changed_by"],
                          type=r["snapshot"]["type"], occurred_on=r["snapshot"]["occurred_on"],
-                         occurred_time=r["snapshot"].get("occurred_time"),
+                         occurred_time=r["snapshot"].get("occurred_time"), posted_on=r["snapshot"].get("posted_on"),
                          category_id=r["snapshot"].get("category_id"), payee=r["snapshot"].get("payee"),
                          note=r["snapshot"].get("note"), entries=r["snapshot"].get("entries")) for r in rows]

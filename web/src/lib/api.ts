@@ -49,8 +49,10 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 // A file from the API (the data export): saved by the browser under the name it sends.
-export async function download(path: string): Promise<void> {
-  const res = await reach(path, { headers: authHeaders() })
+// With a body, a POST: the server asks for the password again before some downloads.
+export async function download(path: string, body?: unknown): Promise<void> {
+  const res = await reach(path, body === undefined ? { headers: authHeaders() }
+    : { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) })
   if (!res.ok) await fail(res)
   const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'export.zip'
   const url = URL.createObjectURL(await res.blob())
@@ -93,7 +95,10 @@ export type Profile = {
 export type Me = { id: string; profile: Profile }
 
 // GET /v1/instance, before anyone signs in.
-export type Instance = { name: string; server_version: string; api_version: number; signup: 'invite' | 'open'; setup_needed: boolean }
+export type Instance = {
+  name: string; server_version: string; api_version: number; signup: 'invite' | 'open'; setup_needed: boolean
+  account_purge: 'on' | 'off'; usage_stats?: 'on' | 'off'
+}
 export type Token = { token: string }
 export type SignedIn = Token & { device_token: string | null }
 // The browser and system that signed in, never the token.
@@ -226,6 +231,7 @@ export type Transaction = {
   type: TxnType
   occurred_on: string
   occurred_time: string // HH:MM:SS
+  posted_on?: string | null // a card purchase billed on the next statement: that statement's first day
   category_id: string | null
   payee: string | null
   note: string | null
@@ -241,29 +247,39 @@ export type TxnPage = { items: Transaction[]; next: string | null }
 
 export type HistoryEntry = {
   version: number
-  action: 'created' | 'edited' | 'deleted'
+  action: 'created' | 'edited' | 'deleted' | 'restored'
   changed_at: string
   changed_by: string | null
   type: TxnType
   occurred_on: string
   occurred_time: string | null
+  posted_on?: string | null
   category_id: string | null
   payee: string | null
   note: string | null
   entries: Entry[] | null
 }
 
+export type DeletedTxn = Pick<Transaction, 'id' | 'type' | 'occurred_on' | 'occurred_time' | 'category_id' | 'payee' | 'entries'> & {
+  deleted_at: string
+  deleted_by: string | null
+}
+
+export type TxnSummary = { count: number; spent: number; income: number; net: number; not_converted: number }
+
 export type Dashboard = {
   currency: string | null
   rates_source: string | null
   net_worth: number
   net_worth_missing_rates: number
+  assets: number
+  debts: number
   spent_this_month: number
   spent_last_month: number
   income_this_month: number
   cashflow_6_months: { month: string; spent: number; income: number; not_converted: number }[]
   top_categories_this_month: { category_id: string | null; category: string; category_parent_id: string | null; spent: number; not_converted: number }[]
-  budgets: { budget_id: string; category_id: string; category: string; period: string; period_start: string; period_end: string; budget: number; spent: number; remaining: number; percent_used: number | null; not_converted: number }[]
+  budgets: { budget_id: string; category_id: string | null; category: string | null; excluded_category_ids: string[]; period: string; period_start: string; period_end: string; budget: number; spent: number; remaining: number; percent_used: number | null; not_converted: number }[]
   accounts: { account_id: string; name: string; kind: AccountKind; currency: string; balance: number; converted_balance: number | null; in_net_worth: boolean; pinned?: boolean }[]
   people: { contact_id: string; name: string; currency: string; owed_to_you: number; you_owe: number }[]
   recent_transactions: { id: string; type: TxnType; occurred_on: string; occurred_time: string; payee: string | null; category: string | null; amount: number | null; currency: string | null }[]
@@ -285,7 +301,8 @@ export const budgetPeriods = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly
 export type BudgetPeriod = (typeof budgetPeriods)[number]
 export type Budget = {
   id: string
-  category_id: string
+  category_id: string | null
+  excluded_category_ids: string[]
   period: BudgetPeriod
   amount: number
   starts_on: string

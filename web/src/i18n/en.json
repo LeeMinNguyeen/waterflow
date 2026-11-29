@@ -179,7 +179,7 @@
     "has_subcategories": "This category still has sub-categories. Move or delete them first.",
     "txn_shape": "This transaction isn't valid: check the amounts and accounts.",
     "category_kind": "Transfers take only transfer categories, and the other way round.",
-    "budget_exists": "This category already has a budget for that period.",
+    "budget_exists": "There's already a budget for that period here.",
     "card_has_installments": "This card has installment plans, which bill on its statements: it keeps its statement day and stays a credit card while they're there.",
     "budget_expense_only": "Budgets go on expense categories only.",
     "not_restorable": "It's been more than 30 days; the account can't be restored.",
@@ -205,7 +205,11 @@
     "restore_too_large": "That file is too large: 100 MB at most.",
     "installment_exists": "This purchase already has an installment plan.",
     "installment_invalid": "This installment plan doesn't fit its purchase: an expense on a credit card with a statement day, converted on or after its date.",
-    "person_account": "This is a person's own account: change it on People."
+    "person_account": "This is a person's own account: change it on People.",
+    "already_restored": "This transaction is back already.",
+    "restore_expired": "A deleted transaction can only be restored for 30 days.",
+    "restore_changed": "An account of this transaction is gone or has another currency now, so it can't come back as it was.",
+    "job_running": "That job is running now."
   },
   "nav": {
     "transactions": "Transactions",
@@ -217,6 +221,9 @@
     "people": "People"
   },
   "txn": {
+    "nextStatement": "Bill on the next statement",
+    "nextStatementCloses": "On the statement closing {{date}}",
+    "billedFrom": "billed from {{date}}",
     "add": "Add transaction",
     "edit": "Edit transaction",
     "title": "Transactions",
@@ -245,14 +252,14 @@
     "save": "Save",
     "saveAndAdd": "Save and add another",
     "delete": "Delete",
-    "deleteConfirm": "Delete this transaction?",
     "history": "Edit history",
     "duplicate": "Duplicate",
     "historyTitle": "Edit history",
     "actions": {
       "created": "Created",
       "edited": "Edited",
-      "deleted": "Deleted"
+      "deleted": "Deleted",
+      "restored": "Restored"
     },
     "by": "by {{name}}",
     "empty": "No transactions yet.",
@@ -275,7 +282,13 @@
     "noteHint": "Tap to add a note",
     "bookOf": "Book: {{name}}",
     "chooseAccount": "Choose an account",
-    "moreActions": "More actions"
+    "moreActions": "More actions",
+    "undo": "Undo",
+    "recentlyDeleted": "Recently deleted",
+    "restore": "Restore",
+    "noneDeleted": "Nothing deleted in the last 30 days.",
+    "deletedBy": "Deleted by {{name}}",
+    "deletedKept": "A deleted transaction can be restored for 30 days."
   },
   "filters": {
     "allAccounts": "All accounts",
@@ -290,7 +303,21 @@
     "since": "From {{date}}",
     "until": "Until {{date}}",
     "clearDates": "Clear dates",
-    "clearOne": "Clear {{name}}"
+    "clearOne": "Clear {{name}}",
+    "amount": "Amount",
+    "noCategory": "No category",
+    "atLeast": "From {{amount}}",
+    "atMost": "Up to {{amount}}",
+    "clearAmount": "Clear amount",
+    "count_one": "{{count}} transaction",
+    "count_other": "{{count}} transactions",
+    "spent": "Spent",
+    "income": "Income",
+    "notIncluded_one": "{{count}} not included",
+    "notIncluded_other": "{{count}} not included",
+    "amountFrom": "From",
+    "amountTo": "To",
+    "currency": "Currency"
   },
   "cat": {
     "title": "Categories",
@@ -348,6 +375,8 @@
   "dash": {
     "title": "Overview",
     "netWorth": "Net worth",
+    "assets": "Assets",
+    "debts": "Debts",
     "spentThisMonth": "Spent this month",
     "incomeThisMonth": "Income this month",
     "vsLastMonth": "Last month {{amount}}",
@@ -396,7 +425,11 @@
     "over": "{{amount}} over",
     "notActive": "Not running today (outside its dates)",
     "subcategoriesCount": "Sub-categories count too.",
-    "existing": "Current budgets"
+    "existing": "Current budgets",
+    "allSpending": "All spending",
+    "except": "except {{names}}",
+    "leaveOut": "Leave out",
+    "allCounts": "Every expense counts, with or without a category, except the categories left out."
   },
   "mfa": {
     "title": "Two-step verification",
@@ -457,7 +490,11 @@
     "idleSignOut": "Sign me out after inactivity",
     "idleSignOutHint": "On every device: after this long with no click, key or touch, you're signed out, with a warning a minute before.",
     "idleOff": "Never (only after 30 days unused)",
-    "idleMinutes": "After {{minutes}} minutes"
+    "idleMinutes": "After {{minutes}} minutes",
+    "purgeOff": "This server's admin has turned off the daily deletion: your account will be deleted for good only once it's back on.",
+    "privacy": "Privacy on this server",
+    "usageOn": "This server's admin collects usage numbers: which features are used and how often, never your data.",
+    "usageOff": "This server doesn't collect usage numbers."
   },
   "closing": {
     "title": "Your account is closing",
@@ -551,13 +588,22 @@
       "backup": "Back up the database",
       "rates": "Update exchange rates"
     },
-    "jobRatesOn": "Update exchange rates every day",
     "jobOn": "On",
     "jobOff": "Off: rates stay as they are",
     "jobNever": "Not run yet",
     "jobRunning": "Running since {{when}}",
     "jobDone": "Done {{when}}",
-    "jobFailed": "Failed {{when}}"
+    "jobUnfinished": "Didn't finish (started {{when}})",
+    "jobFailed": "Failed {{when}}",
+    "jobDaily": "{{job}} daily",
+    "jobOffPlain": "Off",
+    "runNow": "Run now",
+    "jobStarting_30s": "Starting within 30 seconds…",
+    "jobStarting_1h": "Starting within the hour…",
+    "backupOff": "No backups: if this machine's disk fails, everything is lost. Updates still take their own backup.",
+    "purgeOff": "Closed accounts won't be deleted after their 30 days, although users are told they will be. Turned back on, it deletes everything that's due. Expired sign-ins still stop working.",
+    "tabServer": "Server",
+    "tabUsage": "Usage"
   },
   "members": {
     "title": "Members",
@@ -594,11 +640,9 @@
   },
   "restore": {
     "title": "Restore a backup",
-    "intro": "Replace everything on this server with a backup: a .dump file from the backups folder. The server first backs up what's here, then restarts, and everyone signs in again with the passwords from the backup's day.",
+    "intro": "Replace everything on this server with a backup: the file downloaded from Backups, on this server or another, or a .dump file from the backups folder. The server first backs up what's here, then restarts, and everyone signs in again with the passwords from the backup's day. Unused invites stop working, and sign-up goes back to invite-only: make new invites, and open sign-up again if you want it open.",
     "file": "Backup file",
     "choose": "Choose…",
-    "purged": "Purged accounts list (optional)",
-    "purgedHint": "purged_accounts.jsonl from the same backups folder, when the backup comes from another server.",
     "password": "Your password",
     "code": "Two-step code",
     "confirm": "I understand that everything on this server will be replaced by this backup",
@@ -646,6 +690,73 @@
     "accountSaved": "Account saved",
     "categorySaved": "Category saved",
     "personSaved": "Saved",
-    "paymentSaved": "Payment saved"
+    "paymentSaved": "Payment saved",
+    "txnRestored": "Transaction restored"
+  },
+  "backups": {
+    "title": "Backups",
+    "intro": "Taken every night and before every update, kept about 6 days. A download is one file that restores on its own, on this server or another. It holds everyone's data on this server, password hashes included: keep it somewhere safe.",
+    "none": "No backups yet.",
+    "taken": "Taken",
+    "size": "Size",
+    "download": "Download",
+    "askTitle": "Download a backup",
+    "askHint": "Enter your password again: the file holds everyone's data on this server."
+  },
+  "usage": {
+    "offTitle": "Usage numbers are off",
+    "offBody": "When this is on, the server counts which features are used and by how many people, for the last 90 days by default: for example how many people added a transaction this month or turned on two-step sign-in. It never records amounts, balances, payees, notes, names of books, accounts or categories, search text, or which person did what. Nothing leaves this server.",
+    "offNote": "Turn this on to see the numbers here. People see on their Profile whether it is on.",
+    "accounts": "People",
+    "today": "Active today",
+    "days7": "Last 7 days",
+    "days30": "Last 30 days",
+    "newMonth": "New this month",
+    "chart": "Active people, last 30 days",
+    "bar_one": "{{date}}: {{count}} person",
+    "bar_other": "{{date}}: {{count}} people",
+    "features": "Features, last 30 days",
+    "people_one": "{{count}} person",
+    "people_other": "{{count}} people",
+    "times_one": "{{count}} time",
+    "times_other": "{{count}} times",
+    "server": "This server",
+    "books": "Books",
+    "shared": "Shared",
+    "collecting": "Collecting",
+    "collect": "Collect usage numbers",
+    "keepFor": "Keep for",
+    "keepDays_one": "{{count}} day",
+    "keepDays_other": "{{count}} days",
+    "delete": "Delete the numbers collected",
+    "deleteTitle": "Delete the numbers collected?",
+    "deleteBody": "Every number collected so far is removed. This can't be undone.",
+    "deleteConfirm": "Delete",
+    "note": "Counts only: which features are used and by how many people. Never amounts, payees, notes or names. Nothing leaves this server. People see on their Profile that this is on.",
+    "feature": {
+      "transaction_expense": "Add an expense",
+      "transaction_income": "Add income",
+      "transaction_transfer": "Transfers",
+      "transaction_refund": "Refunds",
+      "transaction_other": "Other transactions",
+      "transaction_edit": "Edit a transaction",
+      "transaction_delete": "Delete a transaction",
+      "transaction_restore": "Restore a transaction",
+      "filters": "Filters and search",
+      "budget": "Budgets",
+      "category": "Categories",
+      "account": "Accounts",
+      "person": "People",
+      "installment": "Installments",
+      "next_statement": "Bill on the next statement",
+      "book_shared": "Shared books",
+      "export": "Export",
+      "card_pay": "Pay a card bill",
+      "hide_amounts": "Hide amounts",
+      "appearance_dark": "Dark appearance",
+      "appearance_light": "Light appearance",
+      "layout_phone": "Phone layout",
+      "layout_desktop": "Desktop layout"
+    }
   }
 }

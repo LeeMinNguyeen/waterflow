@@ -2,7 +2,10 @@
 Run for development: uvicorn app.api.main:app --reload
 """
 import logging
+import os
 from urllib.parse import urlsplit
+
+from typing import Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -14,7 +17,7 @@ from app.api import errors
 from app.api.deps import get_public_db
 from app.api.routes.v1 import (accounts, admin, books, budgets, categories, contacts, dashboard, installments, me, members,
                                reference, restore, sign_in, transactions)
-from app.core import updates
+from app.core import updates, users
 from app.core.settings import settings
 
 # Additive changes only within /v1: a client that needs something newer checks api_version.
@@ -34,6 +37,9 @@ class _WithoutQuery(logging.Filter):
 
 
 logging.getLogger("uvicorn.access").addFilter(_WithoutQuery())
+
+if os.environ.get("LAUNCHER_ALIVE_FD"):
+    users.watch_launcher(int(os.environ["LAUNCHER_ALIVE_FD"]))
 
 app = FastAPI(title="Waterflow API", docs_url=None, redoc_url=None, openapi_url="/v1/openapi.json")
 errors.install(app)
@@ -107,12 +113,16 @@ class Instance(BaseModel):
     api_version: int
     signup: str             # invite | open
     setup_needed: bool      # no admin yet
+    account_purge: Literal["on", "off"]    # off: closed accounts aren't deleted after their 30 days
+    usage_stats: Literal["on", "off"]      # on: the admin collects counts of people and features used
 
 
 @v1.get("/instance")
 def instance(db: Session = Depends(get_public_db)) -> Instance:
     row = db.execute(text("select * from instance_info()")).mappings().one()
-    return Instance(server_version=SERVER_VERSION, api_version=API_VERSION, **row)
+    purge = "on" if db.execute(text("select account_purge_on()")).scalar() else "off"
+    counting = "on" if db.execute(text("select usage_on()")).scalar() else "off"
+    return Instance(server_version=SERVER_VERSION, api_version=API_VERSION, account_purge=purge, usage_stats=counting, **row)
 
 
 for module in (sign_in, admin, restore, me, reference, books, members, accounts, contacts, categories, budgets,

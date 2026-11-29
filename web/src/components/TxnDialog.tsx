@@ -9,12 +9,11 @@ import Alert from '@mui/material/Alert'
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
-import Checkbox from '@mui/material/Checkbox'
 import Chip from '@mui/material/Chip'
 import Dialog from '@mui/material/Dialog'
 import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
-import FormControlLabel from '@mui/material/FormControlLabel'
+import Divider from '@mui/material/Divider'
 import IconButton from '@mui/material/IconButton'
 import ListItemButton from '@mui/material/ListItemButton'
 import ListSubheader from '@mui/material/ListSubheader'
@@ -35,7 +34,7 @@ import { categoryTree } from '../lib/categories'
 import { shiftDay, timeIn, todayIn } from '../lib/labels'
 import { amountText, negated, parseAmount } from '../lib/money'
 import { personName } from '../lib/people'
-import { fromPlan, noPlan, planDates, validMonths, type PlanForm } from '../lib/installments'
+import { fromPlan, nextStatement, noPlan, planDates, validMonths, type PlanForm } from '../lib/installments'
 import { useAccounts, useBooks, useCategories, useCurrencies, useInstallments, useInvalidateBook, usePayees, useUsual } from '../lib/queries'
 import { AmountField } from './AmountField'
 import { CategoryPicker } from './CategoryPicker'
@@ -44,11 +43,13 @@ import { TimeField } from './TimeField'
 import { useErrorText } from './errors'
 import { HistoryDialog } from './HistoryDialog'
 import { InstallmentFields } from './InstallmentFields'
+import { NextStatementField } from './NextStatementField'
 import { Money } from './Money'
 import { CategoryPills, PickRow, Pill, Sheet } from './PhoneForm'
 import { newId } from '../lib/uuid'
 import { DialogFooter } from './DialogFooter'
 import { useToast } from '../lib/toast'
+import { useRestoreTxn } from './restoreTxn'
 
 const mainTypes: TxnType[] = ['expense', 'income', 'transfer']
 const otherTypes: TxnType[] = ['refund', 'adjustment']
@@ -65,6 +66,7 @@ type Form = {
   category: string
   payee: string
   note: string
+  nextStatement: boolean
 }
 
 export type TxnDefaults = { account?: string }
@@ -99,6 +101,7 @@ export function TxnDialog(props: Props) {
 function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwitchBook, onDuplicate }: FormProps) {
   const { t } = useTranslation()
   const toast = useToast()
+  const restoreTxn = useRestoreTxn(book.id)
   const errorText = useErrorText()
   const lang = currentLanguage()
   const fullScreen = useMediaQuery(useTheme().breakpoints.down('sm'))
@@ -111,7 +114,6 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
   const [form, setForm] = useState<Form>(() => ({ ...toForm(initial, book, minorOf, defaults), ...carry }))
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [moreMenu, setMoreMenu] = useState<HTMLElement | null>(null)
   const [sheet, setSheet] = useState<'book' | 'account' | 'toAccount' | 'date' | 'time' | 'payee' | null>(null)
@@ -236,6 +238,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
   const setPlan = (patch: Partial<PlanForm>) => setPlanEdit({ ...plan, ...patch })
   const planned = !!card?.statement_day && plan.on
   const fee = parseAmount(plan.fee || '0', amountMinor, lang)
+  const later = card?.statement_day && !plan.on && form.date ? nextStatement(form.date, card.statement_day) : null
   const planReady = !planned || (validMonths(plan.months) && fee !== null && fee >= 0)
   const losesPlan = !!saved && !(card && card.id === saved.account_id)
 
@@ -287,7 +290,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
     setSuggestion(null)
     touched.current.delete('category')
     touched.current.delete('payee')
-    setForm((f) => ({ ...f, amount: '', amountReceived: '', category: '', payee: '', note: '' }))
+    setForm((f) => ({ ...f, amount: '', amountReceived: '', category: '', payee: '', note: '', nextStatement: false }))
     amountRef.current?.focus()
   }
 
@@ -299,6 +302,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
       type: form.type,
       occurred_on: form.date,
       occurred_time: form.time,
+      posted_on: txn && !accounts.data ? txn.posted_on ?? null : later && form.nextStatement ? later.postedOn : null,
       entries,
       category_id: form.category || null,
       payee: form.payee.trim() || null,
@@ -328,10 +332,10 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
     try {
       await send('DELETE', `/v1/books/${book.id}/transactions/${txn.id}?version=${txn.version}`)
       await invalidate(book.id)
-      toast(t('toast.txnDeleted'))
+      const gone = txn.id
+      toast(t('toast.txnDeleted'), { label: t('txn.undo'), run: () => restoreTxn(gone) })
       onClose()
     } catch (err) {
-      setConfirmDelete(false)
       if (err instanceof ApiError && err.status === 409) await reload(err)
       else setError(err)
     } finally {
@@ -347,6 +351,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
     const saved: Partial<Form> = toForm(txn, book, minorOf)
     delete saved.date
     delete saved.time
+    delete saved.nextStatement
     const live = (accountId?: string) => (accountId && !byId.get(accountId)?.archived_at ? accountId : '')
     const category = categories.data?.find((c) => c.id === saved.category)
     onDuplicate?.({ ...saved, account: live(saved.account), toAccount: live(saved.toAccount), category: category && !category.archived_at ? category.id : '' })
@@ -400,15 +405,6 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
   )
   const extras = (
     <>
-      <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)}>
-        <DialogTitle>{t('txn.deleteConfirm')}</DialogTitle>
-        <DialogFooter>
-          <Button onClick={() => setConfirmDelete(false)}>{t('common.cancel')}</Button>
-          <Button color="error" variant="contained" loading={busy} onClick={remove}>
-            {t('txn.delete')}
-          </Button>
-        </DialogFooter>
-      </Dialog>
       {showHistory && txn && <HistoryDialog book={book} txnId={txn.id} onClose={() => setShowHistory(false)} />}
     </>
   )
@@ -438,6 +434,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
       </ListItemButton>
     )
     const editable = (books.data ?? []).filter((b) => b.role !== 'viewer' && !b.archived_at)
+    const typeItems = !readOnly && !openingBalance
     return (
       <Dialog open onClose={onClose} fullScreen slotProps={{ paper: { component: 'form', onSubmit: submit }, transition: { onEntered: focusAmount } }}>
         <Stack direction="row" sx={{ alignItems: 'center', minHeight: 56, px: 0.5, gap: 0.5 }}>
@@ -451,7 +448,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
             <Typography component="h2" noWrap sx={{ fontSize: 18, fontWeight: 600, px: 1 }}>{t('txn.edit')}</Typography>
           )}
           <Box sx={{ flex: 1 }} />
-          {txn && (
+          {(txn || typeItems) && (
             <IconButton aria-label={t('txn.moreActions')} onClick={(e) => setActions(e.currentTarget)} sx={{ color: 'text.primary' }}>
               <MoreVertIcon />
             </IconButton>
@@ -459,12 +456,12 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
         </Stack>
         <DialogContent sx={{ px: 2, pt: 1 }}>
           <Stack spacing={2.5}>
-            {openingBalance || form.type === 'adjustment' ? (
-              <Typography color="textSecondary">{t(`txn.types.${form.type}`)}</Typography>
+            {openingBalance ? (
+              <Typography color="textSecondary">{t('txn.types.opening_balance')}</Typography>
             ) : (
               <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1.25 }}>
                 {mainTypes.map((ty) => {
-                  const on = ty === form.type || (ty === 'expense' && form.type === 'refund')
+                  const on = ty === form.type
                   return (
                     <Pill key={ty} look="filled" selected={on} aria-pressed={on} disabled={readOnly}
                       onClick={() => !on && set({ type: ty, category: '' })}>
@@ -475,6 +472,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
               </Box>
             )}
             {usualChips}
+            {other && <Typography color="textSecondary">{t(`txn.types.${other}`)}</Typography>}
             <Stack direction="row" sx={{ alignItems: 'baseline', gap: 0.5, borderBottom: 1, borderColor: 'divider', pb: 0.5 }}>
               {sign && <Typography aria-hidden sx={{ fontSize: 40, lineHeight: '48px', fontWeight: 500, color: tone }}>{sign}</Typography>}
               <AmountField
@@ -524,9 +522,8 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
                 {form.payee || t('txn.payee')}
               </Pill>
             </Stack>
-            {(form.type === 'expense' || form.type === 'refund') && (
-              <FormControlLabel label={t('txn.types.refund')} disabled={readOnly}
-                control={<Checkbox checked={form.type === 'refund'} onChange={(e) => set({ type: e.target.checked ? 'refund' : 'expense' })} />} />
+            {later && !readOnly && (!txn || installments.isFetched) && (
+              <NextStatementField checked={form.nextStatement} closes={later.closes} onChange={(nextStatement) => set({ nextStatement })} />
             )}
             {card && !readOnly && (!txn || installments.isFetched) && (
               <InstallmentFields card={card} plan={plan} onChange={setPlan} purchaseDate={form.date}
@@ -555,9 +552,15 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
           </Box>
         )}
         <Menu anchorEl={actions} open={!!actions} onClose={() => setActions(null)}>
-          <MenuItem onClick={() => { setActions(null); setShowHistory(true) }}>{t('txn.history')}</MenuItem>
+          {typeItems && otherTypes.map((ty) => (
+            <MenuItem key={ty} selected={ty === form.type} onClick={() => { setActions(null); if (ty !== form.type) set({ type: ty, category: '' }) }}>
+              {t(`txn.types.${ty}`)}
+            </MenuItem>
+          ))}
+          {typeItems && txn && <Divider />}
+          {txn && <MenuItem onClick={() => { setActions(null); setShowHistory(true) }}>{t('txn.history')}</MenuItem>}
           {canDuplicate && <MenuItem onClick={() => { setActions(null); duplicate() }}>{t('txn.duplicate')}</MenuItem>}
-          {!readOnly && <MenuItem onClick={() => { setActions(null); setConfirmDelete(true) }}>{t('txn.delete')}</MenuItem>}
+          {txn && !readOnly && <MenuItem onClick={() => { setActions(null); remove() }}>{t('txn.delete')}</MenuItem>}
         </Menu>
         <Sheet open={sheet === 'book'} title={t('book.switch')} onClose={() => setSheet(null)}>
           {editable.map((b) => (
@@ -571,7 +574,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
             </ListItemButton>
           ))}
         </Sheet>
-        <Sheet open={picking} title={t(sheet === 'toAccount' ? 'txn.toAccount' : transfer ? 'txn.fromAccount' : 'txn.account')}
+        <Sheet open={picking} tall title={t(sheet === 'toAccount' ? 'txn.toAccount' : transfer ? 'txn.fromAccount' : 'txn.account')}
           onClose={() => { setSheet(null); setSearch('') }}>
           <TextField size="small" placeholder={t('txn.searchAccounts')} value={search} onChange={(e) => setSearch(e.target.value)}
             slotProps={{ htmlInput: { 'aria-label': t('txn.searchAccounts') } }} sx={{ mb: 1 }} />
@@ -585,7 +588,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
         <Sheet open={sheet === 'time'} title={t('txn.time')} onClose={() => setSheet(null)} done={() => setSheet(null)}>
           <TimeField label={t('txn.time')} required value={form.time} onChange={(time) => set({ time })} />
         </Sheet>
-        <Sheet open={sheet === 'payee'} title={t('txn.payee')} onClose={() => setSheet(null)} done={() => setSheet(null)}>
+        <Sheet open={sheet === 'payee'} tall title={t('txn.payee')} onClose={() => setSheet(null)} done={() => setSheet(null)}>
           <TextField autoFocus value={form.payee} onChange={(e) => choose('payee', e.target.value)}
             slotProps={{ htmlInput: { 'aria-label': t('txn.payee') } }}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setSheet(null) } }} />
@@ -701,6 +704,9 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
             <DateField label={t('txn.date')} required value={form.date} onChange={(date) => set({ date })} />
             <TimeField label={t('txn.time')} required value={form.time} onChange={(time) => set({ time })} />
           </Box>
+          {later && !readOnly && (!txn || installments.isFetched) && (
+            <NextStatementField checked={form.nextStatement} closes={later.closes} onChange={(nextStatement) => set({ nextStatement })} />
+          )}
           {card && !readOnly && (!txn || installments.isFetched) && (
             <InstallmentFields card={card} plan={plan} onChange={setPlan} purchaseDate={form.date}
               amount={entries ? Math.abs(entries[0].amount) : null} minorUnit={minor(card.id)} />
@@ -732,7 +738,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
               </Button>
             )}
             {!readOnly && (
-              <Button color="error" startIcon={<DeleteIcon />} onClick={() => setConfirmDelete(true)}>
+              <Button color="error" startIcon={<DeleteIcon />} loading={busy} onClick={remove}>
                 {t('txn.delete')}
               </Button>
             )}
@@ -758,7 +764,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
 
 function toForm(txn: Transaction | null | undefined, book: Book, minorOf: (currency: string) => number, defaults?: TxnDefaults): Form {
   if (!txn) {
-    return { type: 'expense', date: todayIn(book.timezone), time: timeIn(book.timezone), account: defaults?.account ?? '', toAccount: '', amount: '', amountReceived: '', category: '', payee: '', note: '' }
+    return { type: 'expense', date: todayIn(book.timezone), time: timeIn(book.timezone), account: defaults?.account ?? '', toAccount: '', amount: '', amountReceived: '', category: '', payee: '', note: '', nextStatement: false }
   }
   const lang = currentLanguage()
   const text = (e: Entry, signed = false) => amountText(signed ? e.amount : Math.abs(e.amount), minorOf(e.currency ?? ''), lang)
@@ -776,5 +782,6 @@ function toForm(txn: Transaction | null | undefined, book: Book, minorOf: (curre
     category: txn.category_id ?? '',
     payee: txn.payee ?? '',
     note: txn.note ?? '',
+    nextStatement: !!txn.posted_on,
   }
 }

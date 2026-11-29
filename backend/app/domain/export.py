@@ -87,6 +87,7 @@ VI = {
     "Archived": "Đã lưu trữ", "Period": "Kỳ", "Starts": "Bắt đầu", "Ends": "Kết thúc",
     "They owe you": "Họ nợ bạn", "You owe them": "Bạn nợ họ", "From": "Từ", "To": "Sang", "Rate": "Tỷ giá",
     "From date": "Áp dụng từ ngày", "Transaction date": "Ngày giao dịch", "Transaction time": "Giờ giao dịch",
+    "Billed from": "Tính vào sao kê từ ngày",
     "Version": "Phiên bản",
     "Card": "Thẻ", "Purchase": "Khoản mua", "Months": "Số tháng", "Converted on": "Ngày chuyển trả góp",
     "First statement": "Kỳ sao kê đầu tiên", "Fee": "Phí", "Fee split into installments": "Phí chia vào từng kỳ",
@@ -102,11 +103,11 @@ VI = {
     "owner": "chủ sở hữu", "editor": "người chỉnh sửa", "viewer": "người xem", "invited": "chưa chấp nhận",
     "daily": "hằng ngày", "weekly": "hằng tuần", "monthly": "hằng tháng", "quarterly": "hằng quý",
     "yearly": "hằng năm",
-    "created": "tạo", "edited": "sửa", "deleted": "xóa", "insert": "thêm", "update": "sửa", "delete": "xóa",
+    "created": "tạo", "edited": "sửa", "deleted": "xóa", "restored": "khôi phục", "insert": "thêm", "update": "sửa", "delete": "xóa",
     "books": "sổ", "book members": "thành viên sổ", "contacts": "người liên quan", "accounts": "tài khoản",
     "categories": "danh mục", "transactions": "giao dịch", "entries": "bút toán", "budgets": "ngân sách",
     "book fx rates": "tỷ giá riêng", "installment plans": "trả góp",
-    "Yes": "Có", "No": "Không",
+    "Yes": "Có", "No": "Không", "All spending": "Tất cả chi tiêu", "Left out": "Không tính",
 }
 LANGUAGE_NAMES = {"en": {"vi": "Vietnamese", "en": "English"}, "vi": {"vi": "Tiếng Việt", "en": "Tiếng Anh"}}
 
@@ -199,7 +200,7 @@ def build_export(db: Session) -> bytes:
 
     txns = _rows(db, """
         select b.name as book, t.occurred_on, to_char(t.occurred_time, 'HH24:MI') as occurred_time, t.type::text as type,
-               c.name as category, t.payee, t.note,
+               t.posted_on, c.name as category, t.payee, t.note,
                uc.name as added_by, t.created_at, um.name as edited_by, t.modified_at, t.version,
                (select json_agg(json_build_object('account', a.name, 'amount', e.amount,
                                                   'currency', a.currency, 'mu', cur.minor_unit) order by e.amount)
@@ -225,10 +226,10 @@ def build_export(db: Session) -> bytes:
             "Received currency": second and second["currency"],
             "Added by": who(x["added_by"]), "Added at": x["created_at"],
             "Last edited by": who(x["edited_by"]) if x["version"] > 1 else None,
-            "Last edited at": x["modified_at"] if x["version"] > 1 else None})
+            "Last edited at": x["modified_at"] if x["version"] > 1 else None, "Billed from": x["posted_on"]})
     out("transactions.csv", rows, ["Book", "Date", "Time", "Type", "Category", "Payee", "Note", "Account", "Amount",
                                    "Currency", "To account", "Amount received", "Received currency",
-                                   "Added by", "Added at", "Last edited by", "Last edited at"])
+                                   "Added by", "Added at", "Last edited by", "Last edited at", "Billed from"])
 
     categories = _rows(db, """
         select b.name as book, c.name, p.name as parent, c.kind, c.color, c.archived_at
@@ -241,14 +242,16 @@ def build_export(db: Session) -> bytes:
 
     budgets = _rows(db, """
         select b.name as book, c.name as category, bu.period::text as period, bu.amount, b.base_currency,
-               cur.minor_unit, bu.starts_on, bu.ends_on
-          from budgets bu join books b on b.id = bu.book_id join categories c on c.id = bu.category_id
-          join currencies cur on cur.code = b.base_currency order by 1, 2""")
+               cur.minor_unit, bu.starts_on, bu.ends_on,
+               (select string_agg(x.name, ', ' order by x.name) from categories x
+                 where x.book_id = bu.book_id and x.id = any (bu.excluded_category_ids)) as left_out
+          from budgets bu join books b on b.id = bu.book_id left join categories c on c.id = bu.category_id
+          join currencies cur on cur.code = b.base_currency order by 1, c.name nulls first""")
     out("budgets.csv", [{
-        "Book": r["book"], "Category": r["category"], "Period": word(r["period"]),
+        "Book": r["book"], "Category": r["category"] or t("All spending"), "Left out": r["left_out"], "Period": word(r["period"]),
         "Amount": _money(r["amount"], r["minor_unit"]), "Currency": r["base_currency"],
         "Starts": r["starts_on"], "Ends": r["ends_on"]} for r in budgets],
-        ["Book", "Category", "Period", "Amount", "Currency", "Starts", "Ends"])
+        ["Book", "Category", "Left out", "Period", "Amount", "Currency", "Starts", "Ends"])
 
     plans = _rows(db, """
         select b.name as book, a.name as card, t.payee, t.occurred_on, -e.amount as amount, a.currency, cur.minor_unit,
@@ -285,7 +288,7 @@ def build_export(db: Session) -> bytes:
 
     history = _rows(db, """
         select b.name as book, h.snapshot->>'occurred_on' as occurred_on, left(h.snapshot->>'occurred_time', 5) as occurred_time,
-               h.snapshot->>'type' as type,
+               h.snapshot->>'type' as type, h.snapshot->>'posted_on' as posted_on,
                c.name as category, h.snapshot->>'payee' as payee, h.snapshot->>'note' as note,
                h.version, h.action, u.name as changed_by, h.changed_at,
                (select json_agg(json_build_object('account', a.name, 'amount', (e->>'amount')::bigint,
@@ -307,10 +310,11 @@ def build_export(db: Session) -> bytes:
         "Book": h["book"], "Transaction date": h["occurred_on"], "Transaction time": h["occurred_time"],
         "Type": word(h["type"]), "Category": h["category"],
         "Payee": h["payee"], "Note": h["note"], "Version": h["version"], "Action": word(h["action"]),
-        "Changed by": who(h["changed_by"]), "Changed at": h["changed_at"], "Amounts": amounts(h["entries"])}
+        "Changed by": who(h["changed_by"]), "Changed at": h["changed_at"], "Amounts": amounts(h["entries"]),
+        "Billed from": h["posted_on"]}
         for h in history],
         ["Book", "Transaction date", "Transaction time", "Type", "Category", "Payee", "Note", "Version", "Action", "Changed by",
-         "Changed at", "Amounts"])
+         "Changed at", "Amounts", "Billed from"])
 
     out("my_activity.csv", [{
         "Time": a["at"], "Book": a["book_name"], "What": word(a["table_name"]), "Change": t(a["action"].lower())}

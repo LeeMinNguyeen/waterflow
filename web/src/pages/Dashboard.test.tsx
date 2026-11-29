@@ -9,7 +9,7 @@ import { Dashboard } from './Dashboard'
 
 const book: Book = { id: 'b1', name: 'Personal', base_currency: 'VND', timezone: 'Asia/Ho_Chi_Minh', role: 'owner', archived_at: null, version: 1 }
 export const emptyDash: Dash = {
-  currency: 'VND', rates_source: null, net_worth: 0, net_worth_missing_rates: 0, spent_this_month: 0, spent_last_month: 0,
+  currency: 'VND', rates_source: null, net_worth: 0, net_worth_missing_rates: 0, assets: 0, debts: 0, spent_this_month: 0, spent_last_month: 0,
   income_this_month: 0, cashflow_6_months: [], top_categories_this_month: [], budgets: [], accounts: [], people: [], recent_transactions: [],
 }
 
@@ -108,7 +108,7 @@ describe('colour for meaning (waterflow#143)', () => {
   })
 
   it('draws a budget in its category colour, and red with "over" once past its limit', async () => {
-    const budget = (id: string, category: string, spent: number) => ({ budget_id: id, category_id: 'c1', category, period: 'monthly',
+    const budget = (id: string, category: string, spent: number) => ({ budget_id: id, category_id: 'c1', excluded_category_ids: [], category, period: 'monthly',
       period_start: '2026-10-01', period_end: '2026-10-31', budget: 1_500_000, spent, remaining: 1_500_000 - spent,
       percent_used: Math.round((spent / 1_500_000) * 100), not_converted: 0 })
     dashServer({ budgets: [budget('b1', 'Food & drink', 1_640_000), budget('b2', 'Groceries', 500_000)] },
@@ -122,7 +122,7 @@ describe('colour for meaning (waterflow#143)', () => {
   })
 
   it("opens a budget's dialog from its bar, to change it (waterflow#139)", async () => {
-    dashServer({ budgets: [{ budget_id: 'bu1', category_id: 'c1', category: 'Food & drink', period: 'monthly', period_start: '2026-10-01',
+    dashServer({ budgets: [{ budget_id: 'bu1', category_id: 'c1', excluded_category_ids: [], category: 'Food & drink', period: 'monthly', period_start: '2026-10-01',
       period_end: '2026-10-31', budget: 1_500_000, spent: 600_000, remaining: 900_000, percent_used: 40, not_converted: 0 }] },
     { 'GET /v1/books/b1/categories': [food], 'GET /v1/books/b1/budgets': [] })
     await renderApp(<Dashboard book={book} />)
@@ -183,6 +183,33 @@ describe('two columns that take only the height they need (waterflow#150)', () =
     expect(next('By category')).toHaveRole('separator')
     expect(next('By category')!.nextElementSibling).toBe(screen.getByRole('region', { name: 'Accounts' }))
     expect(next('Spending and income')!.nextElementSibling).toBe(screen.getByRole('region', { name: 'Recent' }))
+  })
+})
+
+describe('the budget for all spending (waterflow#122)', () => {
+  it('comes first, named with what it leaves out, and opens its dialog', async () => {
+    dashServer({ budgets: [{ budget_id: 'bu9', category_id: null, category: null, excluded_category_ids: ['c1'], period: 'monthly',
+      period_start: '2026-11-01', period_end: '2026-11-30', budget: 15_000_000, spent: 600_000, remaining: 14_400_000, percent_used: 4,
+      not_converted: 0 }] }, { 'GET /v1/books/b1/categories': [food], 'GET /v1/books/b1/budgets': [] })
+    await renderApp(<Dashboard book={book} />)
+    const budgets = await cardOf('Budgets')
+    await userEvent.click(await budgets.findByText('All spending except Food & drink · Monthly'))
+    expect(await screen.findByRole('heading', { name: 'Budgets · All spending' })).toBeInTheDocument()
+  })
+})
+
+describe('assets and debts (waterflow#138)', () => {
+  it('shows them under net worth in small text, the debts without a minus', async () => {
+    dashServer({ net_worth: 249_752_750, assets: 256_602_750, debts: 6_850_000 })
+    await renderApp(<Dashboard book={book} />)
+    const line = await screen.findByText((_, el) => el?.tagName === 'P' && /^Assets/.test(el.textContent ?? ''))
+    expect(line).toHaveTextContent('Assets ₫256,602,750 · Debts ₫6,850,000')
+  })
+
+  it('keeps the note about accounts without a rate', async () => {
+    dashServer({ net_worth: 100, assets: 100, debts: 0, net_worth_missing_rates: 1 })
+    await renderApp(<Dashboard book={book} />)
+    expect(await screen.findByText("1 account has no exchange rate yet, so it isn't counted.")).toBeInTheDocument()
   })
 })
 

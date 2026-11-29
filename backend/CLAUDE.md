@@ -14,12 +14,14 @@ app/
   admin.py               operator commands: reset-password, make-admin, repurge
   core/                  settings.py (env), sign_in.py (argon2id, TOTP, codes, tokens, rate limits),
                          auth.py (session token -> user), db.py (per-request session, app.user_id),
-                         jobs.py (when each daily job is due), updates.py (the version, update checks), events.py
+                         jobs.py (when each daily job is due), updates.py (the version, update checks), events.py,
+                         hardening.py (a process hides its environment from others of the same user)
   api/                   main.py (app, web app files, CSP, /v1/instance), deps.py, errors.py, routes/v1/
                          (sign_in: setup, join, sign-in, 2FA, reset; admin; me; books, accounts, ...)
   domain/                transactions, bills, dashboard, export, book_setup
-  jobs/                  migrate, scheduler (daily), account_deletion, backup, restore, fx_update
-tests/                   conftest.py (throwaway database), test_schema, test_api, test_sign_in, test_backup
+  jobs/                  migrate, owner (the built-in database's owner, no superuser), scheduler (daily),
+                         account_deletion, backup, restore, fx_update
+tests/                   conftest.py (throwaway database), test_schema, test_api_* (by area, shared helpers in api_helpers), test_sign_in, test_backup
 scripts/dev.sh           the API from source with --reload, against the compose stack's database
 ```
 

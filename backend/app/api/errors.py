@@ -15,7 +15,7 @@ log = logging.getLogger(__name__)
 CODES = {
     "owner_required": 409, "currency_locked": 409, "txn_shape": 422, "category_kind": 422,
     "budget_expense_only": 422, "no_rate": 409, "setup_invalid": 403, "invite_invalid": 403,
-    "invite_required": 403, "reset_invalid": 403, "admin_only": 403, "admin_self": 409, "not_found": 404, "invalid_timezone": 422,
+    "invite_required": 403, "reset_invalid": 403, "admin_only": 403, "admin_self": 409, "not_found": 404, "job_running": 409, "already_restored": 409, "restore_expired": 409, "restore_changed": 409, "invalid_timezone": 422,
     "person_account": 409, "installment_invalid": 422,
 }
 UNIQUE = {
@@ -23,6 +23,7 @@ UNIQUE = {
     "accounts_book_id_name_key": "name_taken",
     "categories_book_id_parent_id_name_key": "name_taken",
     "budgets_category_id_period_key": "budget_exists",
+    "budgets_all_spending_period": "budget_exists",
     "contacts_book_id_name_key": "name_taken",
     "books_pkey": "conflict",              # a client id already used for someone else's book
     "accounts_pkey": "conflict",
