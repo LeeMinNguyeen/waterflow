@@ -1,6 +1,7 @@
 """On the built-in database the container starts as root only to set up its folders, then runs as two users: the
 launcher and the jobs as one, the API as another that can't read the secrets folder."""
 import os
+import pwd
 import stat
 import subprocess
 import sys
@@ -142,6 +143,17 @@ def test_the_launcher_lets_go_of_a_child_it_cant_signal(monkeypatch):
     os.write(write, b"x")
     assert launch.supervise([child], read, alive_write) == 0
     assert child.poll() == 0
+
+
+def test_after_the_switch_home_is_the_users_own(monkeypatch):
+    from app.core import users
+    for name in ("setgroups", "setresgid", "setresuid", "umask"):
+        monkeypatch.setattr(users.os, name, lambda *_: None)
+    monkeypatch.setenv("HOME", "/root")
+    users.drop_keeping_root(_own_ids())
+    assert os.environ["HOME"] == pwd.getpwuid(os.getuid()).pw_dir
+    assert users.env_as(os.getuid(), {"HOME": "/root", "PORT": "8080"}) == {"HOME": pwd.getpwuid(os.getuid()).pw_dir, "PORT": "8080"}
+    assert users.home(2**31 - 7) == "/nonexistent"
 
 
 @pytest.mark.skipif(os.geteuid() != 0, reason="switching users needs root")

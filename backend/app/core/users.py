@@ -7,6 +7,7 @@ On Cloud Run the mounts decide who owns what (the bucket is mounted for uid 1000
 the secrets anyway: everything runs as `waterflow`. Not started as root (development, the tests), nothing changes."""
 import contextlib
 import os
+import pwd
 import signal
 import stat
 import threading
@@ -119,6 +120,19 @@ def become(uid: int, gid: int, files: int | None = None) -> Callable[[], None]:
     return switch
 
 
+def home(uid: int) -> str:
+    """libpq looks in ~/.postgresql for a client certificate: root's home, left in HOME after the switch, can't be read,
+    which fails every connection with SSL on. One that doesn't exist is fine."""
+    try:
+        return pwd.getpwuid(uid).pw_dir
+    except KeyError:
+        return "/nonexistent"
+
+
+def env_as(uid: int, env: Mapping[str, str]) -> dict[str, str]:
+    return {**env, "HOME": home(uid)}
+
+
 def drop_keeping_root(ids: Ids = IDS) -> None:
     """The launcher runs as `waterflow` from here on, keeping root only as its saved id so it can still start the API
     as `waterflow-api`; `drop()` lets that go too once it has."""
@@ -126,6 +140,7 @@ def drop_keeping_root(ids: Ids = IDS) -> None:
     os.setresgid(ids.launcher_group, ids.launcher_group, ids.launcher_group)
     os.setresuid(ids.launcher, ids.launcher, 0)
     os.umask(0o027)
+    os.environ["HOME"] = home(ids.launcher)
 
 
 def drop(ids: Ids = IDS) -> None:
