@@ -672,6 +672,43 @@ describe("adding on a phone, the owner's concept (waterflow#143)", () => {
     expect(await screen.findByRole('button', { name: 'Tiệc' })).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it("opens the date sheet's calendar above the sheet (waterflow#240)", async () => {
+    phoneServer()
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+    await userEvent.click(await screen.findByRole('button', { name: /^Date:/ }))
+    const sheet = await screen.findByRole('dialog', { name: 'Date' })
+    await userEvent.click(within(sheet).getByRole('button', { name: /^Choose date/ }))
+    const calendar = await screen.findByRole('grid')
+    const layer = (el: HTMLElement) => Number(getComputedStyle(el.closest('.MuiModal-root, .MuiPopper-root') as HTMLElement).zIndex)
+    expect(layer(calendar)).toBeGreaterThan(layer(sheet))
+  })
+
+  it('keeps the sheets typed into at one height, so a few matches stay above the keyboard (waterflow#241)', async () => {
+    phoneServer()
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'All' }))
+    const all = await screen.findByRole('dialog', { name: 'Category' })
+    await userEvent.type(within(all).getByRole('textbox', { name: 'Search categories' }), 'bar')
+    expect(all).toHaveStyle({ height: '85dvh' })
+    expect(all.lastElementChild).toHaveStyle({ paddingBottom: '45dvh' })
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Category' })).not.toBeInTheDocument())
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Account/ }))
+    expect(await screen.findByRole('dialog', { name: 'Account' })).toHaveStyle({ height: '85dvh' })
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Account' })).not.toBeInTheDocument())
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Payee' }))
+    expect(await screen.findByRole('dialog', { name: 'Payee' })).toHaveStyle({ height: '85dvh' })
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Payee' })).not.toBeInTheDocument())
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Đi chơi' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Sub-categories of Đi chơi' }))
+    expect(await screen.findByRole('dialog', { name: 'Đi chơi' })).not.toHaveStyle({ height: '85dvh' })
+  })
+
   it('saves an expense as a refund with the Refund tick', async () => {
     const api = phoneServer()
     await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)

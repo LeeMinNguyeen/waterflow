@@ -8,6 +8,8 @@ import { useDraftDate } from '../lib/dates'
 // onInvalid says whether a part is half typed (day "0") or the date doesn't
 // exist, so a form can wait; MUI X reports a part left empty as no date at all.
 const FORMAT = 'DD-MM-YYYY'
+// The calendar opens above the phone form's sheets (PhoneForm's Sheet, modal + 1).
+const above = (theme: Theme) => theme.zIndex.modal + 2
 
 type Props = {
   label: string
@@ -31,7 +33,12 @@ export function DateField({ label, value, onChange, onInvalid, required, size, h
       value={draft}
       onChange={(d) => onChange(change(d))}
       onError={(e) => onInvalid?.(e !== null)}
-      slotProps={{ textField: { required, size, helperText, fullWidth, sx }, field: { clearable: !required } }}
+      slotProps={{
+        textField: { required, size, helperText, fullWidth, sx },
+        field: { clearable: !required },
+        popper: { sx: { zIndex: above } },
+        dialog: { sx: { zIndex: above } },
+      }}
     />
   )
 }

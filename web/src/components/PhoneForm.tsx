@@ -12,20 +12,22 @@ import { useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Category } from '../lib/api'
 
-export function Sheet({ open, title, onClose, done, children }: {
-  open: boolean; title: string; onClose: () => void; done?: () => void; children: ReactNode
+// tall: for sheets typed into. A phone's keyboard covers the page instead of shrinking it, so the sheet keeps one
+// height (a short one would sit under the keyboard) and its list can scroll its last rows up above the keyboard.
+export function Sheet({ open, title, onClose, done, tall = false, children }: {
+  open: boolean; title: string; onClose: () => void; done?: () => void; tall?: boolean; children: ReactNode
 }) {
   const { t } = useTranslation()
   const id = useId()
   return (
     <Drawer anchor="bottom" open={open} onClose={onClose} sx={{ zIndex: (theme) => theme.zIndex.modal + 1 }}
       slotProps={{ paper: { role: 'dialog', 'aria-labelledby': id, sx: { borderTopLeftRadius: 14, borderTopRightRadius: 14, maxHeight: '85dvh',
-        pb: 'env(safe-area-inset-bottom)' } } }}>
+        ...(tall && { height: '85dvh' }), pb: 'env(safe-area-inset-bottom)' } } }}>
       <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', px: 2.5, pt: 2.5, pb: 1 }}>
         <Typography id={id} sx={{ fontSize: 20, fontWeight: 600 }}>{title}</Typography>
         {done && <Button onClick={done} sx={{ color: 'primary.main', fontWeight: 600 }}>{t('common.done')}</Button>}
       </Stack>
-      <Box sx={{ overflowY: 'auto', px: 2.5, pb: 2 }}>{children}</Box>
+      <Box sx={{ overflowY: 'auto', px: 2.5, pb: tall ? '45dvh' : 2 }}>{children}</Box>
     </Drawer>
   )
 }
@@ -108,7 +110,7 @@ export function CategoryPills({ rows, value, onChange, color, noneLabel, disable
         )
       })}
       <Pill look="outlined" disabled={disabled} onClick={() => setSheet('all')} sx={{ color: 'text.secondary' }}>{t('txn.allCategories')}</Pill>
-      <Sheet open={sheet !== null} title={sheet === 'all' ? t('txn.category') : rows.find((r) => r.category.id === sheet)?.category.name ?? ''}
+      <Sheet open={sheet !== null} tall={sheet === 'all'} title={sheet === 'all' ? t('txn.category') : rows.find((r) => r.category.id === sheet)?.category.name ?? ''}
         onClose={() => { setSheet(null); setSearch('') }}>
         {sheet === 'all' && (
           <TextField size="small" autoFocus placeholder={t('txn.searchCategories')} value={search} onChange={(e) => setSearch(e.target.value)}
