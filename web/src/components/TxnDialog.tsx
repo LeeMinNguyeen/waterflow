@@ -9,12 +9,11 @@ import Alert from '@mui/material/Alert'
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
-import Checkbox from '@mui/material/Checkbox'
 import Chip from '@mui/material/Chip'
 import Dialog from '@mui/material/Dialog'
 import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
-import FormControlLabel from '@mui/material/FormControlLabel'
+import Divider from '@mui/material/Divider'
 import IconButton from '@mui/material/IconButton'
 import ListItemButton from '@mui/material/ListItemButton'
 import ListSubheader from '@mui/material/ListSubheader'
@@ -435,6 +434,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
       </ListItemButton>
     )
     const editable = (books.data ?? []).filter((b) => b.role !== 'viewer' && !b.archived_at)
+    const typeItems = !readOnly && !openingBalance
     return (
       <Dialog open onClose={onClose} fullScreen slotProps={{ paper: { component: 'form', onSubmit: submit }, transition: { onEntered: focusAmount } }}>
         <Stack direction="row" sx={{ alignItems: 'center', minHeight: 56, px: 0.5, gap: 0.5 }}>
@@ -448,7 +448,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
             <Typography component="h2" noWrap sx={{ fontSize: 18, fontWeight: 600, px: 1 }}>{t('txn.edit')}</Typography>
           )}
           <Box sx={{ flex: 1 }} />
-          {txn && (
+          {(txn || typeItems) && (
             <IconButton aria-label={t('txn.moreActions')} onClick={(e) => setActions(e.currentTarget)} sx={{ color: 'text.primary' }}>
               <MoreVertIcon />
             </IconButton>
@@ -456,12 +456,12 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
         </Stack>
         <DialogContent sx={{ px: 2, pt: 1 }}>
           <Stack spacing={2.5}>
-            {openingBalance || form.type === 'adjustment' ? (
-              <Typography color="textSecondary">{t(`txn.types.${form.type}`)}</Typography>
+            {openingBalance ? (
+              <Typography color="textSecondary">{t('txn.types.opening_balance')}</Typography>
             ) : (
               <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1.25 }}>
                 {mainTypes.map((ty) => {
-                  const on = ty === form.type || (ty === 'expense' && form.type === 'refund')
+                  const on = ty === form.type
                   return (
                     <Pill key={ty} look="filled" selected={on} aria-pressed={on} disabled={readOnly}
                       onClick={() => !on && set({ type: ty, category: '' })}>
@@ -472,6 +472,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
               </Box>
             )}
             {usualChips}
+            {other && <Typography color="textSecondary">{t(`txn.types.${other}`)}</Typography>}
             <Stack direction="row" sx={{ alignItems: 'baseline', gap: 0.5, borderBottom: 1, borderColor: 'divider', pb: 0.5 }}>
               {sign && <Typography aria-hidden sx={{ fontSize: 40, lineHeight: '48px', fontWeight: 500, color: tone }}>{sign}</Typography>}
               <AmountField
@@ -521,10 +522,6 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
                 {form.payee || t('txn.payee')}
               </Pill>
             </Stack>
-            {(form.type === 'expense' || form.type === 'refund') && (
-              <FormControlLabel label={t('txn.types.refund')} disabled={readOnly}
-                control={<Checkbox checked={form.type === 'refund'} onChange={(e) => set({ type: e.target.checked ? 'refund' : 'expense' })} />} />
-            )}
             {later && !readOnly && (!txn || installments.isFetched) && (
               <NextStatementField checked={form.nextStatement} closes={later.closes} onChange={(nextStatement) => set({ nextStatement })} />
             )}
@@ -555,9 +552,15 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
           </Box>
         )}
         <Menu anchorEl={actions} open={!!actions} onClose={() => setActions(null)}>
-          <MenuItem onClick={() => { setActions(null); setShowHistory(true) }}>{t('txn.history')}</MenuItem>
+          {typeItems && otherTypes.map((ty) => (
+            <MenuItem key={ty} selected={ty === form.type} onClick={() => { setActions(null); if (ty !== form.type) set({ type: ty, category: '' }) }}>
+              {t(`txn.types.${ty}`)}
+            </MenuItem>
+          ))}
+          {typeItems && txn && <Divider />}
+          {txn && <MenuItem onClick={() => { setActions(null); setShowHistory(true) }}>{t('txn.history')}</MenuItem>}
           {canDuplicate && <MenuItem onClick={() => { setActions(null); duplicate() }}>{t('txn.duplicate')}</MenuItem>}
-          {!readOnly && <MenuItem onClick={() => { setActions(null); remove() }}>{t('txn.delete')}</MenuItem>}
+          {txn && !readOnly && <MenuItem onClick={() => { setActions(null); remove() }}>{t('txn.delete')}</MenuItem>}
         </Menu>
         <Sheet open={sheet === 'book'} title={t('book.switch')} onClose={() => setSheet(null)}>
           {editable.map((b) => (
