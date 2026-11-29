@@ -120,22 +120,30 @@ services:
       - |
         chown 10001 /updates
         owner=$$(stat -c %u:%g /project)
+        # The server can write /updates too, so this writes there as the
+        # server's user, into a new file renamed into place: a link left there
+        # is replaced, never followed with root's rights.
+        put() {
+          su-exec 10001:10003 sh -c 't=$$(mktemp "$$1.XXXXXX") || exit 1
+            printf "%s\n" "$$2" > "$$t" && chmod 640 "$$t" && mv -fT "$$t" "$$1" || { rm -f "$$t"; exit 1; }' put "$$1" "$$2"
+        }
+        su-exec 10001:10003 sh -c 'rm -f /updates/status.?????? /updates/updater_alive.??????'
         while true; do
-          touch /updates/updater_alive
+          put /updates/updater_alive ""
           if [ -f /updates/requested ]; then
             rm -f /updates/requested
-            echo "running $$(date -u +%FT%TZ)" > /updates/status
+            put /updates/status "running $$(date -u +%FT%TZ)"
             # The running services but this one (compose here would mount this
             # container's /project, not the folder on the host). Not the
             # others: a database left off with --scale db=0 stays off.
             if ! su-exec "$$owner" git symbolic-ref -q HEAD > /dev/null; then
-              echo "failed $$(date -u +%FT%TZ): this folder is on a fixed version, not a branch (git checkout main)" > /updates/status
+              put /updates/status "failed $$(date -u +%FT%TZ): this folder is on a fixed version, not a branch (git checkout main)"
             elif HOME=/tmp su-exec "$$owner" git pull --ff-only > /tmp/update.log 2>&1 \
               && services=$$(docker compose ps --services --status running | grep -vx updater) \
               && docker compose up -d --build --no-deps $$services >> /tmp/update.log 2>&1; then
-              echo "done $$(date -u +%FT%TZ)" > /updates/status
+              put /updates/status "done $$(date -u +%FT%TZ)"
             else
-              echo "failed $$(date -u +%FT%TZ): $$(tail -n 3 /tmp/update.log | tr '\n' ' ')" > /updates/status
+              put /updates/status "failed $$(date -u +%FT%TZ): $$(tail -n 3 /tmp/update.log | tr '\n' ' ')"
             fi
           fi
           sleep 5
