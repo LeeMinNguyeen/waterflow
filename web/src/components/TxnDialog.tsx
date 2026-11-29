@@ -571,7 +571,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
             </ListItemButton>
           ))}
         </Sheet>
-        <Sheet open={picking} title={t(sheet === 'toAccount' ? 'txn.toAccount' : transfer ? 'txn.fromAccount' : 'txn.account')}
+        <Sheet open={picking} tall title={t(sheet === 'toAccount' ? 'txn.toAccount' : transfer ? 'txn.fromAccount' : 'txn.account')}
           onClose={() => { setSheet(null); setSearch('') }}>
           <TextField size="small" placeholder={t('txn.searchAccounts')} value={search} onChange={(e) => setSearch(e.target.value)}
             slotProps={{ htmlInput: { 'aria-label': t('txn.searchAccounts') } }} sx={{ mb: 1 }} />
@@ -585,7 +585,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
         <Sheet open={sheet === 'time'} title={t('txn.time')} onClose={() => setSheet(null)} done={() => setSheet(null)}>
           <TimeField label={t('txn.time')} required value={form.time} onChange={(time) => set({ time })} />
         </Sheet>
-        <Sheet open={sheet === 'payee'} title={t('txn.payee')} onClose={() => setSheet(null)} done={() => setSheet(null)}>
+        <Sheet open={sheet === 'payee'} tall title={t('txn.payee')} onClose={() => setSheet(null)} done={() => setSheet(null)}>
           <TextField autoFocus value={form.payee} onChange={(e) => choose('payee', e.target.value)}
             slotProps={{ htmlInput: { 'aria-label': t('txn.payee') } }}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setSheet(null) } }} />
