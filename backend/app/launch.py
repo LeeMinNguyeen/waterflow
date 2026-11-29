@@ -215,7 +215,8 @@ def serve(split: bool = False) -> None:
         api_env |= {"STOP_FD": str(stop_write), "LAUNCHER_ALIVE_FD": str(alive_read)}
     children = [
         subprocess.Popen([sys.executable, "-m", "uvicorn", "app.api.main:app", "--host", "0.0.0.0", "--port", port,
-                          "--proxy-headers", "--forwarded-allow-ips", "*", *reload], env=api_env, pass_fds=(stop_write, alive_read),
+                          "--proxy-headers", "--forwarded-allow-ips", "*", *reload],
+                         env=users.env_as(users.IDS.api, api_env) if split else api_env, pass_fds=(stop_write, alive_read),
                          preexec_fn=users.become(users.IDS.api, users.IDS.api_group, users.IDS.files) if split else None),
     ]
     if split:
