@@ -53,6 +53,25 @@ def test_links_left_in_the_updates_folder_are_replaced_not_followed(tmp_path):
     assert (updates / "status").read_text().startswith("done ")
 
 
+def test_a_folder_or_a_link_to_one_in_place_of_the_status_gets_nothing(tmp_path):
+    (tmp_path / "updates").mkdir()
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "updates" / "status").symlink_to(tmp_path / "elsewhere")
+    (tmp_path / "updates" / "updater_alive").mkdir()
+    updates, _ = run_once(tmp_path)
+    assert not list((tmp_path / "elsewhere").iterdir())
+    assert not list((updates / "updater_alive").iterdir())
+    assert {p.name for p in updates.iterdir()} == {"status", "updater_alive"}
+
+
+def test_files_left_half_written_are_cleared_at_start(tmp_path):
+    (tmp_path / "updates").mkdir()
+    (tmp_path / "updates" / "status.AbC123").write_text("")
+    (tmp_path / "updates" / "updater_alive.XyZ789").write_text("")
+    updates, _ = run_once(tmp_path, requested=False)
+    assert {p.name for p in updates.iterdir()} == {"updater_alive"}
+
+
 def test_it_writes_into_the_updates_folder_only_as_an_unprivileged_user(tmp_path):
     updates, log = run_once(tmp_path)
     users = {line.split()[0] for line in (log / "su-exec").read_text().splitlines() if line.split()[1:2] != ["git"]}

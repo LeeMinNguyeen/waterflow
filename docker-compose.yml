@@ -125,8 +125,9 @@ services:
         # is replaced, never followed with root's rights.
         put() {
           su-exec 10001:10003 sh -c 't=$$(mktemp "$$1.XXXXXX") || exit 1
-            printf "%s\n" "$$2" > "$$t" && chmod 640 "$$t" && mv -f "$$t" "$$1" || { rm -f "$$t"; exit 1; }' put "$$1" "$$2"
+            printf "%s\n" "$$2" > "$$t" && chmod 640 "$$t" && mv -fT "$$t" "$$1" || { rm -f "$$t"; exit 1; }' put "$$1" "$$2"
         }
+        su-exec 10001:10003 sh -c 'rm -f /updates/status.?????? /updates/updater_alive.??????'
         while true; do
           put /updates/updater_alive ""
           if [ -f /updates/requested ]; then
