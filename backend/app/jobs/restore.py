@@ -17,18 +17,23 @@ import contextlib
 import json
 import os
 import re
+import stat
 import subprocess
 import tempfile
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 import psycopg
 from psycopg import sql
 
+from app.core import users
 from app.jobs import account_deletion, backup, migrate
 
 REQUEST = "request.dump"
 PURGED = "purged_accounts.jsonl"
+MAX_DUMP = 100 * 2**20
+MAX_PURGED = 10 * 2**20
 STATUS = "status"
 SAFETY = "safety"
 KEEP = "keep"                            # names a backup a failed put-back left to restore by hand; kept from pruning
@@ -44,7 +49,83 @@ class TooNew(RestoreError):
 
 
 def folder(backup_dir: str) -> Path:
+    """Where the API leaves a request: the API can write it."""
     return Path(backup_dir) / "restore"
+
+
+def state(backup_dir: str) -> Path:
+    """The launcher's: the request once taken, the status and the markers. The API can only read it."""
+    where = Path(backup_dir) / "restore-state"
+    where.mkdir(exist_ok=True)
+    return where
+
+
+def _plain_own(path: Path, owner: int | None = None) -> bool:
+    """A regular file under this one name (not a link, not a hard link), and the given user's if one is given."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    return stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and (owner is None or st.st_uid == owner)
+
+
+def _copy_in(source: Path, target: Path, limit: int) -> bool:
+    """Reads the API's entry once, through a handle checked to be a plain file (the API can swap the name between a
+    check and a use), into a new file of the launcher's own. False, and nothing made, for anything else or for more
+    than limit bytes (a sparse file says it's big and uses no disk; a growing one says it's small)."""
+    try:
+        fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size > limit:
+            return False
+        out = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
+        try:
+            left = limit + 1
+            with os.fdopen(out, "wb") as dst, os.fdopen(os.dup(fd), "rb") as src:
+                while left and (chunk := src.read(min(left, 2**20))):
+                    dst.write(chunk)
+                    left -= len(chunk)
+        except BaseException:
+            _remove(target)
+            raise
+        if not left:
+            _remove(target)
+            return False
+        return True
+    finally:
+        os.close(fd)
+
+
+def _take(backup_dir: str, where: Path) -> None:
+    """The API's request, copied into the launcher's folder where the API can't change it. Anything but a plain file
+    (a link, a hard link, a folder, a pipe) is refused, and removed from the API's folder if it can be."""
+    inbox = folder(backup_dir)
+    for name in (REQUEST, PURGED):
+        _remove(where / name)
+    taken = False
+    try:
+        copied = [_copy_in(inbox / REQUEST, where / REQUEST, MAX_DUMP), _copy_in(inbox / PURGED, where / PURGED, MAX_PURGED)]
+        taken = all(copied) and (where / REQUEST).exists()
+    finally:
+        for name in (REQUEST, PURGED):
+            _remove(inbox / name)
+            if not taken:
+                _remove(where / name)
+    if not taken:
+        raise RestoreError("the upload is missing, too big or not a plain file")
+
+
+def _remove(path: Path) -> None:
+    with contextlib.suppress(OSError):
+        if path.is_dir() and not path.is_symlink():
+            path.rmdir()
+        else:
+            path.unlink(missing_ok=True)
 
 
 def server_versions() -> list[str]:
@@ -176,6 +257,19 @@ def _sign_everyone_out(url: str) -> None:
             conn.execute("update public.instance_settings set signup = 'invite'")
 
 
+def _purged_line(line: str) -> str | None:
+    """The line as the purge job writes it, when it names an account in the form Postgres reads; None otherwise. The
+    purge job reads every line back, and one bad id fails every later repurge."""
+    try:
+        record = json.loads(line)
+        user_id, at = record["user_id"], record["purged_at"]
+        if isinstance(user_id, str) and isinstance(at, str) and str(uuid.UUID(user_id)) == user_id:
+            return json.dumps({"user_id": user_id, "purged_at": at})
+    except Exception:
+        pass
+    return None
+
+
 def _apply(url: str, path: str, purged: Path | None, purge_log: str, sign_out: bool = True) -> None:
     _empty(url)
     _load(url, path)
@@ -183,15 +277,15 @@ def _apply(url: str, path: str, purged: Path | None, purge_log: str, sign_out: b
         _sign_everyone_out(url)
     if purged and purged.exists():
         have = set(Path(purge_log).read_text().split("\n")) if os.path.exists(purge_log) else set()
-        lines = [x for x in dict.fromkeys(purged.read_text().split("\n")) if x.strip() and x not in have]
+        lines = [x for x in dict.fromkeys(map(_purged_line, purged.read_text(errors="replace").split("\n"))) if x and x not in have]
         if lines:
-            with open(purge_log, "a") as log:
-                log.write("\n".join(lines) + "\n")
+            users.append_own(Path(purge_log), "\n".join(lines) + "\n")
     _repurge(url, purge_log)
 
 
 def _record(where: Path, status: str, detail: str | None = None) -> None:
-    (where / STATUS).write_text(json.dumps({"status": status, "at": datetime.now(timezone.utc).isoformat(), "detail": detail}))
+    with contextlib.suppress(OSError):                  # a full disk mustn't stop the server starting
+        (where / STATUS).write_text(json.dumps({"status": status, "at": datetime.now(timezone.utc).isoformat(), "detail": detail}))
 
 
 def _name_safety(where: Path, before: str) -> None:
@@ -223,7 +317,7 @@ def _resume(url: str, backup_dir: str, where: Path, purge_log: str) -> str:
     try:
         name = (where / SAFETY).read_text().strip()
         m = backup.DUMP_NAME.fullmatch(name)
-        if not m or m[2] or not (Path(backup_dir) / name).is_file():
+        if not m or m[2] or not _plain_own(Path(backup_dir) / name, os.geteuid()):
             raise FileNotFoundError(name)
         _empty(url)
         _load(url, str(Path(backup_dir) / name))
@@ -247,17 +341,26 @@ def _resume(url: str, backup_dir: str, where: Path, purge_log: str) -> str:
 
 def restore_if_requested(url: str, backup_dir: str, purge_log: str | None = None) -> str | None:
     """'done' or 'failed' when a restore was waiting, None otherwise. Never raises: the server starts either way."""
-    where = folder(backup_dir)
-    request = where / REQUEST
-    if not request.exists() and not (where / SAFETY).exists():
+    inbox = folder(backup_dir)
+    if not os.path.lexists(inbox / REQUEST) and not (Path(backup_dir) / "restore-state" / SAFETY).exists():
         return None
+    where = state(backup_dir)
+    request = where / REQUEST
     purge_log = purge_log or os.environ.get("PURGE_LOG") or os.path.join(backup_dir, "purged_accounts.jsonl")
     if (where / SAFETY).exists():
         try:
             return _resume(url, backup_dir, where, purge_log)
         finally:
             for name in (REQUEST, PURGED, SAFETY):
-                (where / name).unlink(missing_ok=True)
+                _remove(where / name)
+            for name in (REQUEST, PURGED):
+                _remove(inbox / name)
+    try:
+        _take(backup_dir, where)
+    except (RestoreError, OSError) as e:
+        _record(where, "failed", str(e))
+        print(f"restoring the uploaded backup failed: {e}", flush=True)
+        return "failed"
     _record(where, "running")
     before = None
     try:
@@ -285,4 +388,4 @@ def restore_if_requested(url: str, backup_dir: str, purge_log: str | None = None
         return "failed"
     finally:
         for name in (REQUEST, PURGED, SAFETY):
-            (where / name).unlink(missing_ok=True)
+            _remove(where / name)
