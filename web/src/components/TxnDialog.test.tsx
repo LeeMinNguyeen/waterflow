@@ -769,6 +769,21 @@ describe("adding on a phone, the owner's concept (waterflow#143)", () => {
     expect(within(menu).getByRole('menuitem', { name: 'Refund' })).toHaveClass('Mui-selected')
   })
 
+  it("shows an edited adjustment's type, and an opening balance's with no types to pick (waterflow#247)", async () => {
+    phoneServer()
+    const adjustment: Transaction = { ...lunch, type: 'adjustment', payee: null, entries: [{ account_id: 'cash', amount: -30_000, currency: 'VND' }] }
+    const { unmount } = await renderApp(<TxnDialog book={book} txn={adjustment} onClose={() => {}} />)
+    expect(await screen.findByText('Adjustment')).toBeInTheDocument()
+    expect(pressed()).toEqual([])
+    unmount()
+    await renderApp(<TxnDialog book={book} txn={{ ...adjustment, type: 'opening_balance' }} onClose={() => {}} />)
+    expect(await screen.findByText('Opening balance')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Expense' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit history', 'Delete'])
+  })
+
   it("gives a viewer no types in the ⋮ menu (waterflow#247)", async () => {
     phoneServer()
     await renderApp(<TxnDialog book={{ ...book, role: 'viewer' }} txn={lunch} onClose={() => {}} />)
