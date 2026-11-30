@@ -96,3 +96,56 @@ def test_upcoming(client, database):
     assert [x["recurring_id"] for x in dash["upcoming"]][:1] == [power]
     assert client.get(f"{base}/upcoming", headers=auth(stranger)).status_code == 404
     assert client.get(f"{base}/upcoming?days=401", headers=auth(u)).status_code == 422
+
+
+def test_upcoming_leaves_out_what_wont_be_due(client, database):
+    """R-REC-13: an item on an archived account, a day the job added and that was deleted since, an automatic item's
+    past days, and a reminder's days while it was paused aren't listed; a reminder shows at most its last three
+    unpaid days, so it can't push out the rest; viewers read it too."""
+    today = db_today(database)
+    u = signed_up(client)
+    bid, accts = new_book_with_accounts(client, u)
+    base = f"/v1/books/{bid}"
+    me = user_id(client, u)
+    viewer_name = f"v_{uuid.uuid4().hex[:8]}"
+    viewer = signed_up(client, viewer_name)
+    client.post(f"{base}/members", headers=auth(u), json={"username": viewer_name, "role": "viewer"})
+    client.post(f"/v1/me/book-invites/{bid}/accept", headers=auth(viewer))
+    r = client.post(f"{base}/accounts", headers=auth(u), json={
+        "id": str(uuid.uuid4()), "name": "Old bank", "kind": "checking", "opening_balance": 0,
+        "opened_on": (today - timedelta(days=30)).isoformat()})
+    old = r.json()["id"]
+    on_old = item(database, me, bid, old, 1, "remind", today - timedelta(days=5), unit="day")
+    client.patch(f"{base}/accounts/{old}", headers=auth(u), json={"version": r.json()["version"], "archived": True})
+    daily = item(database, me, bid, accts["Cash"], 1, "remind", today - timedelta(days=366), unit="day")
+    auto = client.post(f"{base}/recurring", headers=auth(u), json={
+        "id": str(uuid.uuid4()), "type": "expense", "account_id": accts["Cash"], "amount": 3, "mode": "auto",
+        "every": 1, "unit": "day", "starts_on": (today - timedelta(days=4)).isoformat()}).json()
+    with database.connect() as c:
+        gone = c.execute(text("select id, version from transactions where recurring_id = :r and due_on = :d"),
+                         {"r": auto["id"], "d": today}).one()
+    assert client.delete(f"{base}/transactions/{gone.id}?version={gone.version}", headers=auth(u)).status_code == 204
+    paused = client.post(f"{base}/recurring", headers=auth(u), json={
+        "id": str(uuid.uuid4()), "type": "expense", "account_id": accts["Cash"], "amount": 4, "mode": "remind",
+        "every": 1, "unit": "day", "starts_on": today.isoformat()}).json()
+    p = client.patch(f"{base}/recurring/{paused['id']}", headers=auth(u), json={"version": 1, "paused": True}).json()
+    with database.begin() as c:
+        c.execute(text("update recurring set starts_on = starts_on - 10, paused_at = now() - interval '10 days'"
+                       " where id = :i"), {"i": paused["id"]})
+    client.patch(f"{base}/recurring/{paused['id']}", headers=auth(u), json={"version": p["version"] + 1, "paused": False})
+    card = client.post(f"{base}/accounts", headers=auth(u), json={
+        "id": str(uuid.uuid4()), "name": "Card", "kind": "credit_card", "opening_balance": 0,
+        "opened_on": (today - timedelta(days=60)).isoformat(), "statement_day": (today - timedelta(days=3)).day,
+        "payment_due_day": (today + timedelta(days=5)).day}).json()["id"]
+    client.post(f"{base}/transactions", headers=auth(u), json={
+        "id": str(uuid.uuid4()), "type": "expense", "occurred_on": (today - timedelta(days=10)).isoformat(),
+        "entries": [{"account_id": card, "amount": -100_000}]})
+
+    got = client.get(f"{base}/upcoming", headers=auth(viewer))
+    assert got.status_code == 200, got.text
+    rows = [(x["recurring_id"] or x["account_id"], x["due_on"], x["overdue"]) for x in got.json()]
+    assert not [r for r in rows if r[0] == on_old]
+    assert [r[1] for r in rows if r[0] == daily and r[2]] == [(today - timedelta(days=n)).isoformat() for n in (3, 2, 1)]
+    assert [r[1] for r in rows if r[0] == auto["id"]] == [(today + timedelta(days=n)).isoformat() for n in range(1, 15)]
+    assert [r[1] for r in rows if r[0] == paused["id"]][0] == today.isoformat()
+    assert (card, (today + timedelta(days=5)).isoformat(), False) in rows
