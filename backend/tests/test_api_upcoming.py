@@ -149,3 +149,6 @@ def test_upcoming_leaves_out_what_wont_be_due(client, database):
     assert [r[1] for r in rows if r[0] == auto["id"]] == [(today + timedelta(days=n)).isoformat() for n in range(1, 15)]
     assert [r[1] for r in rows if r[0] == paused["id"]][0] == today.isoformat()
     assert (card, (today + timedelta(days=5)).isoformat(), False) in rows
+    with database.begin() as c:
+        c.execute(text("update books set archived_at = now() where id = :b"), {"b": bid})
+    assert client.get(f"{base}/upcoming", headers=auth(u)).json() == []

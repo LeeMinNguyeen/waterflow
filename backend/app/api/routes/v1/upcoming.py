@@ -33,7 +33,8 @@ class UpcomingItem(BaseModel):
 def book_upcoming(db: Session, book_id: UUID, days: int) -> list[UpcomingItem]:
     today = db.execute(text("select (now() at time zone timezone)::date from books where id = :b"), {"b": book_id}).scalar()
     accounts = [Account(**r) for r in db.execute(text(
-        ACCOUNT + " and a.archived_at is null and a.kind in ('credit_card', 'loan') order by a.created_at"),
+        ACCOUNT + " and a.archived_at is null and a.kind in ('credit_card', 'loan')"
+        " and exists (select 1 from books where id = :book and archived_at is null) order by a.created_at"),
         {"book": book_id}).mappings()]
     return [UpcomingItem(**r) for r in upcoming(db, book_id, today, days, accounts)]
 
