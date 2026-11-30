@@ -17,6 +17,7 @@ CODES = {
     "budget_expense_only": 422, "no_rate": 409, "setup_invalid": 403, "invite_invalid": 403,
     "invite_required": 403, "reset_invalid": 403, "admin_only": 403, "admin_self": 409, "not_found": 404, "job_running": 409, "already_restored": 409, "restore_expired": 409, "restore_changed": 409, "invalid_timezone": 422,
     "person_account": 409, "installment_invalid": 422,
+    "transfer_currency": 422, "recurring_paid": 409, "recurring_limit": 409, "creator_left": 409,
 }
 UNIQUE = {
     "users_username_key": "username_taken",
@@ -28,6 +29,7 @@ UNIQUE = {
     "books_pkey": "conflict",              # a client id already used for someone else's book
     "accounts_pkey": "conflict",
     "installment_plans_transaction_id_key": "installment_exists",
+    "transactions_recurring_due_key": "recurring_paid",
 }
 
 
