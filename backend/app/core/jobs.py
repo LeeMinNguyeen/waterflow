@@ -11,7 +11,8 @@ from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 # The order they run in when due together is job_schedule()'s, in the database.
-JOBS = {"purge": "app.jobs.account_deletion", "backup": "app.jobs.backup", "rates": "app.jobs.fx_update"}
+JOBS = {"purge": "app.jobs.account_deletion", "backup": "app.jobs.backup", "rates": "app.jobs.fx_update",
+        "recurring": "app.jobs.recurring"}
 RETRY = timedelta(hours=1)   # a job that failed runs again at the next hourly run, about this long after it started
 
 

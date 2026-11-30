@@ -24,6 +24,8 @@ const jobs = [
     last_started_at: '2026-10-20T19:30:00Z', last_finished_at: '2026-10-20T19:30:09Z', last_result: 'failed', last_detail: 'backup failed: disk full', run_requested_at: null, runs_within: '30s', running: false },
   { name: 'rates', at_minute: null, timezone: null, default_minute: 1140, enabled: false, next_run_at: '2026-10-21T19:00:00Z',
     last_started_at: null, last_finished_at: null, last_result: null, last_detail: null, run_requested_at: null, runs_within: '30s', running: false },
+  { name: 'recurring', at_minute: null, timezone: null, default_minute: 1140, enabled: false, next_run_at: '2026-10-21T19:00:00Z',
+    last_started_at: null, last_finished_at: null, last_result: null, last_detail: null, run_requested_at: null, runs_within: '30s', running: false },
 ]
 
 function server() {
@@ -70,7 +72,9 @@ describe('the daily jobs on Server admin (waterflow#6)', () => {
     const rates = await row('Update exchange rates')
     expect(rates).toHaveTextContent('Off: rates stay as they are')
     expect(rates).toHaveTextContent('Not run yet')
-    expect(screen.getAllByRole('switch')).toHaveLength(3)
+    const recurring = await row('Add recurring transactions')
+    expect(recurring).toHaveTextContent("Off: they're added when it's back on")
+    expect(screen.getAllByRole('switch')).toHaveLength(4)
   })
 
   it("says a run that stopped without finishing didn't finish, not the run before it", async () => {

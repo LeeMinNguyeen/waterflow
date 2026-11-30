@@ -181,7 +181,7 @@ def delete_usage(db: Session = Depends(get_db)) -> Response:
 
 
 class Job(BaseModel):
-    name: Literal["purge", "backup", "rates"]
+    name: Literal["purge", "recurring", "backup", "rates"]
     at_minute: int | None               # its time of day, minutes after midnight in `timezone`; None: JOBS_HOUR (UTC)
     timezone: str | None
     default_minute: int                 # JOBS_HOUR as minutes after midnight UTC

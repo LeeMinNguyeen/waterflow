@@ -588,7 +588,8 @@
     "jobNames": {
       "purge": "Xóa tài khoản đã đóng và phiên đăng nhập cũ",
       "backup": "Sao lưu cơ sở dữ liệu",
-      "rates": "Cập nhật tỷ giá"
+      "rates": "Cập nhật tỷ giá",
+      "recurring": "Thêm giao dịch định kỳ"
     },
     "jobOn": "Bật",
     "jobOff": "Tắt: tỷ giá giữ nguyên",
@@ -599,6 +600,7 @@
     "jobFailed": "Lỗi lúc {{when}}",
     "jobDaily": "{{job}} hằng ngày",
     "jobOffPlain": "Tắt",
+    "jobOffRecurring": "Tắt: sẽ được thêm khi bật lại",
     "runNow": "Chạy ngay",
     "jobStarting_30s": "Sẽ bắt đầu trong 30 giây…",
     "jobStarting_1h": "Sẽ bắt đầu trong vòng một giờ…",

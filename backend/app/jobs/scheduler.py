@@ -18,7 +18,8 @@ from app.core.hardening import hide_environment
 from app.core.jobs import JOBS, is_due
 
 TICK = 30   # seconds
-SECRETS = {"purge": ("PURGE_DATABASE_URL",), "backup": ("BACKUP_DATABASE_URL",), "rates": ("FX_DATABASE_URL", "OXR_APP_ID")}
+SECRETS = {"purge": ("PURGE_DATABASE_URL",), "backup": ("BACKUP_DATABASE_URL",), "rates": ("FX_DATABASE_URL", "OXR_APP_ID"),
+           "recurring": ("RECURRING_DATABASE_URL",)}
 
 
 def job_env(name: str, env: Mapping[str, str]) -> dict[str, str]:

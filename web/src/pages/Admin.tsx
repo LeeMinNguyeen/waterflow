@@ -47,7 +47,7 @@ type Invite = {
   used_by_username: string | null; used_at: string | null; revoked_at: string | null
 }
 type CreatedInvite = { id: string; code: string; expires_at: string; link: string | null; qr: string | null }
-type JobName = 'purge' | 'backup' | 'rates'
+type JobName = 'purge' | 'recurring' | 'backup' | 'rates'
 type Job = {
   name: JobName; at_minute: number | null; timezone: string | null; default_minute: number; enabled: boolean
   next_run_at: string; last_started_at: string | null; last_finished_at: string | null
@@ -258,7 +258,7 @@ function Jobs({ timezone }: { timezone: string }) {
                       <Switch size="small" checked={enabled} onChange={(e) => edit(job.name, { enabled: e.target.checked })}
                         slotProps={{ input: { 'aria-label': t('admin.jobDaily', { job: t(`admin.jobNames.${job.name}`) }) } }} />
                       <Typography component="span" variant="body2" color="textSecondary">
-                        {enabled ? t('admin.jobOn') : t(job.name === 'rates' ? 'admin.jobOff' : 'admin.jobOffPlain')}
+                        {enabled ? t('admin.jobOn') : t(job.name === 'rates' ? 'admin.jobOff' : job.name === 'recurring' ? 'admin.jobOffRecurring' : 'admin.jobOffPlain')}
                       </Typography>
                     </Box>
                   </TableCell>
