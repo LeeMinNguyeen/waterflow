@@ -43,7 +43,8 @@ def database():
         for migration in migrate.pending(conn):
             migrate.apply(conn, migration)
     with owner.connect() as c:
-        for login, role in [("t_api", "app_user"), ("t_fx", "fx_updater"), ("t_purge", "account_purger")]:
+        for login, role in [("t_api", "app_user"), ("t_fx", "fx_updater"), ("t_purge", "account_purger"),
+                            ("t_recur", "recurring_runner")]:
             c.exec_driver_sql(f"do $$ begin if not exists (select 1 from pg_roles where rolname = '{login}')"
                               f" then create role {login} login; end if; end $$; grant {role} to {login}")
         # Most tests make accounts directly: open sign-up, so they need no invite.
@@ -59,7 +60,7 @@ def database():
     db.engine.dispose()
     with admin.connect() as c:
         c.execute(text(f'drop database "{DB_NAME}" with (force)'))
-        for login in ("t_api", "t_fx", "t_purge"):
+        for login in ("t_api", "t_fx", "t_purge", "t_recur"):
             c.execute(text(f"drop role if exists {login}"))
 
 
