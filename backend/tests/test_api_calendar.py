@@ -99,7 +99,9 @@ def test_a_calendar_link(client, database):
 
     r = client.patch(f"/v1/books/{bid}/calendar-feed", headers=auth(u), json={"show_amounts": True})
     assert r.status_code == 200 and r.json()["show_amounts"] is True
-    assert "EVN · 812\\,345 VND" in {e["SUMMARY"] for e in events(client.get(link["path"]).text)}
+    item(client, u, bid, accts["Bank"], 9_000_000, today + timedelta(days=5), payee="Salary", type="income")
+    shown = {e["SUMMARY"] for e in events(client.get(link["path"]).text)}
+    assert {"EVN · 812\\,345 VND", "Salary · +9\\,000\\,000 VND"} <= shown
 
     viewer = member(client, u, bid)
     assert client.get(f"/v1/books/{bid}/calendar-feed", headers=auth(viewer)).json() is None
@@ -128,8 +130,8 @@ def test_a_calendar_link(client, database):
 
 
 def test_a_calendar_link_stops_with_its_member(client, database):
-    """R-CAL-2: the link works only while its user is a member with an open, enabled account; it shows only its own
-    book."""
+    """R-CAL-2: the link works only while its user is a member with an open, enabled account, and not again once the
+    account is enabled or reopened; it shows only its own book."""
     today = db_today(database)
     u = signed_up(client)
     bid, accts = new_book_with_accounts(client, u)
@@ -154,15 +156,19 @@ def test_a_calendar_link_stops_with_its_member(client, database):
         with database.begin() as c:
             c.execute(text(f"update users set {column} = now() where id = :u"), {"u": m})
         assert client.get(link["path"]).status_code == 404
+        with database.begin() as c:
+            c.execute(text(f"update users set {column} = null where id = :u"), {"u": m})
+        assert client.get(link["path"]).status_code == 404
 
 
 def test_a_calendar_feed_escapes_and_folds(client, database):
-    """R-CAL-3: names keep their commas, semicolons, backslashes and new lines escaped, lines are folded at 75 octets
-    without splitting a character, and the calendar is named after the book."""
+    """R-CAL-3: names keep their commas, semicolons, backslashes and new lines escaped, other line breaks and control
+    characters are left out, lines are folded at 75 octets without splitting a character, and the calendar is named
+    after the book."""
     today = db_today(database)
     u = signed_up(client)
     bid, accts = new_book_with_accounts(client, u)
-    name = "Điện, nước; gas\\Internet " + "tiếng Việt " * 8
+    name = "Điện, nước; gas\\Internet\u2028 " + "tiếng Việt " * 8
     item(client, u, bid, accts["Bank"], 1, today + timedelta(days=1), payee=name, note="line one\nline two")
     body = client.get(make_link(client, u, bid)["path"]).content
     assert b"\n" not in body.replace(b"\r\n", b"")
@@ -171,7 +177,7 @@ def test_a_calendar_feed_escapes_and_folds(client, database):
         line.decode("utf-8")
     text_body = body.decode()
     summary = events(text_body)[0]["SUMMARY"]
-    assert summary == name.strip().replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;")
+    assert summary == name.strip().replace("\u2028", "").replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;")
     assert "line one" not in text_body
     assert "X-WR-CALNAME:B\r\n" in text_body
 

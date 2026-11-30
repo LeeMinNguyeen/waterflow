@@ -44,4 +44,18 @@ end $$;
 revoke execute on function calendar_feed_reader(bytea) from public;
 grant execute on function calendar_feed_reader(bytea) to app_user;
 
+-- Like sessions, a link ends with a disabled or closed account, and doesn't come back when it's enabled or reopened.
+create or replace function drop_calendar_feeds() returns trigger
+language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
+begin
+  delete from calendar_feeds where user_id = new.id;
+  return null;
+end $$;
+revoke execute on function drop_calendar_feeds() from public;
+drop trigger if exists users_drop_calendar_feeds on users;
+create trigger users_drop_calendar_feeds after update of disabled_at, deletion_requested_at on users for each row
+  when ((old.disabled_at is null and new.disabled_at is not null)
+        or (old.deletion_requested_at is null and new.deletion_requested_at is not null))
+  execute function drop_calendar_feeds();
+
 insert into usage_features (name, from_client) values ('calendar_feed', false) on conflict (name) do nothing;

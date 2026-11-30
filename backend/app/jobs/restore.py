@@ -240,13 +240,13 @@ def _repurge(url: str, purge_log: str) -> None:
             conn.execute("select repurge_accounts(%s::uuid[])", (ids,))
 
 
-SIGN_IN_STATE = ("sessions", "remembered_devices", "password_resets")
+SIGN_IN_STATE = ("sessions", "remembered_devices", "password_resets", "calendar_feeds")
 
 
 def _sign_everyone_out(url: str) -> None:
-    """The backup's sessions, remembered devices and reset links would work again, even ones ended after it, and so
-    would an invite used or revoked after it. Sign-up open on the backup's day would be open again to anyone. A backup
-    from before a table existed lacks it: the migrations add it after the restore."""
+    """The backup's sessions, remembered devices, reset links and calendar links would work again, even ones ended
+    after it, and so would an invite used or revoked after it. Sign-up open on the backup's day would be open again to
+    anyone. A backup from before a table existed lacks it: the migrations add it after the restore."""
     with psycopg.connect(url, autocommit=True) as conn:
         for table in SIGN_IN_STATE:
             if conn.execute("select to_regclass(%s)", (f"public.{table}",)).fetchone()[0]:

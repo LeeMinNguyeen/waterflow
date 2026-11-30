@@ -27,7 +27,7 @@ TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 DAYS_AHEAD = 365
 DAYS_BACK = 31
 MAX_EVENTS = 1000
-CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029]")
 
 
 class CalendarFeed(BaseModel):
@@ -128,7 +128,8 @@ def _calendar(book_name: str, rows: list[UpcomingItem], minor_units: dict[str, i
     for r in rows:
         summary = r.name
         if show_amounts:
-            summary += f" · {_money(r.amount, minor_units.get(r.currency, 0))} {r.currency}"
+            sign = "+" if r.type == "income" else ""
+            summary += f" · {sign}{_money(r.amount, minor_units.get(r.currency, 0))} {r.currency}"
         summary = _text(summary)
         lines += ["BEGIN:VEVENT", f"UID:{r.kind}-{r.recurring_id or r.account_id}-{r.due_on:%Y%m%d}@waterflow",
                   f"DTSTAMP:{stamp}", f"DTSTART;VALUE=DATE:{r.due_on:%Y%m%d}",

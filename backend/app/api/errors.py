@@ -30,6 +30,7 @@ UNIQUE = {
     "accounts_pkey": "conflict",
     "installment_plans_transaction_id_key": "installment_exists",
     "transactions_recurring_due_key": "recurring_paid",
+    "calendar_feeds_book_id_user_id_key": "conflict",     # two links made at once
 }
 
 
