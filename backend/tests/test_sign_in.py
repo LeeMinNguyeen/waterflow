@@ -964,6 +964,16 @@ def test_launcher_runs_the_due_jobs_once(fresh_server, tmp_path, monkeypatch):
     secrets_dir.chmod(0o555)
     monkeypatch.setattr(launch, "LOGIN_PASSWORDS", secrets_dir / "db_logins.json")
     migrate.run(url, launch.login_passwords(url))
+    import base64
+    import hashlib
+    import hmac
+    with psycopg.connect(url) as conn:     # the tests' database trusts every login: check the password it stored
+        stored = conn.execute("select rolpassword from pg_authid where rolname = 'recurring_login'").fetchone()[0]
+    iterations, salt, stored_key = stored.replace("SCRAM-SHA-256$", "").replace("$", ":").split(":")[:3]
+    expected = hmac.new(b"admin-pw", b"waterflow login recurring_login", hashlib.sha256).hexdigest()
+    salted = hashlib.pbkdf2_hmac("sha256", expected.encode(), base64.b64decode(salt), int(iterations))
+    client_key = hmac.new(salted, b"Client Key", hashlib.sha256).digest()
+    assert base64.b64decode(stored_key) == hashlib.sha256(client_key).digest()
     owner = create_engine(url.replace("postgresql://", "postgresql+psycopg://"))
     with owner.begin() as c:
         c.execute(text("update jobs set enabled = (name <> 'rates')"))           # no network in tests
