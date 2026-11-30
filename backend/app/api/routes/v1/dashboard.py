@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
 from app.api.routes.v1.books import get_book
+from app.api.routes.v1.upcoming import UpcomingItem, book_upcoming
 from app.domain.dashboard import dashboard
 
 router = APIRouter()
@@ -90,9 +91,10 @@ class Dashboard(BaseModel):
     accounts: list[AccountRow]
     people: list[PersonRow]
     recent_transactions: list[RecentTxn]
+    upcoming: list[UpcomingItem]          # the next 14 days, as GET .../upcoming
 
 
 @router.get("/books/{book_id}/dashboard")
 def read_dashboard(book_id: UUID, db: Session = Depends(get_db)) -> Dashboard:
     get_book(db, book_id)
-    return Dashboard(**dashboard(db, book_id))
+    return Dashboard(**dashboard(db, book_id), upcoming=book_upcoming(db, book_id, 14))

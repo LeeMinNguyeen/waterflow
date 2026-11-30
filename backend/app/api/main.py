@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.api import errors
 from app.api.deps import get_public_db
 from app.api.routes.v1 import (accounts, admin, books, budgets, categories, contacts, dashboard, installments, me, members,
-                               recurring, reference, restore, sign_in, transactions)
+                               recurring, reference, restore, sign_in, transactions, upcoming)
 from app.core import updates, users
 from app.core.settings import settings
 
@@ -126,7 +126,7 @@ def instance(db: Session = Depends(get_public_db)) -> Instance:
 
 
 for module in (sign_in, admin, restore, me, reference, books, members, accounts, contacts, categories, budgets,
-               recurring, transactions, installments, dashboard):
+               recurring, transactions, installments, dashboard, upcoming):
     v1.include_router(module.router)
 app.include_router(v1)
 
