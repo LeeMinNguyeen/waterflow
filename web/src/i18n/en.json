@@ -359,7 +359,6 @@
     "title": "Upcoming",
     "empty": "Nothing due in the next 30 days.",
     "tomorrow": "Tomorrow",
-    "overdue": "Overdue",
     "overdueOn": "Overdue · {{date}}",
     "cardBill": "Card bill",
     "loanInstallment": "Loan installment",

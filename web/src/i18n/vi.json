@@ -359,7 +359,6 @@
     "title": "Sắp tới",
     "empty": "Không có khoản nào đến hạn trong 30 ngày tới.",
     "tomorrow": "Ngày mai",
-    "overdue": "Quá hạn",
     "overdueOn": "Quá hạn · {{date}}",
     "cardBill": "Sao kê thẻ",
     "loanInstallment": "Kỳ trả khoản vay",
