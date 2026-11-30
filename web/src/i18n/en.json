@@ -588,7 +588,8 @@
     "jobNames": {
       "purge": "Delete closed accounts and old sign-ins",
       "backup": "Back up the database",
-      "rates": "Update exchange rates"
+      "rates": "Update exchange rates",
+      "recurring": "Add recurring transactions"
     },
     "jobOn": "On",
     "jobOff": "Off: rates stay as they are",
@@ -599,6 +600,7 @@
     "jobFailed": "Failed {{when}}",
     "jobDaily": "{{job}} daily",
     "jobOffPlain": "Off",
+    "jobOffRecurring": "Off: they're added when it's back on",
     "runNow": "Run now",
     "jobStarting_30s": "Starting within 30 seconds…",
     "jobStarting_1h": "Starting within the hour…",

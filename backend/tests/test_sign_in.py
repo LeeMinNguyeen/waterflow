@@ -567,10 +567,11 @@ def test_migrate_builds_a_server_and_is_safe_to_repeat(fresh_server):
     with psycopg.connect(url) as conn:
         roles = dict(conn.execute(
             "select m.rolname, r.rolname from pg_auth_members a join pg_roles r on r.oid = a.roleid"
-            " join pg_roles m on m.oid = a.member where m.rolname in ('api_login', 'purge_login', 'fx_login')"))
-        assert roles == {"api_login": "app_user", "purge_login": "account_purger", "fx_login": "fx_updater"}
+            " join pg_roles m on m.oid = a.member where m.rolname in ('api_login', 'purge_login', 'fx_login', 'recurring_login')"))
+        assert roles == {"api_login": "app_user", "purge_login": "account_purger", "fx_login": "fx_updater",
+                         "recurring_login": "recurring_runner"}
         assert not conn.execute("select bool_or(rolbypassrls or rolsuper) from pg_roles"
-                                " where rolname in ('api_login', 'purge_login', 'fx_login')").fetchone()[0]
+                                " where rolname in ('api_login', 'purge_login', 'fx_login', 'recurring_login')").fetchone()[0]
         # A later update with a new migration backs up first, then applies it.
         last = conn.execute("delete from waterflow.migrations where version = (select max(version) from waterflow.migrations)"
                             " returning name").fetchone()[0]
@@ -917,18 +918,62 @@ def test_launcher_builds_login_urls():
         "postgresql+psycopg://purge_login.abcdefgh:p@pooler.example.com:5432/postgres?sslmode=require"
 
 
-def test_launcher_runs_the_due_jobs_once(fresh_server, tmp_path):
+def test_launcher_derives_a_missing_logins_password(tmp_path, monkeypatch):
+    """A login added after the logins' file was made (read-only on Cloud Run, a Secret Manager secret) gets its
+    password from the admin login's, the same in every process; logins in the file keep theirs, and the file isn't
+    changed; with no admin password to derive from, the server stops and says which login is missing. A new server
+    writes them all."""
+    import hashlib
+    import hmac
+
+    from app import launch
+    f = tmp_path / "db_logins.json"
+    kept = {"api_login": "a", "purge_login": "p", "fx_login": "f"}
+    f.write_text(json.dumps(kept))
+    f.chmod(0o444)
+    monkeypatch.setattr(launch, "LOGIN_PASSWORDS", f)
+    got = launch.login_passwords("postgresql://postgres:s%40cret@db:5432/postgres?sslmode=require")
+    assert {k: got[k] for k in kept} == kept
+    assert got["recurring_login"] == hmac.new(b"s@cret", b"waterflow login recurring_login", hashlib.sha256).hexdigest()
+    assert launch.login_passwords("postgresql://postgres:s%40cret@elsewhere/postgres") == got
+    assert launch.login_passwords("postgresql://postgres:other@db/postgres")["recurring_login"] != got["recurring_login"]
+    with pytest.raises(SystemExit, match="recurring_login"):
+        launch.login_passwords("postgresql://postgres@db/postgres")
+    assert json.loads(f.read_text()) == kept
+
+    new = tmp_path / "new" / "db_logins.json"
+    new.parent.mkdir()
+    monkeypatch.setattr(launch, "LOGIN_PASSWORDS", new)
+    made = launch.login_passwords("postgresql://postgres@db/postgres")
+    assert made.keys() == {"api_login", "purge_login", "fx_login", "recurring_login"} and json.loads(new.read_text()) == made
+
+
+def test_launcher_runs_the_due_jobs_once(fresh_server, tmp_path, monkeypatch):
     """`python -m app.launch jobs` (Cloud Run's hourly job): one look at the schedule with the logins' passwords
-    from a read-only file, as a mounted secret; exits 1 when a job that was due failed."""
+    from a read-only file, as a mounted secret, made before the recurring job had a login: that one's password comes
+    from the admin login's, the same at the server's start and in the jobs; exits 1 when a job that was due failed."""
+    from app import launch
     from app.jobs import migrate
     url, passwords = fresh_server
-    migrate.run(url, passwords)
+    url = url.replace("postgres@", "postgres:admin-pw@", 1)
     secrets_dir, backups = tmp_path / "secrets", tmp_path / "backups"
     secrets_dir.mkdir()
     backups.mkdir()
-    (secrets_dir / "db_logins.json").write_text(json.dumps(passwords))
+    (secrets_dir / "db_logins.json").write_text(json.dumps({k: v for k, v in passwords.items() if k != "recurring_login"}))
     (secrets_dir / "db_logins.json").chmod(0o444)
     secrets_dir.chmod(0o555)
+    monkeypatch.setattr(launch, "LOGIN_PASSWORDS", secrets_dir / "db_logins.json")
+    migrate.run(url, launch.login_passwords(url))
+    import base64
+    import hashlib
+    import hmac
+    with psycopg.connect(url) as conn:     # the tests' database trusts every login: check the password it stored
+        stored = conn.execute("select rolpassword from pg_authid where rolname = 'recurring_login'").fetchone()[0]
+    iterations, salt, stored_key = stored.replace("SCRAM-SHA-256$", "").replace("$", ":").split(":")[:3]
+    expected = hmac.new(b"admin-pw", b"waterflow login recurring_login", hashlib.sha256).hexdigest()
+    salted = hashlib.pbkdf2_hmac("sha256", expected.encode(), base64.b64decode(salt), int(iterations))
+    client_key = hmac.new(salted, b"Client Key", hashlib.sha256).digest()
+    assert base64.b64decode(stored_key) == hashlib.sha256(client_key).digest()
     owner = create_engine(url.replace("postgresql://", "postgresql+psycopg://"))
     with owner.begin() as c:
         c.execute(text("update jobs set enabled = (name <> 'rates')"))           # no network in tests
@@ -941,7 +986,7 @@ def test_launcher_runs_the_due_jobs_once(fresh_server, tmp_path):
     try:
         first = launch(backups)
         assert first.returncode == 0, first.stdout + first.stderr
-        assert first.stdout.splitlines()[-1] == "jobs: purge, backup"
+        assert first.stdout.splitlines()[-1] == "jobs: purge, recurring, backup"
         assert len(list(backups.glob("waterflow-*.dump"))) == 1
         again = launch(backups)
         assert (again.returncode, again.stdout.splitlines()[-1]) == (0, "jobs: none due")
@@ -1004,7 +1049,7 @@ def test_daily_jobs_on_server_admin(client, admin, database, monkeypatch):
         return {j["name"]: j for j in client.get(url, headers=bearer(admin_token)).json()}
     try:
         jobs = client.get(url, headers=bearer(admin_token)).json()
-        assert [j["name"] for j in jobs] == ["purge", "backup", "rates"]
+        assert [j["name"] for j in jobs] == ["purge", "recurring", "backup", "rates"]
         assert all((j["at_minute"], j["timezone"], j["default_minute"], j["enabled"]) == (None, None, 19 * 60, True) for j in jobs)
         assert datetime.fromisoformat(jobs[0]["next_run_at"]).astimezone(timezone.utc).strftime("%H:%M") == "19:00"
 

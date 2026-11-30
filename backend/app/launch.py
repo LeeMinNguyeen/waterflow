@@ -12,6 +12,8 @@ security. The logins' passwords file can be mounted read-only (Cloud Run's Secre
 those passwords instead of making new ones.
 """
 import contextlib
+import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -49,10 +51,21 @@ def make_postgres_password() -> None:
         print("made the built-in database's password", flush=True)
 
 
-def login_passwords() -> dict[str, str]:
+def login_passwords(admin: str) -> dict[str, str]:
+    """A login added after the file was made gets its password from the admin login's: on Cloud Run the file is a
+    read-only secret, and the server and the jobs, which each read it, must agree without anyone editing it."""
     if not LOGIN_PASSWORDS.exists():
         _write_secret(LOGIN_PASSWORDS, json.dumps({login: secrets.token_hex(24) for login in migrate.LOGINS}))
-    return json.loads(LOGIN_PASSWORDS.read_text())
+    stored = json.loads(LOGIN_PASSWORDS.read_text())
+    missing = [login for login in migrate.LOGINS if login not in stored]
+    if not missing:
+        return stored
+    key = unquote(urlsplit(admin).password or "")
+    if not key:
+        raise SystemExit(f"{LOGIN_PASSWORDS} has no password for {', '.join(missing)}, and the admin login has none "
+                         f"to make one from: add it to the file (any long random string)")
+    return {**stored, **{login: hmac.new(key.encode(), f"waterflow login {login}".encode(), hashlib.sha256).hexdigest()
+                         for login in missing}}
 
 
 def admin_url() -> str:
@@ -145,6 +158,7 @@ def jobs_env(admin: str, passwords: dict[str, str], backup_dir: str) -> dict[str
     """What the scheduler and its jobs need: their own logins, and the owner's for the backup."""
     return {"PURGE_DATABASE_URL": login_url(admin, "purge_login", passwords["purge_login"]),
             "FX_DATABASE_URL": login_url(admin, "fx_login", passwords["fx_login"]),
+            "RECURRING_DATABASE_URL": login_url(admin, "recurring_login", passwords["recurring_login"]),
             "BACKUP_DATABASE_URL": admin, "BACKUP_DIR": backup_dir,
             "PURGE_LOG": os.environ.get("PURGE_LOG", str(Path(backup_dir) / "purged_accounts.jsonl"))}
 
@@ -155,7 +169,7 @@ def jobs_here() -> bool:
 
 def run_jobs_once() -> None:
     admin = admin_url()
-    passwords = login_passwords()
+    passwords = login_passwords(admin)
     wait_for(admin)
     with psycopg.connect(admin, autocommit=True, **superuser_options()) as conn:
         migrate.rename_old_schema(conn)
@@ -178,7 +192,7 @@ def backup_before_updating(admin: str, backup_dir: str) -> None:
 def serve(split: bool = False) -> None:
     started = time.time()              # before the backup and migrations: see app/core/updates.py status()
     admin = admin_url()
-    passwords = login_passwords()
+    passwords = login_passwords(admin)
     wait_for(admin)
     backup_dir = os.environ.get("BACKUP_DIR", "/backups")
     with psycopg.connect(admin, autocommit=True, **superuser_options()) as conn:

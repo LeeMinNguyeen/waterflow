@@ -12,7 +12,8 @@ from psycopg import sql
 from app.core.sign_in import new_code
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
-LOGINS = {"api_login": "app_user", "purge_login": "account_purger", "fx_login": "fx_updater"}
+LOGINS = {"api_login": "app_user", "purge_login": "account_purger", "fx_login": "fx_updater",
+          "recurring_login": "recurring_runner"}
 
 
 def rename_old_schema(conn: psycopg.Connection) -> None:

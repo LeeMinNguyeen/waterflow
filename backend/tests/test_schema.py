@@ -876,9 +876,9 @@ def test_fx_failures_say_why_in_one_line(monkeypatch, capsys):
     assert "no source's HTTPS certificate was trusted" in capsys.readouterr().out
 
 
-def test_scheduler_runs_what_is_due_as_the_purge_login(database):
+def test_scheduler_runs_what_is_due_as_the_purge_login(database, monkeypatch):
     """The scheduler, logged in as purge_login, reads the schedule and records each run; the API can't
-    record runs, and purge_login can't reach the jobs table itself."""
+    record runs, and purge_login can't reach the jobs table itself; a job this code doesn't know is left alone."""
     from app.jobs.scheduler import run_due
     purger, api = create_engine(_url("t_purge")), create_engine(_url("t_api"))
     ran = []
@@ -898,17 +898,21 @@ def test_scheduler_runs_what_is_due_as_the_purge_login(database):
     try:
         history(at_minute=minute, timezone="'UTC'", enabled="true", changed_at="null", last_started_at="null",
                 last_finished_at="null", last_result="null", last_detail="null")
-        assert run_due(purger, datetime.now(UTC), fake_job) == ["purge", "backup", "rates"] == ran   # never ran
-        assert history() == {"purge": ("done", "purge: the last line"), "backup": ("failed", "backup: the last line"),
-                             "rates": ("done", "rates: the last line")}
+        assert run_due(purger, datetime.now(UTC), fake_job) == ["purge", "recurring", "backup", "rates"] == ran   # never ran
+        assert history() == {"purge": ("done", "purge: the last line"), "recurring": ("done", "recurring: the last line"),
+                             "backup": ("failed", "backup: the last line"), "rates": ("done", "rates: the last line")}
         assert run_due(purger, datetime.now(UTC), fake_job) == []          # started since today's time
         history(last_started_at="now() - interval '1 day'", enabled="name <> 'rates'")
-        assert run_due(purger, datetime.now(UTC), fake_job) == ["purge", "backup"]   # the next day; the rates are off
+        assert run_due(purger, datetime.now(UTC), fake_job) == ["purge", "recurring", "backup"]   # the next day; the rates are off
         history(last_started_at="now() - interval '1 day'", changed_at="now()", enabled="true", last_result="'done'")
         assert run_due(purger, datetime.now(UTC), fake_job) == []          # a schedule changed since: tomorrow
         history(last_started_at="now() - interval '61 minutes'", last_result="'failed'")
-        assert run_due(purger, datetime.now(UTC), fake_job) == ["purge", "backup", "rates"]   # failed an hour ago: again
+        assert run_due(purger, datetime.now(UTC), fake_job) == ["purge", "recurring", "backup", "rates"]   # failed an hour ago: again
         assert run_due(purger, datetime.now(UTC), fake_job) == []          # the fake backup failed again just now: in an hour
+        from app.jobs import scheduler
+        history(last_started_at="null", changed_at="null", last_result="null")
+        monkeypatch.setattr(scheduler, "JOBS", {k: v for k, v in scheduler.JOBS.items() if k != "recurring"})
+        assert run_due(purger, datetime.now(UTC), fake_job) == ["purge", "backup", "rates"]
 
         with api.connect() as c, pytest.raises(DBAPIError, match="permission denied"):
             c.execute(text("select job_finished('backup', true, 'faked')"))
@@ -928,11 +932,14 @@ def test_each_job_gets_only_its_own_login(monkeypatch):
 
     from app.jobs import scheduler
     env = {"PATH": "/bin", "BACKUP_DIR": "/backups", "PURGE_LOG": "/backups/purged_accounts.jsonl", "OXR_APP_ID": "key",
-           "PURGE_DATABASE_URL": "purge", "FX_DATABASE_URL": "fx", "BACKUP_DATABASE_URL": "owner"}
-    secret = {"PURGE_DATABASE_URL", "FX_DATABASE_URL", "BACKUP_DATABASE_URL", "OXR_APP_ID"}
-    assert {job: sorted(secret & scheduler.job_env(job, env).keys()) for job in ("purge", "backup", "rates")} == {
-        "purge": ["PURGE_DATABASE_URL"], "backup": ["BACKUP_DATABASE_URL"], "rates": ["FX_DATABASE_URL", "OXR_APP_ID"]}
-    assert all(scheduler.job_env(job, env).keys() >= {"PATH", "BACKUP_DIR", "PURGE_LOG"} for job in ("purge", "backup", "rates"))
+           "PURGE_DATABASE_URL": "purge", "FX_DATABASE_URL": "fx", "BACKUP_DATABASE_URL": "owner",
+           "RECURRING_DATABASE_URL": "recurring"}
+    secret = {"PURGE_DATABASE_URL", "FX_DATABASE_URL", "BACKUP_DATABASE_URL", "OXR_APP_ID", "RECURRING_DATABASE_URL"}
+    jobs = ("purge", "recurring", "backup", "rates")
+    assert {job: sorted(secret & scheduler.job_env(job, env).keys()) for job in jobs} == {
+        "purge": ["PURGE_DATABASE_URL"], "recurring": ["RECURRING_DATABASE_URL"], "backup": ["BACKUP_DATABASE_URL"],
+        "rates": ["FX_DATABASE_URL", "OXR_APP_ID"]}
+    assert all(scheduler.job_env(job, env).keys() >= {"PATH", "BACKUP_DIR", "PURGE_LOG"} for job in jobs)
 
     for k, v in env.items():
         monkeypatch.setenv(k, v)
