@@ -26,7 +26,7 @@ def user_id(client, u):
 
 
 def test_upcoming(client, database):
-    """R-REC-5: the next days' recurring items not yet recorded or skipped, a reminder's earlier unpaid days on top as
+    """R-REC-13: the next days' recurring items not yet recorded or skipped, a reminder's earlier unpaid days on top as
     overdue, paused items left out, and credit card statements and loan installments with something left to pay;
     only for the book's members; the dashboard has the next 14 days."""
     today = db_today(database)
