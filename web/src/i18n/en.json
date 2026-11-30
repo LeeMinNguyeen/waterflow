@@ -311,6 +311,7 @@
     "deleteText": "The transactions it already added stay.",
     "next": "Next {{date}}",
     "ended": "Ended",
+    "starts": "Starts {{date}}",
     "paused": "Paused",
     "pausedWhy": {
       "archived": "Paused: its book or an account was archived",
@@ -351,7 +352,8 @@
     "unit_year_other": "years",
     "startsOn": "Starts on",
     "endsOn": "Ends on",
-    "appliesFromToday": "Changes apply from today on."
+    "appliesFromToday": "Changes apply from today on.",
+    "countsInEach": "Each one counts in the month after its date"
   },
   "filters": {
     "allAccounts": "All accounts",

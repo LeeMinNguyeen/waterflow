@@ -84,6 +84,14 @@ describe('New recurring item (waterflow#106)', () => {
     expect(api.writes()[0].body).not.toHaveProperty('category_id', 'food')
   })
 
+  it('says each occurrence counts in the month after its own date', async () => {
+    server()
+    await renderApp(<RecurringDialog book={book} item={null} onClose={() => {}} />)
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Count in next month' }))
+    expect(screen.getByText('Each one counts in the month after its date')).toBeInTheDocument()
+    expect(screen.queryByText(/^Counts in /)).not.toBeInTheDocument()
+  })
+
   it('shows a refusal from the server', async () => {
     server({ 'POST /v1/books/b1/recurring': () => new Response(JSON.stringify({ detail: 'recurring_limit' }), { status: 409 }) })
     await renderApp(<RecurringDialog book={book} item={null} onClose={() => {}} />)

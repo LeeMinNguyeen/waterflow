@@ -79,6 +79,17 @@ describe('the Recurring list (waterflow#106)', () => {
     expect(await screen.findByText(/Ended/)).toBeInTheDocument()
   })
 
+  it('says Starts, not Ended, for an item whose first day is still far off, and sorts it with the live ones', async () => {
+    const far = item({ id: 'far', payee: 'Insurance', unit: 'year', starts_on: '2999-03-01', next_due_on: null })
+    const s = server([byHand, far, rent])
+    await renderApp(<Recurring book={s.book} />)
+    await screen.findByText('Insurance')
+    expect(rowOf('Insurance')).toHaveTextContent('Every year · Starts 1 Mar 2999 · Automatic')
+    expect(rowOf('Insurance')).not.toHaveTextContent('Ended')
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(
+      ['Rent', 'Insurance', 'Gym'].map((name) => expect.stringMatching(`^${name}`)))
+  })
+
   it('explains itself when empty', async () => {
     const s = server([])
     await renderApp(<Recurring book={s.book} />)

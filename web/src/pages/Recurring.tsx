@@ -23,14 +23,17 @@ import { Money } from '../components/Money'
 import { PageHeader } from '../components/Page'
 import { currentLanguage } from '../i18n'
 import { send, type Account, type Book, type Category, type Recurring as Item } from '../lib/api'
+import { todayIn } from '../lib/labels'
 import { useAccounts, useCategories, useInvalidateBook, useRecurring } from '../lib/queries'
 import { useToast } from '../lib/toast'
 import { RecurringDialog } from './RecurringDialog'
 
-const rank = (item: Item) => (item.paused_at || !item.next_due_on ? 1 : 0)
+const notStarted = (item: Item, today: string) => !item.next_due_on && item.starts_on > today
+const rank = (item: Item, today: string) => (item.paused_at || (!item.next_due_on && !notStarted(item, today)) ? 1 : 0)
+const firstDay = (item: Item) => item.next_due_on ?? item.starts_on
 
-function sorted(items: Item[]): Item[] {
-  return [...items].sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? a.next_due_on!.localeCompare(b.next_due_on!) : 0))
+function sorted(items: Item[], today: string): Item[] {
+  return [...items].sort((a, b) => rank(a, today) - rank(b, today) || (rank(a, today) === 0 ? firstDay(a).localeCompare(firstDay(b)) : 0))
 }
 
 export function Recurring({ book }: { book: Book }) {
@@ -44,10 +47,12 @@ export function Recurring({ book }: { book: Book }) {
   const canEdit = book.role !== 'viewer'
   const [dialog, setDialog] = useState<{ item: Item | null } | null>(null)
   const [menu, setMenu] = useState<{ el: HTMLElement; item: Item } | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
   const [deleting, setDeleting] = useState<Item | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const date = new Intl.DateTimeFormat(currentLanguage() === 'vi' ? 'vi-VN' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  const today = todayIn(book.timezone)
   const accountById = new Map<string, Account>((accounts.data ?? []).map((a) => [a.id, a]))
   const categoryById = new Map<string, Category>((categories.data ?? []).map((c) => [c.id, c]))
 
@@ -59,11 +64,12 @@ export function Recurring({ book }: { book: Book }) {
   }
   const when = (item: Item) => {
     if (item.paused_at) return t(item.paused_reason ? `recurring.pausedWhy.${item.paused_reason}` : 'recurring.paused')
-    return item.next_due_on ? t('recurring.next', { date: date.format(new Date(`${item.next_due_on}T00:00:00`)) }) : t('recurring.ended')
+    if (item.next_due_on) return t('recurring.next', { date: date.format(new Date(`${item.next_due_on}T00:00:00`)) })
+    return notStarted(item, today) ? t('recurring.starts', { date: date.format(new Date(`${item.starts_on}T00:00:00`)) }) : t('recurring.ended')
   }
 
   async function act(fn: () => Promise<unknown>) {
-    setMenu(null)
+    setMenuOpen(false)
     setError(null)
     setBusy(true)
     try {
@@ -94,8 +100,8 @@ export function Recurring({ book }: { book: Book }) {
       </PageHeader>
       {error ? <Alert severity="error">{errorText(error)}</Alert> : null}
       {items.data?.length === 0 && <Typography color="textSecondary">{t('recurring.empty')}</Typography>}
-      <List disablePadding>
-        {sorted(items.data ?? []).map((item) => {
+      {accounts.data && <List disablePadding>
+        {sorted(items.data ?? [], today).map((item) => {
           const name = nameOf(item)
           const currency = accountById.get(item.account_id)?.currency ?? book.base_currency
           const body = (
@@ -114,7 +120,7 @@ export function Recurring({ book }: { book: Book }) {
             <ListItem key={item.id} disablePadding divider sx={{ opacity: item.paused_at ? 0.7 : 1 }}
               secondaryAction={canEdit && (
                 <IconButton edge="end" size="small" aria-label={t('recurring.actionsFor', { name })} disabled={busy}
-                  onClick={(e) => setMenu({ el: e.currentTarget, item })}>
+                  onClick={(e) => { setMenu({ el: e.currentTarget, item }); setMenuOpen(true) }}>
                   <MoreVertIcon fontSize="small" />
                 </IconButton>
               )}>
@@ -126,11 +132,11 @@ export function Recurring({ book }: { book: Book }) {
             </ListItem>
           )
         })}
-      </List>
-      <Menu anchorEl={menu?.el} open={!!menu} onClose={() => setMenu(null)}>
-        <MenuItem onClick={() => { setDialog({ item: menu!.item }); setMenu(null) }}>{t('common.edit')}</MenuItem>
+      </List>}
+      <Menu anchorEl={menu?.el} open={!!menu && menuOpen} onClose={() => setMenuOpen(false)}>
+        <MenuItem onClick={() => { setDialog({ item: menu!.item }); setMenuOpen(false) }}>{t('common.edit')}</MenuItem>
         <MenuItem onClick={() => menu && pause(menu.item)}>{t(menu?.item.paused_at ? 'recurring.resume' : 'recurring.pause')}</MenuItem>
-        <MenuItem onClick={() => { setDeleting(menu!.item); setMenu(null) }} sx={{ color: 'error.main' }}>{t('recurring.delete')}</MenuItem>
+        <MenuItem onClick={() => { setDeleting(menu!.item); setMenuOpen(false) }} sx={{ color: 'error.main' }}>{t('recurring.delete')}</MenuItem>
       </Menu>
       <Dialog open={!!deleting} onClose={() => setDeleting(null)}>
         <DialogTitle>{t('recurring.deleteTitle', { name: deleting ? nameOf(deleting) : '' })}</DialogTitle>

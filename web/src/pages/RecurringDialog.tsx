@@ -29,7 +29,6 @@ import {
   ApiError, categoryKindFor, recurringUnits, send, type Account, type Book, type Recurring, type RecurringMode, type RecurringUnit,
 } from '../lib/api'
 import { categoryTree } from '../lib/categories'
-import { monthAfter } from '../lib/countedOn'
 import { todayIn } from '../lib/labels'
 import { amountText, parseAmount } from '../lib/money'
 import { useAccounts, useCategories, useCurrencies, useInvalidateBook } from '../lib/queries'
@@ -176,8 +175,8 @@ function RecurringForm({ book, item, accounts, minorOf, onClose }: {
       ))}
       <TextField label={t('txn.payee')} value={form.payee} onChange={(e) => set({ payee: e.target.value })} placeholder={t('common.optional')} />
       <TextField label={t('txn.note')} value={form.note} onChange={(e) => set({ note: e.target.value })} multiline minRows={1} maxRows={4} placeholder={t('common.optional')} />
-      {!transfer && form.startsOn && (
-        <CountNextMonthField checked={form.countNext} countsOn={monthAfter(form.startsOn)} onChange={(countNext) => set({ countNext })} />
+      {!transfer && (
+        <CountNextMonthField checked={form.countNext} hint={t('recurring.countsInEach')} onChange={(countNext) => set({ countNext })} />
       )}
       <TextField select label={t('recurring.modeLabel')} value={form.mode} onChange={(e) => set({ mode: e.target.value as RecurringMode })}>
         {MODES.map((m) => <MenuItem key={m} value={m}>{t(`recurring.modeOptions.${m}`)}</MenuItem>)}

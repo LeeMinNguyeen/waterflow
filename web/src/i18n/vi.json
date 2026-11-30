@@ -311,6 +311,7 @@
     "deleteText": "Các giao dịch đã được thêm vẫn giữ nguyên.",
     "next": "Tiếp theo {{date}}",
     "ended": "Đã kết thúc",
+    "starts": "Bắt đầu {{date}}",
     "paused": "Đang tạm dừng",
     "pausedWhy": {
       "archived": "Tạm dừng: sổ hoặc một tài khoản đã được lưu trữ",
@@ -351,7 +352,8 @@
     "unit_year_other": "năm",
     "startsOn": "Bắt đầu từ",
     "endsOn": "Kết thúc vào",
-    "appliesFromToday": "Thay đổi có hiệu lực từ hôm nay."
+    "appliesFromToday": "Thay đổi có hiệu lực từ hôm nay.",
+    "countsInEach": "Mỗi lần tính vào tháng sau ngày của nó"
   },
   "filters": {
     "allAccounts": "Mọi tài khoản",
