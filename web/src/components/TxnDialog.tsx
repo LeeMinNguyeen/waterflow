@@ -552,12 +552,12 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
                 sx={{ color: form.payee ? 'text.primary' : 'text.disabled', maxWidth: '100%' }}>
                 {form.payee || t('txn.payee')}
               </Pill>
+              {canRepeat && (
+                <Pill onClick={() => setSheet('repeat')} aria-label={`${t('txn.repeat')}: ${repeatLabel(repeat)}`}>
+                  {repeat.choice === 'never' ? t('txn.repeat') : `${t('txn.repeat')} · ${repeatLabel(repeat)}`}
+                </Pill>
+              )}
             </Stack>
-            {canRepeat && (
-              <Pill onClick={() => setSheet('repeat')} aria-label={`${t('txn.repeat')}: ${repeatLabel(repeat)}`} sx={{ alignSelf: 'flex-start' }}>
-                {repeat.choice === 'never' ? t('txn.repeat') : `${t('txn.repeat')} · ${repeatLabel(repeat)}`}
-              </Pill>
-            )}
             {countable && !readOnly && form.date && (
               <CountNextMonthField checked={form.countNext} countsOn={monthAfter(form.date)} onChange={(countNext) => set({ countNext })} />
             )}
