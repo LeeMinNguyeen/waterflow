@@ -407,9 +407,14 @@ def test_repeat_on_a_request_racing_one_that_saved_the_transaction_makes_no_item
                                            entries=[Entry(uuid.UUID(accts["Cash"]), -77_000)], recurring_id=first, due_on=today))
         racing = threading.Thread(target=lambda: answer.update(r=post_repeating(client, u, bid, accts, today, second, tid=str(tid))))
         racing.start()
-        time.sleep(1)
+        deadline = time.monotonic() + 10
+        with database.connect() as c:
+            while not c.execute(text("select count(*) from pg_stat_activity where datname = current_database()"
+                                     " and wait_event_type = 'Lock'")).scalar():
+                assert time.monotonic() < deadline, "the second request never waited for the first"
+                time.sleep(0.05)
     racing.join(30)
-    assert answer["r"].status_code == 201, answer["r"].text
+    assert not racing.is_alive() and answer["r"].status_code == 201, answer.get("r") and answer["r"].text
     assert answer["r"].json()["recurring_id"] == str(first)
     assert items(database, bid) == [] and len([t for t in txns(client, u, bid) if t["type"] == "expense"]) == 1
     with user_session(u) as s:
