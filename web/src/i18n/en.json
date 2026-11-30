@@ -221,6 +221,8 @@
     "people": "People"
   },
   "txn": {
+    "countNextMonth": "Count in next month",
+    "countsIn": "Counts in {{month}}",
     "nextStatement": "Bill on the next statement",
     "nextStatementCloses": "On the statement closing {{date}}",
     "billedFrom": "billed from {{date}}",
@@ -749,6 +751,7 @@
       "person": "People",
       "installment": "Installments",
       "next_statement": "Bill on the next statement",
+      "next_month": "Count in next month",
       "book_shared": "Shared books",
       "export": "Export",
       "card_pay": "Pay a card bill",

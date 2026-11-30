@@ -221,6 +221,8 @@
     "people": "Vay mượn"
   },
   "txn": {
+    "countNextMonth": "Tính vào tháng sau",
+    "countsIn": "Tính vào {{month}}",
     "nextStatement": "Tính vào kỳ sao kê sau",
     "nextStatementCloses": "Thuộc kỳ sao kê chốt ngày {{date}}",
     "billedFrom": "tính vào sao kê từ {{date}}",
@@ -749,6 +751,7 @@
       "person": "Người",
       "installment": "Trả góp",
       "next_statement": "Tính vào sao kê sau",
+      "next_month": "Tính vào tháng sau",
       "book_shared": "Sổ chia sẻ",
       "export": "Xuất dữ liệu",
       "card_pay": "Thanh toán sao kê thẻ",

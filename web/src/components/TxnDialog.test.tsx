@@ -1246,3 +1246,102 @@ describe('undo a delete (waterflow#119)', () => {
     expect(await screen.findByText('Transaction restored')).toBeInTheDocument()
   })
 })
+
+describe('counting a transaction in the next month (waterflow#253)', () => {
+  const late: Transaction = { ...lunch, occurred_on: '2026-11-30' }
+  const tick = () => screen.findByRole('checkbox', { name: 'Count in next month' })
+  const noTick = () => screen.queryByRole('checkbox', { name: 'Count in next month' })
+
+  it('is offered on an expense, a refund and an income, and not on a transfer', async () => {
+    server()
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+    await tick()
+    await userEvent.click(screen.getByRole('button', { name: 'Income' }))
+    expect(await tick()).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Transfer' }))
+    expect(noTick()).toBeNull()
+  })
+
+  it('is offered on a refund', async () => {
+    server()
+    const refund: Transaction = { ...lunch, type: 'refund', entries: [{ account_id: 'cash', amount: 65_000, currency: 'VND' }] }
+    await renderApp(<TxnDialog book={book} txn={refund} onClose={() => {}} />)
+    expect(await tick()).toBeInTheDocument()
+  })
+
+  it('names the month it counts in and sends the first day of it', async () => {
+    const api = server()
+    await renderApp(<TxnDialog book={book} txn={late} onClose={() => {}} />)
+    const box = await tick()
+    expect(box).not.toBeChecked()
+    expect(screen.queryByText(/^Counts in/)).toBeNull()
+    await userEvent.click(box)
+    expect(screen.getByText('Counts in December 2026')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes()).toHaveLength(1))
+    expect(api.writes()[0].body).toMatchObject({ occurred_on: '2026-11-30', counted_on: '2026-12-01' })
+  })
+
+  it('sends null when it is not ticked', async () => {
+    const api = server()
+    await renderApp(<TxnDialog book={book} txn={late} onClose={() => {}} />)
+    await tick()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes()).toHaveLength(1))
+    expect(api.writes()[0].body).toMatchObject({ counted_on: null })
+  })
+
+  it('moves to the month after a new date and keeps the tick', async () => {
+    const api = server()
+    await renderApp(<TxnDialog book={book} txn={{ ...late, counted_on: '2026-12-01' }} onClose={() => {}} />)
+    expect(await tick()).toBeChecked()
+    const date = screen.getByRole('group', { name: 'Date' })
+    await userEvent.click(within(date).getByRole('spinbutton', { name: 'Month' }))
+    await userEvent.keyboard('12')
+    await userEvent.click(within(date).getByRole('spinbutton', { name: 'Day' }))
+    await userEvent.keyboard('31')
+    expect(await screen.findByText('Counts in January 2027')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes()).toHaveLength(1))
+    expect(api.writes()[0].body).toMatchObject({ occurred_on: '2026-12-31', counted_on: '2027-01-01' })
+  })
+
+  it('is cleared when the type has no use for it', async () => {
+    server()
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+    await userEvent.click(await tick())
+    await userEvent.click(screen.getByRole('button', { name: 'Transfer' }))
+    expect(noTick()).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Expense' }))
+    expect(await tick()).not.toBeChecked()
+  })
+
+  it('loads a saved one when editing', async () => {
+    server()
+    await renderApp(<TxnDialog book={book} txn={{ ...late, counted_on: '2026-12-01' }} onClose={() => {}} />)
+    expect(await tick()).toBeChecked()
+    expect(screen.getByText('Counts in December 2026')).toBeInTheDocument()
+  })
+
+  it("doesn't copy it when duplicating", async () => {
+    const api = server()
+    await renderApp(<TxnDialog book={book} txn={{ ...late, counted_on: '2026-12-01' }} onClose={() => {}} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Duplicate' }))
+    expect(await screen.findByText('Add transaction')).toBeInTheDocument()
+    expect(await tick()).not.toBeChecked()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes()).toHaveLength(1))
+    expect(api.writes()[0].body).toMatchObject({ counted_on: null })
+  })
+
+  it('shows on a phone too', async () => {
+    phone(true)
+    try {
+      server()
+      await renderApp(<TxnDialog book={book} txn={{ ...late, counted_on: '2026-12-01' }} onClose={() => {}} />)
+      expect(await tick()).toBeChecked()
+    } finally {
+      phone(false)
+    }
+  })
+})
