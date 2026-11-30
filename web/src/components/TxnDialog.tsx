@@ -253,7 +253,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
     if (!countable && form.countNext) setForm((f) => ({ ...f, countNext: false }))
   }, [countable, form.countNext])
   const later = card?.statement_day && !plan.on && form.date ? nextStatement(form.date, card.statement_day) : null
-  const canRepeat = !txn && !readOnly && mainTypes.includes(form.type) && !planned && !crossCurrency
+  const canRepeat = !txn && !readOnly && mainTypes.includes(form.type) && !planned && !crossCurrency && !(later && form.nextStatement)
     && !!form.date && form.date >= shiftDay(todayIn(book.timezone), -366)
   const schedule = canRepeat ? repeatSchedule(repeat) : null
   const planReady = !planned || (validMonths(plan.months) && fee !== null && fee >= 0)

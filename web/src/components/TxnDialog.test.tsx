@@ -1438,7 +1438,7 @@ describe('repeating a new transaction (waterflow#106)', () => {
     expect(api.writes()[0].body).not.toHaveProperty('repeat')
   })
 
-  it('is not offered when editing, with an installment plan, across currencies or for a date too far back', async () => {
+  it('is not offered when editing, billed on the next statement, with an installment plan, across currencies or for a date too far back', async () => {
     repeatServer([cash, visa, usd])
     const edit = await renderApp(<TxnDialog book={book} txn={lunch} onClose={() => {}} />)
     await screen.findByRole('button', { name: 'Save' })
@@ -1447,6 +1447,10 @@ describe('repeating a new transaction (waterflow#106)', () => {
     cleanup()
     await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'visa' }} onClose={() => {}} />)
     await userEvent.type(await screen.findByLabelText(/^Amount/), '6000000')
+    expect(await repeatSelect()).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Bill on the next statement' }))
+    noRepeatField()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Bill on the next statement' }))
     expect(await repeatSelect()).toBeInTheDocument()
     await userEvent.click(screen.getByRole('switch', { name: 'Pay in installments' }))
     noRepeatField()
