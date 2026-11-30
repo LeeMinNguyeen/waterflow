@@ -15,8 +15,8 @@ from sqlalchemy.orm import Session
 
 from app.api import errors
 from app.api.deps import get_public_db
-from app.api.routes.v1 import (accounts, admin, books, budgets, categories, contacts, dashboard, installments, me, members,
-                               reference, restore, sign_in, transactions)
+from app.api.routes.v1 import (accounts, admin, books, budgets, calendar, categories, contacts, dashboard, installments, me,
+                               members, recurring, reference, restore, sign_in, transactions, upcoming)
 from app.core import updates, users
 from app.core.settings import settings
 
@@ -26,17 +26,21 @@ SERVER_VERSION = updates.current_version()
 
 
 
-class _WithoutQuery(logging.Filter):
-    """uvicorn's access log, minus query strings: reset and invite links carry their secret there."""
+class _WithoutSecrets(logging.Filter):
+    """uvicorn's access log, minus query strings (reset and invite links carry their secret there) and calendar links'
+    tokens."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
         if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
-            record.args = (*args[:2], args[2].split("?", 1)[0], *args[3:])
+            path = args[2].split("?", 1)[0]
+            if path.startswith("/v1/calendar/"):
+                path = "/v1/calendar/…"
+            record.args = (*args[:2], path, *args[3:])
         return True
 
 
-logging.getLogger("uvicorn.access").addFilter(_WithoutQuery())
+logging.getLogger("uvicorn.access").addFilter(_WithoutSecrets())
 
 if os.environ.get("LAUNCHER_ALIVE_FD"):
     users.watch_launcher(int(os.environ["LAUNCHER_ALIVE_FD"]))
@@ -126,7 +130,7 @@ def instance(db: Session = Depends(get_public_db)) -> Instance:
 
 
 for module in (sign_in, admin, restore, me, reference, books, members, accounts, contacts, categories, budgets,
-               transactions, installments, dashboard):
+               recurring, transactions, installments, dashboard, upcoming, calendar):
     v1.include_router(module.router)
 app.include_router(v1)
 

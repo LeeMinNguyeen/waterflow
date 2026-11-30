@@ -149,6 +149,26 @@
     "limitOf": "{{used}} of {{limit}}",
     "installmentFeeNote": "Installment fee: {{payee}}"
   },
+  "calendar": {
+    "title": "Bills in your calendar",
+    "intro": "Your calendar app shows this book's upcoming bills and recurring items. Only you have this link.",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "replace": "Replace link",
+    "link": "Calendar link",
+    "open": "Open in calendar app",
+    "help": "Google Calendar: Other calendars, From URL. iPhone: open the link above, or Settings, Calendar, Accounts, Add subscribed calendar.",
+    "warning": "Anyone with this link can see these bills. It's shown only now: copy it.",
+    "made": "Made on {{when}}",
+    "lastRead": "Last read by a calendar: {{when}}",
+    "notRead": "Not read yet",
+    "showAmounts": "Show amounts",
+    "amountsOff": "Off: names and dates only",
+    "replaceTitle": "Replace the link?",
+    "replaceBody": "The old link stops working. Calendars using it will need the new one.",
+    "offTitle": "Turn off the calendar link?",
+    "offBody": "The link stops working. Calendars using it will stop updating."
+  },
   "common": {
     "hideAmounts": "Hide amounts",
     "showAmounts": "Show amounts",
@@ -204,6 +224,10 @@
     "restore_too_new": "That backup is from a newer version of Waterflow: update this server first.",
     "restore_too_large": "That file is too large: 100 MB at most.",
     "installment_exists": "This purchase already has an installment plan.",
+    "transfer_currency": "A recurring transfer has to be between two accounts in the same currency.",
+    "recurring_paid": "This day is already recorded.",
+    "recurring_limit": "This book has reached the limit of recurring items.",
+    "creator_left": "The person who made this item can no longer add transactions to this book, so it can't be resumed.",
     "installment_invalid": "This installment plan doesn't fit its purchase: an expense on a credit card with a statement day, converted on or after its date.",
     "person_account": "This is a person's own account: change it on People.",
     "already_restored": "This transaction is back already.",
@@ -213,6 +237,7 @@
   },
   "nav": {
     "transactions": "Transactions",
+    "recurring": "Recurring",
     "categories": "Categories",
     "dashboard": "Overview",
     "profile": "Profile and security",
@@ -221,6 +246,8 @@
     "people": "People"
   },
   "txn": {
+    "countNextMonth": "Count in next month",
+    "countsIn": "Counts in {{month}}",
     "nextStatement": "Bill on the next statement",
     "nextStatementCloses": "On the statement closing {{date}}",
     "billedFrom": "billed from {{date}}",
@@ -251,6 +278,9 @@
     "noMinus": "The type says which way the money goes: no minus needed.",
     "save": "Save",
     "saveAndAdd": "Save and add another",
+    "repeat": "Repeat",
+    "repeatNever": "Never",
+    "repeatCustom": "Custom…",
     "delete": "Delete",
     "history": "Edit history",
     "duplicate": "Duplicate",
@@ -289,6 +319,78 @@
     "noneDeleted": "Nothing deleted in the last 30 days.",
     "deletedBy": "Deleted by {{name}}",
     "deletedKept": "A deleted transaction can be restored for 30 days."
+  },
+  "recurring": {
+    "title": "Recurring",
+    "new": "New",
+    "add": "New recurring item",
+    "edit": "Edit recurring item",
+    "empty": "Things that come back on a schedule, like rent, a salary or a subscription. Add one and the server adds each day's transaction for you, or reminds you.",
+    "actionsFor": "Actions for {{name}}",
+    "pause": "Pause",
+    "resume": "Resume",
+    "delete": "Delete",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteText": "The transactions it already added stay.",
+    "next": "Next {{date}}",
+    "ended": "Ended",
+    "starts": "Starts {{date}}",
+    "paused": "Paused",
+    "pausedWhy": {
+      "archived": "Paused: its book or an account was archived",
+      "creator_left": "Paused: its creator can't add to this book any more",
+      "failed": "Paused: adding it failed"
+    },
+    "mode": {
+      "auto": "Automatic",
+      "remind": "Reminder"
+    },
+    "modeLabel": "When it is due",
+    "modeOptions": {
+      "auto": "Add it automatically",
+      "remind": "Remind me"
+    },
+    "every": {
+      "day": "Every day",
+      "week": "Every week",
+      "month": "Every month",
+      "year": "Every year"
+    },
+    "everyN": {
+      "day": "Every {{n}} days",
+      "week": "Every {{n}} weeks",
+      "month": "Every {{n}} months",
+      "year": "Every {{n}} years"
+    },
+    "until": "{{schedule}} until {{date}}",
+    "everyLabel": "Every",
+    "unitLabel": "Period",
+    "unit_day_one": "day",
+    "unit_day_other": "days",
+    "unit_week_one": "week",
+    "unit_week_other": "weeks",
+    "unit_month_one": "month",
+    "unit_month_other": "months",
+    "unit_year_one": "year",
+    "unit_year_other": "years",
+    "startsOn": "Starts on",
+    "endsOn": "Ends on",
+    "appliesFromToday": "Changes apply from today on.",
+    "countsInEach": "Each one counts in the month after its date"
+  },
+  "upcoming": {
+    "title": "Upcoming",
+    "empty": "Nothing due in the next 30 days.",
+    "tomorrow": "Tomorrow",
+    "overdueOn": "Overdue · {{date}}",
+    "cardBill": "Card bill",
+    "loanInstallment": "Loan installment",
+    "pay": "Pay",
+    "recordNow": "Record now",
+    "skip": "Skip this one",
+    "skipped": "Skipped",
+    "actionsFor": "Actions for {{name}}",
+    "payTitle": "Pay {{name}} · {{date}}"
   },
   "filters": {
     "allAccounts": "All accounts",
@@ -586,7 +688,8 @@
     "jobNames": {
       "purge": "Delete closed accounts and old sign-ins",
       "backup": "Back up the database",
-      "rates": "Update exchange rates"
+      "rates": "Update exchange rates",
+      "recurring": "Add recurring transactions"
     },
     "jobOn": "On",
     "jobOff": "Off: rates stay as they are",
@@ -597,6 +700,7 @@
     "jobFailed": "Failed {{when}}",
     "jobDaily": "{{job}} daily",
     "jobOffPlain": "Off",
+    "jobOffRecurring": "Off: they're added when it's back on",
     "runNow": "Run now",
     "jobStarting_30s": "Starting within 30 seconds…",
     "jobStarting_1h": "Starting within the hour…",
@@ -686,12 +790,15 @@
     "copied": "Copied",
     "budgetSaved": "Budget saved",
     "txnSaved": "Transaction saved",
+    "txnSavedNoRepeat": "Transaction saved, but the repeat was not made. You can add it on the Recurring page.",
     "txnDeleted": "Transaction deleted",
     "accountSaved": "Account saved",
     "categorySaved": "Category saved",
     "personSaved": "Saved",
     "paymentSaved": "Payment saved",
-    "txnRestored": "Transaction restored"
+    "txnRestored": "Transaction restored",
+    "recurringSaved": "Recurring item saved",
+    "recurringDeleted": "Recurring item deleted"
   },
   "backups": {
     "title": "Backups",
@@ -749,6 +856,10 @@
       "person": "People",
       "installment": "Installments",
       "next_statement": "Bill on the next statement",
+      "next_month": "Count in next month",
+      "recurring": "Recurring items",
+      "recurring_pay": "Pay a recurring item",
+      "calendar_feed": "Calendar links",
       "book_shared": "Shared books",
       "export": "Export",
       "card_pay": "Pay a card bill",

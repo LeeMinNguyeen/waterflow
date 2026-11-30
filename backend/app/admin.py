@@ -56,8 +56,8 @@ def make_admin(username: str) -> None:
 
 
 def repurge() -> None:
-    passwords = login_passwords()
-    engine = create_engine(login_url(admin_url(), "purge_login", passwords["purge_login"]))
+    admin = admin_url()
+    engine = create_engine(login_url(admin, "purge_login", login_passwords(admin)["purge_login"]))
     log = os.environ.get("PURGE_LOG", os.path.join(os.environ.get("BACKUP_DIR", "/backups"), "purged_accounts.jsonl"))
     print(f"re-deleted {account_deletion.repurge(engine, log)} accounts restored from backup")
 

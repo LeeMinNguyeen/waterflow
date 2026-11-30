@@ -18,7 +18,8 @@ from app.core.hardening import hide_environment
 from app.core.jobs import JOBS, is_due
 
 TICK = 30   # seconds
-SECRETS = {"purge": ("PURGE_DATABASE_URL",), "backup": ("BACKUP_DATABASE_URL",), "rates": ("FX_DATABASE_URL", "OXR_APP_ID")}
+SECRETS = {"purge": ("PURGE_DATABASE_URL",), "backup": ("BACKUP_DATABASE_URL",), "rates": ("FX_DATABASE_URL", "OXR_APP_ID"),
+           "recurring": ("RECURRING_DATABASE_URL",)}
 
 
 def job_env(name: str, env: Mapping[str, str]) -> dict[str, str]:
@@ -47,7 +48,8 @@ def run_due(engine: Engine, now: datetime, run: Callable[[str], tuple[bool, str]
                     for job in c.execute(text("select * from job_schedule()")).mappings()]
     ran = []
     for job in schedule:
-        if not is_due(now, job):
+        # A job a newer server's database lists, while this image is older (Cloud Run updates the jobs' image apart).
+        if job["name"] not in JOBS or not is_due(now, job):
             continue
         with engine.begin() as c:
             c.execute(text("select job_started(:n)"), {"n": job["name"]})

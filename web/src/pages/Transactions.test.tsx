@@ -54,6 +54,14 @@ describe('Transactions by day (waterflow#143)', () => {
     expect(within(payday).getAllByText('+₫32,000,000')[0]).toHaveStyle({ color: '#18803E' })
   })
 
+  it('says which month a transaction counts in, under its payee', async () => {
+    const api = server()
+    api.routes['GET /v1/books/b1/transactions'] = { items: [{ ...items[0], counted_on: '2025-11-01' }, items[1]], next: null }
+    await renderApp(<Transactions book={book} />)
+    const day = await screen.findByRole('region', { name: /29 Oct 2025/ })
+    expect(within(day).getAllByText('Counts in November 2025')).toHaveLength(1)
+  })
+
   it("leaves transfers out of a day's total and shows them without a colour", async () => {
     server()
     await renderApp(<Transactions book={book} />)

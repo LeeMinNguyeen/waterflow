@@ -21,17 +21,17 @@ or a new server, as its owner. tests/test_backup.py runs the `$` lines.
        name, if this server doesn't have them yet (a new server). Their logins
        and passwords are made when the server starts:
        $ psql -v ON_ERROR_STOP=1 --command='alter default privileges revoke execute on functions from public' "$NEW_DB_URL"
-       $ psql -v ON_ERROR_STOP=1 "$NEW_DB_URL" <<< "select format('create role %I nologin', r) from unnest(array['app_user', 'account_purger', 'fx_updater']) r where not exists (select 1 from pg_roles where rolname = r) \gexec"
+       $ psql -v ON_ERROR_STOP=1 "$NEW_DB_URL" <<< "select format('create role %I nologin', r) from unnest(array['app_user', 'account_purger', 'fx_updater', 'recurring_runner']) r where not exists (select 1 from pg_roles where rolname = r) \gexec"
     3. The app, its data and the list of applied migrations, leaving out the
        schema public itself, which every database already has:
        $ pg_restore --list "$DUMP" | grep -v -E ' (SCHEMA|COMMENT) - (SCHEMA )?public ' > waterflow.list
        $ pg_restore --no-owner --single-transaction --exit-on-error --use-list=waterflow.list --dbname="$NEW_DB_URL" "$DUMP"
-       Everyone signs in again: the dump's sessions, remembered devices and
-       reset links would work again, even ones ended after it. So would an
-       invite used or revoked after it: every unused one is revoked, and the
-       admin makes new ones. Sign-up goes back to invite-only: open on the
-       dump's day, it would be open again to anyone.
-       $ psql -v ON_ERROR_STOP=1 "$NEW_DB_URL" <<< "select format('delete from public.%I', t) from unnest(array['sessions', 'remembered_devices', 'password_resets']) t where to_regclass('public.' || t) is not null \gexec"
+       Everyone signs in again: the dump's sessions, remembered devices, reset
+       links and calendar links would work again, even ones ended after it. So
+       would an invite used or revoked after it: every unused one is revoked,
+       and the admin makes new ones. Sign-up goes back to invite-only: open on
+       the dump's day, it would be open again to anyone.
+       $ psql -v ON_ERROR_STOP=1 "$NEW_DB_URL" <<< "select format('delete from public.%I', t) from unnest(array['sessions', 'remembered_devices', 'password_resets', 'calendar_feeds']) t where to_regclass('public.' || t) is not null \gexec"
        $ psql -v ON_ERROR_STOP=1 "$NEW_DB_URL" <<< "update public.invites set revoked_at = now() where used_at is null and revoked_at is null and expires_at > now(); update public.instance_settings set signup = 'invite'"
     4. Start the server. Before anyone uses it, redo the purges made since the
        dump, which brought those accounts back:

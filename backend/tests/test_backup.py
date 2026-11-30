@@ -27,7 +27,7 @@ RESTORE = [line.strip()[2:] for line in
            ast.get_docstring(ast.parse((ROOT / "app" / "jobs" / "backup.py").read_text())).splitlines()
            if line.strip().startswith("$ ")]
 # Roles the migrations and this file create, dropped at the end if they're new.
-OUR_ROLES = {"app_user", "fx_updater", "account_purger"}
+OUR_ROLES = {"app_user", "fx_updater", "account_purger", "recurring_runner"}
 
 def libpq_url(database, **kw):
     """The test server as a libpq URL, which pg_dump and psql take."""
@@ -136,7 +136,7 @@ def snapshot(database):
 
 def test_restore_commands_documented():
     assert len(RESTORE) == 6 and RESTORE[0].startswith("psql") and RESTORE[3].startswith("pg_restore --no-owner")
-    assert "'sessions', 'remembered_devices', 'password_resets'" in RESTORE[4]
+    assert "'sessions', 'remembered_devices', 'password_resets', 'calendar_feeds'" in RESTORE[4]
     assert "update public.invites set revoked_at = now() where used_at is null and revoked_at is null and expires_at > now()" in RESTORE[5]
     assert "update public.instance_settings set signup = 'invite'" in RESTORE[5]
 
@@ -441,9 +441,9 @@ def test_only_lines_naming_an_account_reach_the_purged_list(live, tmp_path):
 
 
 def test_a_restore_signs_everyone_out(live, tmp_path):
-    """Sessions, remembered devices and reset links in the backup would work again, even ones ended after it; so would
-    an invite used or revoked after it: every unused one is revoked. Sign-up open on the backup's day, and closed
-    since, would be open again to anyone: it goes back to invite-only."""
+    """Sessions, remembered devices, reset links and calendar links in the backup would work again, even ones ended
+    after it; so would an invite used or revoked after it: every unused one is revoked. Sign-up open on the backup's
+    day, and closed since, would be open again to anyone: it goes back to invite-only."""
     from app.jobs import backup, restore as web_restore
     name, _ = live
     who = "(select id from users where username = 'backup_user')"
@@ -452,14 +452,17 @@ def test_a_restore_signs_everyone_out(live, tmp_path):
         f"insert into password_resets (token_sha256, user_id, expires_at) values (sha256('r'), {who}, now() + interval '1 day')",
         "insert into invites (code_sha256, expires_at) values (sha256('open'), now() + interval '1 day')",
         f"insert into invites (code_sha256, expires_at, used_by, used_at) values (sha256('used'), now() + interval '1 day', {who}, now())",
-        "update instance_settings set signup = 'open'")
+        "update instance_settings set signup = 'open'",
+        f"insert into calendar_feeds (book_id, user_id, token_sha256) select book_id, user_id, sha256('c') from book_members"
+        f" where user_id = {who} limit 1")
+    assert sql(name, "select count(*) from calendar_feeds") == [(1,)]
     signed_in = tmp_path / "with-sessions"
     signed_in.mkdir()
     dump, _, _ = backup.run_backup(libpq_url(name), str(signed_in))
     backups = requested(tmp_path, Path(dump).read_bytes())
     assert web_restore.restore_if_requested(libpq_url(name), str(backups)) == "done"
     assert sql(name, "select (select count(*) from sessions) + (select count(*) from remembered_devices)"
-                     " + (select count(*) from password_resets)") == [(0,)]
+                     " + (select count(*) from password_resets) + (select count(*) from calendar_feeds)") == [(0,)]
     assert sql(name, "select code_sha256 = sha256('open'), revoked_at is not null from invites order by 1") == [(False, False), (True, True)]
     assert sql(name, "select signup from instance_settings") == [("invite",)]
 

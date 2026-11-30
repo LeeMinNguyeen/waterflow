@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next'
 import { PageHeader } from '../components/Page'
 import { useNavigate } from 'react-router'
 import { BookMembers } from '../components/BookMembers'
+import { CalendarLink } from '../components/CalendarLink'
 import { CurrencyPicker } from '../components/CurrencyPicker'
 import { useErrorText } from '../components/errors'
 import { TimezonePicker } from '../components/TimezonePicker'
@@ -96,6 +97,8 @@ export function BookSettings({ book }: { book: Book }) {
       </Stack>
       <Divider />
       <BookMembers book={book} />
+      <Divider />
+      <CalendarLink book={book} />
       {owner && (
         <>
           <Divider />

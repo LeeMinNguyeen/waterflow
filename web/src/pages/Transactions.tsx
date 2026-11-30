@@ -1,3 +1,4 @@
+import { monthName } from '../lib/countedOn'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import SearchIcon from '@mui/icons-material/Search'
 import Alert from '@mui/material/Alert'
@@ -125,6 +126,7 @@ export function Transactions({ book }: { book: Book }) {
     const names = [...txn.entries].sort((a, b) => a.amount - b.amount).map((e) => accountById.get(e.account_id)?.name ?? '')
     return txn.type === 'transfer' ? names.join(' → ') : names[0]
   }
+  const counts = (txn: Transaction) => txn.counted_on && t('txn.countsIn', { month: monthName(txn.counted_on) })
   const title = (txn: Transaction) => txn.payee || t(`txn.types.${txn.type}`)
   const kindOf = (txn: Transaction) => (txn.type === 'transfer' && !filters.account_id ? 'transfer' : 'flow')
   const filteredAccount: Account | undefined = filters.account_id ? accountById.get(filters.account_id) : undefined
@@ -290,7 +292,7 @@ export function Transactions({ book }: { book: Book }) {
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Typography noWrap>{title(txn)}</Typography>
                     <Typography variant="body2" color="textSecondary" noWrap>
-                      {[txn.occurred_time.slice(0, 5), cat?.name, accountsOf(txn)].filter(Boolean).join(' · ')}
+                      {[txn.occurred_time.slice(0, 5), cat?.name, accountsOf(txn), counts(txn)].filter(Boolean).join(' · ')}
                     </Typography>
                   </Box>
                   {amount}
@@ -303,7 +305,9 @@ export function Transactions({ book }: { book: Book }) {
                 <Typography variant="body2" color="textDisabled" sx={{ fontVariantNumeric: 'tabular-nums' }}>{txn.occurred_time.slice(0, 5)}</Typography>
                 <Box sx={{ minWidth: 0 }}>
                   <Typography noWrap>{title(txn)}</Typography>
-                  {txn.note && <Typography variant="body2" color="textSecondary" noWrap>{txn.note}</Typography>}
+                  {(txn.note || txn.counted_on) && (
+                    <Typography variant="body2" color="textSecondary" noWrap>{[txn.note, counts(txn)].filter(Boolean).join(' · ')}</Typography>
+                  )}
                 </Box>
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0, color: 'text.secondary' }}>
                   {cat ? (

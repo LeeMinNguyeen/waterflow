@@ -149,6 +149,26 @@
     "limitOf": "{{used}} / {{limit}}",
     "installmentFeeNote": "Phí trả góp: {{payee}}"
   },
+  "calendar": {
+    "title": "Hóa đơn trong lịch",
+    "intro": "Ứng dụng lịch hiển thị các hóa đơn và khoản định kỳ sắp tới của sổ này. Chỉ bạn có liên kết này.",
+    "turnOn": "Bật",
+    "turnOff": "Tắt",
+    "replace": "Đổi liên kết",
+    "link": "Liên kết lịch",
+    "open": "Mở trong ứng dụng lịch",
+    "help": "Google Calendar: Lịch khác, Từ URL. iPhone: mở liên kết ở trên, hoặc Cài đặt, Lịch, Tài khoản, Thêm lịch đã đăng ký.",
+    "warning": "Ai có liên kết này đều xem được các hóa đơn này. Liên kết chỉ hiện lúc này: hãy sao chép.",
+    "made": "Tạo lúc {{when}}",
+    "lastRead": "Lần cuối lịch đọc: {{when}}",
+    "notRead": "Chưa được đọc",
+    "showAmounts": "Hiện số tiền",
+    "amountsOff": "Tắt: chỉ có tên và ngày",
+    "replaceTitle": "Đổi liên kết?",
+    "replaceBody": "Liên kết cũ sẽ ngừng hoạt động. Các lịch đang dùng nó cần liên kết mới.",
+    "offTitle": "Tắt liên kết lịch?",
+    "offBody": "Liên kết sẽ ngừng hoạt động. Các lịch đang dùng nó sẽ không cập nhật nữa."
+  },
   "common": {
     "hideAmounts": "Ẩn số tiền",
     "showAmounts": "Hiện số tiền",
@@ -204,6 +224,10 @@
     "restore_too_new": "Bản sao lưu này từ phiên bản Waterflow mới hơn: hãy cập nhật máy chủ này trước.",
     "restore_too_large": "Tệp quá lớn: tối đa 100 MB.",
     "installment_exists": "Khoản mua này đã có kế hoạch trả góp.",
+    "transfer_currency": "Chuyển khoản định kỳ phải giữa hai tài khoản cùng tiền tệ.",
+    "recurring_paid": "Ngày này đã được ghi nhận.",
+    "recurring_limit": "Sổ này đã đạt giới hạn số giao dịch định kỳ.",
+    "creator_left": "Người tạo mục này không còn quyền thêm giao dịch vào sổ, nên không thể tiếp tục.",
     "installment_invalid": "Khoản trả góp này không khớp với giao dịch: phải là chi tiêu trên thẻ tín dụng có ngày sao kê, chuyển đổi vào hoặc sau ngày mua.",
     "person_account": "Đây là tài khoản riêng của một người: hãy sửa ở mục Vay mượn.",
     "already_restored": "Giao dịch này đã được khôi phục.",
@@ -213,6 +237,7 @@
   },
   "nav": {
     "transactions": "Giao dịch",
+    "recurring": "Định kỳ",
     "categories": "Danh mục",
     "dashboard": "Tổng quan",
     "profile": "Hồ sơ và bảo mật",
@@ -221,6 +246,8 @@
     "people": "Vay mượn"
   },
   "txn": {
+    "countNextMonth": "Tính vào tháng sau",
+    "countsIn": "Tính vào {{month}}",
     "nextStatement": "Tính vào kỳ sao kê sau",
     "nextStatementCloses": "Thuộc kỳ sao kê chốt ngày {{date}}",
     "billedFrom": "tính vào sao kê từ {{date}}",
@@ -251,6 +278,9 @@
     "noMinus": "Loại giao dịch đã cho biết tiền vào hay ra: không cần dấu trừ.",
     "save": "Lưu",
     "saveAndAdd": "Lưu và thêm tiếp",
+    "repeat": "Lặp lại",
+    "repeatNever": "Không lặp",
+    "repeatCustom": "Tùy chỉnh…",
     "delete": "Xóa",
     "history": "Lịch sử chỉnh sửa",
     "duplicate": "Sao chép",
@@ -289,6 +319,78 @@
     "noneDeleted": "Không có giao dịch nào bị xóa trong 30 ngày qua.",
     "deletedBy": "{{name}} đã xóa",
     "deletedKept": "Giao dịch đã xóa có thể khôi phục trong 30 ngày."
+  },
+  "recurring": {
+    "title": "Định kỳ",
+    "new": "Thêm",
+    "add": "Mục định kỳ mới",
+    "edit": "Sửa mục định kỳ",
+    "empty": "Những khoản lặp lại theo lịch, như tiền nhà, lương hay đăng ký dịch vụ. Thêm một mục, máy chủ sẽ tự ghi giao dịch mỗi ngày đến hạn hoặc nhắc bạn.",
+    "actionsFor": "Thao tác cho {{name}}",
+    "pause": "Tạm dừng",
+    "resume": "Tiếp tục",
+    "delete": "Xóa",
+    "deleteTitle": "Xóa {{name}}?",
+    "deleteText": "Các giao dịch đã được thêm vẫn giữ nguyên.",
+    "next": "Tiếp theo {{date}}",
+    "ended": "Đã kết thúc",
+    "starts": "Bắt đầu {{date}}",
+    "paused": "Đang tạm dừng",
+    "pausedWhy": {
+      "archived": "Tạm dừng: sổ hoặc một tài khoản đã được lưu trữ",
+      "creator_left": "Tạm dừng: người tạo không còn thêm được vào sổ này",
+      "failed": "Tạm dừng: không thêm được"
+    },
+    "mode": {
+      "auto": "Tự động",
+      "remind": "Nhắc nhở"
+    },
+    "modeLabel": "Khi đến hạn",
+    "modeOptions": {
+      "auto": "Tự động thêm",
+      "remind": "Nhắc tôi"
+    },
+    "every": {
+      "day": "Mỗi ngày",
+      "week": "Mỗi tuần",
+      "month": "Mỗi tháng",
+      "year": "Mỗi năm"
+    },
+    "everyN": {
+      "day": "Mỗi {{n}} ngày",
+      "week": "Mỗi {{n}} tuần",
+      "month": "Mỗi {{n}} tháng",
+      "year": "Mỗi {{n}} năm"
+    },
+    "until": "{{schedule}} đến {{date}}",
+    "everyLabel": "Mỗi",
+    "unitLabel": "Chu kỳ",
+    "unit_day_one": "ngày",
+    "unit_day_other": "ngày",
+    "unit_week_one": "tuần",
+    "unit_week_other": "tuần",
+    "unit_month_one": "tháng",
+    "unit_month_other": "tháng",
+    "unit_year_one": "năm",
+    "unit_year_other": "năm",
+    "startsOn": "Bắt đầu từ",
+    "endsOn": "Kết thúc vào",
+    "appliesFromToday": "Thay đổi có hiệu lực từ hôm nay.",
+    "countsInEach": "Mỗi lần được tính vào tháng kế tiếp"
+  },
+  "upcoming": {
+    "title": "Sắp tới",
+    "empty": "Không có khoản nào đến hạn trong 30 ngày tới.",
+    "tomorrow": "Ngày mai",
+    "overdueOn": "Quá hạn · {{date}}",
+    "cardBill": "Sao kê thẻ",
+    "loanInstallment": "Kỳ trả khoản vay",
+    "pay": "Trả",
+    "recordNow": "Ghi ngay",
+    "skip": "Bỏ qua lần này",
+    "skipped": "Đã bỏ qua",
+    "actionsFor": "Thao tác cho {{name}}",
+    "payTitle": "Trả {{name}} · {{date}}"
   },
   "filters": {
     "allAccounts": "Mọi tài khoản",
@@ -586,7 +688,8 @@
     "jobNames": {
       "purge": "Xóa tài khoản đã đóng và phiên đăng nhập cũ",
       "backup": "Sao lưu cơ sở dữ liệu",
-      "rates": "Cập nhật tỷ giá"
+      "rates": "Cập nhật tỷ giá",
+      "recurring": "Thêm giao dịch định kỳ"
     },
     "jobOn": "Bật",
     "jobOff": "Tắt: tỷ giá giữ nguyên",
@@ -597,6 +700,7 @@
     "jobFailed": "Lỗi lúc {{when}}",
     "jobDaily": "{{job}} hằng ngày",
     "jobOffPlain": "Tắt",
+    "jobOffRecurring": "Tắt: sẽ được thêm khi bật lại",
     "runNow": "Chạy ngay",
     "jobStarting_30s": "Sẽ bắt đầu trong 30 giây…",
     "jobStarting_1h": "Sẽ bắt đầu trong vòng một giờ…",
@@ -686,12 +790,15 @@
     "copied": "Đã sao chép",
     "budgetSaved": "Đã lưu ngân sách",
     "txnSaved": "Đã lưu giao dịch",
+    "txnSavedNoRepeat": "Đã lưu giao dịch, nhưng chưa tạo lặp lại. Bạn có thể thêm ở trang Định kỳ.",
     "txnDeleted": "Đã xóa giao dịch",
     "accountSaved": "Đã lưu tài khoản",
     "categorySaved": "Đã lưu danh mục",
     "personSaved": "Đã lưu",
     "paymentSaved": "Đã lưu khoản thanh toán",
-    "txnRestored": "Đã khôi phục giao dịch"
+    "txnRestored": "Đã khôi phục giao dịch",
+    "recurringSaved": "Đã lưu mục định kỳ",
+    "recurringDeleted": "Đã xóa mục định kỳ"
   },
   "backups": {
     "title": "Bản sao lưu",
@@ -749,6 +856,10 @@
       "person": "Người",
       "installment": "Trả góp",
       "next_statement": "Tính vào sao kê sau",
+      "next_month": "Tính vào tháng sau",
+      "recurring": "Giao dịch định kỳ",
+      "recurring_pay": "Thanh toán giao dịch định kỳ",
+      "calendar_feed": "Liên kết lịch",
       "book_shared": "Sổ chia sẻ",
       "export": "Xuất dữ liệu",
       "card_pay": "Thanh toán sao kê thẻ",

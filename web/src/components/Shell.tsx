@@ -8,6 +8,7 @@ import CategoryIcon from '@mui/icons-material/CategoryOutlined'
 import DashboardIcon from '@mui/icons-material/SpaceDashboardOutlined'
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong'
 import LogoutIcon from '@mui/icons-material/Logout'
+import RecurringIcon from '@mui/icons-material/EventRepeatOutlined'
 import PeopleIcon from '@mui/icons-material/PeopleOutlined'
 import PersonIcon from '@mui/icons-material/PersonOutlined'
 import SettingsIcon from '@mui/icons-material/Settings'
@@ -116,6 +117,7 @@ function Frame({ book, children, onAdd }: { book: Book; children: ReactNode; onA
   const pages = [
     { to: `/books/${book.id}`, label: t('nav.dashboard'), icon: <DashboardIcon /> },
     { to: `/books/${book.id}/transactions`, label: t('nav.transactions'), icon: <ReceiptLongIcon /> },
+    { to: `/books/${book.id}/recurring`, label: t('nav.recurring'), icon: <RecurringIcon />, phoneMore: true },
     { to: `/books/${book.id}/accounts`, label: t('accounts.title'), icon: <AccountBalanceWalletIcon /> },
     { to: `/books/${book.id}/people`, label: t('nav.people'), icon: <PeopleIcon />, phoneMore: true },
     { to: `/books/${book.id}/categories`, label: t('nav.categories'), icon: <CategoryIcon /> },

@@ -37,6 +37,7 @@ accounts.csv         Accounts in each book with their current balance
 transactions.csv     Every transaction. Transfers show both accounts
 categories.csv       Your categories (archived ones included and marked)
 budgets.csv          Your budgets
+recurring.csv        Your recurring transactions
 installments.csv     Credit card purchases paid in installments
 people.csv           People you lend to or borrow from, and who owes what
 exchange_rates.csv   Your books' own exchange rates
@@ -58,6 +59,7 @@ accounts.csv         Các tài khoản trong từng sổ và số dư hiện t�
 transactions.csv     Mọi giao dịch. Chuyển khoản hiển thị cả hai tài khoản
 categories.csv       Các danh mục của bạn (kể cả danh mục đã lưu trữ, có đánh dấu)
 budgets.csv          Các ngân sách của bạn
+recurring.csv        Các giao dịch định kỳ của bạn
 installments.csv     Các khoản mua bằng thẻ tín dụng trả góp
 people.csv           Những người bạn cho vay hoặc vay, và ai nợ ai
 exchange_rates.csv   Tỷ giá riêng của các sổ
@@ -88,11 +90,14 @@ VI = {
     "They owe you": "Họ nợ bạn", "You owe them": "Bạn nợ họ", "From": "Từ", "To": "Sang", "Rate": "Tỷ giá",
     "From date": "Áp dụng từ ngày", "Transaction date": "Ngày giao dịch", "Transaction time": "Giờ giao dịch",
     "Billed from": "Tính vào sao kê từ ngày",
+    "Counts in month": "Tính vào tháng",
     "Version": "Phiên bản",
     "Card": "Thẻ", "Purchase": "Khoản mua", "Months": "Số tháng", "Converted on": "Ngày chuyển trả góp",
     "First statement": "Kỳ sao kê đầu tiên", "Fee": "Phí", "Fee split into installments": "Phí chia vào từng kỳ",
     "Counts toward the limit": "Tính vào hạn mức", "Paid off early": "Tất toán sớm",
     "Action": "Thao tác", "Changed by": "Người thay đổi", "Changed at": "Thay đổi lúc", "Amounts": "Số tiền",
+    "Mode": "Chế độ", "Every": "Lặp lại mỗi", "Unit": "Đơn vị", "Paused": "Tạm dừng",
+    "Count in next month": "Tính vào tháng sau",
     "Time": "Thời gian", "What": "Mục", "Change": "Thay đổi",
     # values
     "expense": "chi tiêu", "income": "thu nhập", "refund": "hoàn tiền", "transfer": "chuyển khoản",
@@ -102,7 +107,8 @@ VI = {
     "other liability": "khoản nợ khác", "person": "người",
     "owner": "chủ sở hữu", "editor": "người chỉnh sửa", "viewer": "người xem", "invited": "chưa chấp nhận",
     "daily": "hằng ngày", "weekly": "hằng tuần", "monthly": "hằng tháng", "quarterly": "hằng quý",
-    "yearly": "hằng năm",
+    "yearly": "hằng năm", "auto": "tự động", "remind": "nhắc", "day": "ngày", "week": "tuần", "month": "tháng",
+    "year": "năm",
     "created": "tạo", "edited": "sửa", "deleted": "xóa", "restored": "khôi phục", "insert": "thêm", "update": "sửa", "delete": "xóa",
     "books": "sổ", "book members": "thành viên sổ", "contacts": "người liên quan", "accounts": "tài khoản",
     "categories": "danh mục", "transactions": "giao dịch", "entries": "bút toán", "budgets": "ngân sách",
@@ -200,7 +206,7 @@ def build_export(db: Session) -> bytes:
 
     txns = _rows(db, """
         select b.name as book, t.occurred_on, to_char(t.occurred_time, 'HH24:MI') as occurred_time, t.type::text as type,
-               t.posted_on, c.name as category, t.payee, t.note,
+               t.posted_on, to_char(t.counted_on, 'YYYY-MM') as counted_in, c.name as category, t.payee, t.note,
                uc.name as added_by, t.created_at, um.name as edited_by, t.modified_at, t.version,
                (select json_agg(json_build_object('account', a.name, 'amount', e.amount,
                                                   'currency', a.currency, 'mu', cur.minor_unit) order by e.amount)
@@ -226,10 +232,11 @@ def build_export(db: Session) -> bytes:
             "Received currency": second and second["currency"],
             "Added by": who(x["added_by"]), "Added at": x["created_at"],
             "Last edited by": who(x["edited_by"]) if x["version"] > 1 else None,
-            "Last edited at": x["modified_at"] if x["version"] > 1 else None, "Billed from": x["posted_on"]})
+            "Last edited at": x["modified_at"] if x["version"] > 1 else None, "Billed from": x["posted_on"],
+            "Counts in month": x["counted_in"]})
     out("transactions.csv", rows, ["Book", "Date", "Time", "Type", "Category", "Payee", "Note", "Account", "Amount",
                                    "Currency", "To account", "Amount received", "Received currency",
-                                   "Added by", "Added at", "Last edited by", "Last edited at", "Billed from"])
+                                   "Added by", "Added at", "Last edited by", "Last edited at", "Billed from", "Counts in month"])
 
     categories = _rows(db, """
         select b.name as book, c.name, p.name as parent, c.kind, c.color, c.archived_at
@@ -252,6 +259,23 @@ def build_export(db: Session) -> bytes:
         "Amount": _money(r["amount"], r["minor_unit"]), "Currency": r["base_currency"],
         "Starts": r["starts_on"], "Ends": r["ends_on"]} for r in budgets],
         ["Book", "Category", "Left out", "Period", "Amount", "Currency", "Starts", "Ends"])
+
+    recurring = _rows(db, """
+        select b.name as book, r.type::text as type, a.name as account, ta.name as to_account, r.amount, a.currency,
+               cur.minor_unit, c.name as category, r.payee, r.note, r.mode, r.every, r.unit, r.starts_on, r.ends_on,
+               r.paused_at is not null as paused, r.count_next_month
+          from recurring r join books b on b.id = r.book_id join accounts a on a.id = r.account_id
+          join currencies cur on cur.code = a.currency
+          left join accounts ta on ta.id = r.to_account_id left join categories c on c.id = r.category_id
+         order by b.name, r.created_at, r.id""")
+    out("recurring.csv", [{
+        "Book": r["book"], "Type": word(r["type"]), "Account": r["account"], "To account": r["to_account"],
+        "Amount": _money(r["amount"], r["minor_unit"]), "Currency": r["currency"], "Category": r["category"],
+        "Payee": r["payee"], "Note": r["note"], "Mode": word(r["mode"]), "Every": r["every"], "Unit": word(r["unit"]),
+        "Starts": r["starts_on"], "Ends": r["ends_on"], "Paused": word("Yes" if r["paused"] else "No"),
+        "Count in next month": word("Yes" if r["count_next_month"] else "No")} for r in recurring],
+        ["Book", "Type", "Account", "To account", "Amount", "Currency", "Category", "Payee", "Note", "Mode", "Every", "Unit",
+         "Starts", "Ends", "Paused", "Count in next month"])
 
     plans = _rows(db, """
         select b.name as book, a.name as card, t.payee, t.occurred_on, -e.amount as amount, a.currency, cur.minor_unit,
@@ -289,6 +313,7 @@ def build_export(db: Session) -> bytes:
     history = _rows(db, """
         select b.name as book, h.snapshot->>'occurred_on' as occurred_on, left(h.snapshot->>'occurred_time', 5) as occurred_time,
                h.snapshot->>'type' as type, h.snapshot->>'posted_on' as posted_on,
+               left(h.snapshot->>'counted_on', 7) as counted_in,
                c.name as category, h.snapshot->>'payee' as payee, h.snapshot->>'note' as note,
                h.version, h.action, u.name as changed_by, h.changed_at,
                (select json_agg(json_build_object('account', a.name, 'amount', (e->>'amount')::bigint,
@@ -311,10 +336,10 @@ def build_export(db: Session) -> bytes:
         "Type": word(h["type"]), "Category": h["category"],
         "Payee": h["payee"], "Note": h["note"], "Version": h["version"], "Action": word(h["action"]),
         "Changed by": who(h["changed_by"]), "Changed at": h["changed_at"], "Amounts": amounts(h["entries"]),
-        "Billed from": h["posted_on"]}
+        "Billed from": h["posted_on"], "Counts in month": h["counted_in"]}
         for h in history],
         ["Book", "Transaction date", "Transaction time", "Type", "Category", "Payee", "Note", "Version", "Action", "Changed by",
-         "Changed at", "Amounts", "Billed from"])
+         "Changed at", "Amounts", "Billed from", "Counts in month"])
 
     out("my_activity.csv", [{
         "Time": a["at"], "Book": a["book_name"], "What": word(a["table_name"]), "Change": t(a["action"].lower())}

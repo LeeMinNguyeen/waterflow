@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
-import type { Book, Dashboard as Dash } from '../lib/api'
+import type { Book, Dashboard as Dash, UpcomingItem } from '../lib/api'
 import { currencies, fakeApi } from '../test/fakeApi'
 import { desktop, renderApp } from '../test/render'
 import { todayIn } from '../lib/labels'
@@ -10,7 +10,7 @@ import { Dashboard } from './Dashboard'
 const book: Book = { id: 'b1', name: 'Personal', base_currency: 'VND', timezone: 'Asia/Ho_Chi_Minh', role: 'owner', archived_at: null, version: 1 }
 export const emptyDash: Dash = {
   currency: 'VND', rates_source: null, net_worth: 0, net_worth_missing_rates: 0, assets: 0, debts: 0, spent_this_month: 0, spent_last_month: 0,
-  income_this_month: 0, cashflow_6_months: [], top_categories_this_month: [], budgets: [], accounts: [], people: [], recent_transactions: [],
+  income_this_month: 0, cashflow_6_months: [], top_categories_this_month: [], budgets: [], accounts: [], people: [], recent_transactions: [], upcoming: [],
 }
 
 export function dashServer(dash: Partial<Dash>, extra: Record<string, unknown> = {}) {
@@ -210,6 +210,44 @@ describe('assets and debts (waterflow#138)', () => {
     dashServer({ net_worth: 100, assets: 100, debts: 0, net_worth_missing_rates: 1 })
     await renderApp(<Dashboard book={book} />)
     expect(await screen.findByText("1 account has no exchange rate yet, so it isn't counted.")).toBeInTheDocument()
+  })
+})
+
+describe('Upcoming on the Overview (waterflow#106)', () => {
+  const due = (i: number): UpcomingItem => ({
+    kind: 'recurring', recurring_id: `r${i}`, mode: 'remind', type: 'expense', account_id: 'a1', to_account_id: null, account: 'Cash',
+    currency: 'VND', amount: 100_000, name: `Bill ${i}`, due_on: '2999-01-01', overdue: false,
+  })
+
+  it('shows at most five rows, with See all to Recurring', async () => {
+    dashServer({ upcoming: Array.from({ length: 7 }, (_, i) => due(i)) })
+    await renderApp(<Dashboard book={book} />)
+    const section = await screen.findByRole('region', { name: 'Upcoming' })
+    expect(within(section).getAllByRole('listitem')).toHaveLength(5)
+    expect(within(section).getByRole('link', { name: 'See all' })).toHaveAttribute('href', '/books/b1/recurring')
+  })
+
+  it('is hidden with nothing coming up', async () => {
+    dashServer({ upcoming: [] })
+    await renderApp(<Dashboard book={book} />)
+    await screen.findByText('Net worth')
+    expect(screen.queryByRole('region', { name: 'Upcoming' })).not.toBeInTheDocument()
+  })
+
+  it('comes first in the right column on desktop and first on a phone', async () => {
+    desktop(true)
+    dashServer({ upcoming: [due(1)] })
+    const { unmount } = await renderApp(<Dashboard book={book} />)
+    const upcoming = await screen.findByRole('region', { name: 'Upcoming' })
+    const regions = screen.getAllByRole('region')
+    expect(regions.indexOf(upcoming)).toBeLessThan(regions.indexOf(screen.getByRole('region', { name: 'By category' })))
+    expect(regions.indexOf(screen.getByRole('region', { name: 'Spending and income' }))).toBeLessThan(regions.indexOf(upcoming))
+    unmount()
+    desktop(false)
+    dashServer({ upcoming: [due(1)] })
+    await renderApp(<Dashboard book={book} />)
+    await screen.findByRole('region', { name: 'Upcoming' })
+    expect(screen.getAllByRole('region')[0]).toHaveAccessibleName('Upcoming')
   })
 })
 

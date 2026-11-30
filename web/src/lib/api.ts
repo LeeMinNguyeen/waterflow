@@ -231,6 +231,7 @@ export type Transaction = {
   type: TxnType
   occurred_on: string
   occurred_time: string // HH:MM:SS
+  counted_on?: string | null
   posted_on?: string | null // a card purchase billed on the next statement: that statement's first day
   category_id: string | null
   payee: string | null
@@ -242,6 +243,8 @@ export type Transaction = {
   created_by: string | null
   modified_by: string | null
   running_balance: number | null
+  recurring_id?: string | null
+  due_on?: string | null
 }
 export type TxnPage = { items: Transaction[]; next: string | null }
 
@@ -254,6 +257,7 @@ export type HistoryEntry = {
   occurred_on: string
   occurred_time: string | null
   posted_on?: string | null
+  counted_on?: string | null
   category_id: string | null
   payee: string | null
   note: string | null
@@ -283,6 +287,7 @@ export type Dashboard = {
   accounts: { account_id: string; name: string; kind: AccountKind; currency: string; balance: number; converted_balance: number | null; in_net_worth: boolean; pinned?: boolean }[]
   people: { contact_id: string; name: string; currency: string; owed_to_you: number; you_owe: number }[]
   recent_transactions: { id: string; type: TxnType; occurred_on: string; occurred_time: string; payee: string | null; category: string | null; amount: number | null; currency: string | null }[]
+  upcoming: UpcomingItem[]
 }
 
 export type Contact = {
@@ -309,4 +314,46 @@ export type Budget = {
   ends_on: string | null
   version: number
   progress: { period_start: string; period_end: string; spent: number; remaining: number; percent_used: number; not_converted: number } | null
+}
+
+export const recurringUnits = ['day', 'week', 'month', 'year'] as const
+export type RecurringUnit = (typeof recurringUnits)[number]
+export type RecurringMode = 'auto' | 'remind'
+export type RecurringPausedReason = 'archived' | 'creator_left' | 'failed'
+export type Recurring = {
+  id: string
+  type: 'expense' | 'income' | 'transfer'
+  account_id: string
+  to_account_id: string | null
+  amount: number
+  category_id: string | null
+  payee: string | null
+  note: string | null
+  count_next_month: boolean
+  mode: RecurringMode
+  every: number
+  unit: RecurringUnit
+  starts_on: string
+  ends_on: string | null
+  paused_at: string | null
+  paused_reason: RecurringPausedReason | null
+  version: number
+  created_by: string | null
+  created_at: string
+  next_due_on: string | null
+}
+
+export type UpcomingItem = {
+  kind: 'recurring' | 'card' | 'loan'
+  recurring_id: string | null
+  mode: RecurringMode | null
+  type: Recurring['type'] | null
+  account_id: string
+  to_account_id: string | null
+  account: string
+  currency: string
+  amount: number
+  name: string
+  due_on: string
+  overdue: boolean
 }
