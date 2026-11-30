@@ -255,7 +255,9 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
   const later = card?.statement_day && !plan.on && form.date ? nextStatement(form.date, card.statement_day) : null
   const canRepeat = !initial && !readOnly && mainTypes.includes(form.type) && !planned && !crossCurrency
     && !!form.date && form.date >= shiftDay(todayIn(book.timezone), -366)
-  const schedule = canRepeat ? repeatSchedule(repeat) : null
+  const locked = !!txn && firstDay.current !== null
+  const repeatOn = canRepeat || locked
+  const schedule = repeatOn ? repeatSchedule(repeat) : null
   const planReady = !planned || (validMonths(plan.months) && fee !== null && fee >= 0)
   const losesPlan = !!saved && !(card && card.id === saved.account_id)
 
@@ -410,7 +412,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
 
   const two = { display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } } as const
   const typeSx = { whiteSpace: 'nowrap', minWidth: 0, px: { xs: 0.5, sm: 1.5 }, fontSize: { xs: 13, sm: 14 } } as const
-  const ready = !!entries && !!form.date && !!form.time && planReady && (!canRepeat || repeatReady(repeat, form.date))
+  const ready = !!entries && !!form.date && !!form.time && planReady && (!repeatOn || repeatReady(repeat, form.date))
   // The dialog takes focus as it opens, so the amount is focused once it has, unless the user already went to a field.
   const focusAmount = (node: HTMLElement) => {
     const active = document.activeElement
@@ -552,8 +554,8 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
                 sx={{ color: form.payee ? 'text.primary' : 'text.disabled', maxWidth: '100%' }}>
                 {form.payee || t('txn.payee')}
               </Pill>
-              {canRepeat && (
-                <Pill onClick={() => setSheet('repeat')} aria-label={`${t('txn.repeat')}: ${repeatLabel(repeat)}`}>
+              {repeatOn && (
+                <Pill disabled={locked} onClick={() => setSheet('repeat')} aria-label={`${t('txn.repeat')}: ${repeatLabel(repeat)}`}>
                   {repeat.choice === 'never' ? t('txn.repeat') : `${t('txn.repeat')} · ${repeatLabel(repeat)}`}
                 </Pill>
               )}
@@ -627,8 +629,8 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
         <Sheet open={sheet === 'time'} title={t('txn.time')} onClose={() => setSheet(null)} done={() => setSheet(null)}>
           <TimeField label={t('txn.time')} required value={form.time} onChange={(time) => set({ time })} />
         </Sheet>
-        <Sheet open={sheet === 'repeat' && canRepeat} title={t('txn.repeat')} onClose={() => setSheet(null)} done={() => setSheet(null)}>
-          <RepeatFields phone value={repeat} onChange={(patch) => setRepeat((r) => ({ ...r, ...patch }))} />
+        <Sheet open={sheet === 'repeat' && repeatOn} title={t('txn.repeat')} onClose={() => setSheet(null)} done={() => setSheet(null)}>
+          <RepeatFields phone disabled={locked} value={repeat} onChange={(patch) => setRepeat((r) => ({ ...r, ...patch }))} />
         </Sheet>
         <Sheet open={sheet === 'payee'} tall title={t('txn.payee')} onClose={() => setSheet(null)} done={() => setSheet(null)}>
           <TextField autoFocus value={form.payee} onChange={(e) => choose('payee', e.target.value)}
@@ -749,7 +751,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
           {countable && !readOnly && form.date && (
             <CountNextMonthField checked={form.countNext} countsOn={monthAfter(form.date)} onChange={(countNext) => set({ countNext })} />
           )}
-          {canRepeat && <RepeatFields phone={false} value={repeat} onChange={(patch) => setRepeat((r) => ({ ...r, ...patch }))} />}
+          {repeatOn && <RepeatFields phone={false} disabled={locked} value={repeat} onChange={(patch) => setRepeat((r) => ({ ...r, ...patch }))} />}
           {later && !readOnly && (!txn || installments.isFetched) && (
             <NextStatementField checked={form.nextStatement} closes={later.closes} onChange={(nextStatement) => set({ nextStatement })} />
           )}

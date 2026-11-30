@@ -1424,11 +1424,12 @@ describe('repeating a new transaction (waterflow#106)', () => {
     await userEvent.type(screen.getByLabelText('Every'), '3')
     await userEvent.click(screen.getByRole('combobox', { name: 'Period' }))
     await userEvent.click(await screen.findByRole('option', { name: 'months' }))
+    await userEvent.clear(screen.getByLabelText('Every'))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await userEvent.type(screen.getByLabelText('Every'), '3')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(api.writes()).toHaveLength(2))
     expect(api.writes()[1].body).toMatchObject({ every: 3, unit: 'month' })
-    await userEvent.clear(screen.getByLabelText('Every'))
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
 
   it('leaves out a transaction that is not repeated', async () => {
@@ -1493,6 +1494,30 @@ describe('repeating a new transaction (waterflow#106)', () => {
     expect(api.writes()[2]).toMatchObject({ method: 'PUT', path: `/v1/books/b1/transactions/${first.id}` })
     expect(api.writes()[2].body).not.toHaveProperty('recurring_id')
     expect(api.writes()[3]).toMatchObject({ method: 'POST', path: '/v1/books/b1/recurring', body: { id: first.recurring_id, unit: 'year' } })
+  })
+
+  it('keeps the choice fixed once the transaction is saved, so a retry makes the item with the same id', async () => {
+    let refused = true
+    const api = repeatServer()
+    api.routes['POST /v1/books/b1/recurring'] = ({ body }: { body: unknown }) => {
+      if (!refused) return body
+      refused = false
+      return new Response(JSON.stringify({ detail: 'unexpected_error' }), { status: 500 })
+    }
+    api.routes['POST /v1/books/b1/transactions'] = ({ body }: { body: unknown }) => ({
+      ...(body as object), version: 1, entries: (body as { entries: unknown[] }).entries.map((e) => ({ ...(e as object), currency: 'VND' })) })
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+    await userEvent.type(await screen.findByLabelText(/^Amount/), '10000')
+    await choose('Every month')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes()).toHaveLength(2))
+    const first = api.writes()[0].body as { id: string; recurring_id: string }
+    api.routes[`PUT /v1/books/b1/transactions/${first.id}`] = ({ body }: { body: unknown }) => body
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Repeat' })).toHaveAttribute('aria-disabled', 'true'))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes()).toHaveLength(4))
+    expect(api.writes().filter((w) => w.method === 'POST' && w.path === '/v1/books/b1/transactions')).toHaveLength(1)
+    expect(api.writes()[3]).toMatchObject({ method: 'POST', path: '/v1/books/b1/recurring', body: { id: first.recurring_id, unit: 'month' } })
   })
 
   it('goes back to Never for the next one with Save and add another', async () => {
