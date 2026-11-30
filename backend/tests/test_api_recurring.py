@@ -257,3 +257,35 @@ def test_the_export_lists_recurring_items(client, database):
     assert (rows[0]["Type"], rows[0]["Account"], rows[0]["Amount"], rows[0]["Currency"], rows[0]["Payee"], rows[0]["Mode"],
             rows[0]["Every"], rows[0]["Unit"], rows[0]["Count in next month"]) == \
         ("expense", "Cash", "50000", "VND", "Rent", "remind", "2", "week", "Yes")
+
+
+def test_a_reminder_resumes_whoever_made_it_and_pausing_again_keeps_why(client, database):
+    owner = signed_up(client)
+    bid, accts = new_book_with_accounts(client, owner)
+    editor = member(client, owner, bid, "editor")
+    today = db_today(database)
+    remind = make(client, editor, bid, accts, today, mode="remind")
+    base = f"/v1/books/{bid}/recurring/{remind['id']}"
+    paused = client.patch(base, headers=auth(owner), json={"version": 1, "paused": True}).json()
+    client.patch(f"/v1/books/{bid}/members/{editor}", headers=auth(owner), json={"role": "viewer"})
+    r = client.patch(base, headers=auth(owner), json={"version": paused["version"], "paused": False})
+    assert r.status_code == 200 and r.json()["paused_at"] is None, r.text
+
+    auto = make(client, owner, bid, accts, today, mode="auto")
+    with database.connect() as c:
+        c.execute(text("update recurring set paused_at = now(), paused_reason = 'archived' where id = :i"), {"i": auto["id"]})
+        c.commit()
+    current = client.get(f"/v1/books/{bid}/recurring/{auto['id']}", headers=auth(owner)).json()
+    again = client.patch(f"/v1/books/{bid}/recurring/{auto['id']}", headers=auth(owner),
+                         json={"version": current["version"], "paused": True}).json()
+    assert (again["paused_at"], again["paused_reason"]) == (current["paused_at"], "archived")
+
+
+def test_pay_on_the_last_day_a_date_can_have(client, database):
+    u = signed_up(client)
+    bid, accts = new_book_with_accounts(client, u)
+    today = db_today(database)
+    item = make(client, u, bid, accts, today, count_next_month=True)
+    r = client.post(f"/v1/books/{bid}/recurring/{item['id']}/pay", headers=auth(u), json={
+        "id": str(uuid.uuid4()), "due_on": today.isoformat(), "amount": 1, "occurred_on": "9999-12-31"})
+    assert (r.status_code, r.json()) == (422, {"detail": "invalid"})

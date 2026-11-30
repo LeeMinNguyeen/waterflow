@@ -182,10 +182,10 @@ def _may_resume(db: Session, book_id: UUID, rid: UUID) -> bool:
 @router.patch("/{rid}")
 def update_item(book_id: UUID, rid: UUID, body: UpdateItem, db: Session = Depends(get_db)) -> Recurring:
     require_role(get_book(db, book_id), "owner", "editor")
-    get_item(db, book_id, rid)
+    current = get_item(db, book_id, rid)
     sent = body.model_fields_set
     _start_not_too_old(db, book_id, body.starts_on)
-    if body.paused is False and not _may_resume(db, book_id, rid):
+    if body.paused is False and (body.mode or current.mode) == "auto" and not _may_resume(db, book_id, rid):
         raise HTTPException(409, "creator_left")
     sets, params = [], {"i": rid, "b": book_id, "v": body.version}
     for col in COLUMNS:
@@ -196,7 +196,7 @@ def update_item(book_id: UUID, rid: UUID, body: UpdateItem, db: Session = Depend
             sets.append(f"{col} = cast(:{col} as txn_type)" if col == "type" else f"{col} = :{col}")
             params[col] = value
     if body.paused is True:
-        sets.append("paused_at = now(), paused_reason = null")
+        sets.append("paused_at = coalesce(paused_at, now())")
     elif body.paused is False:
         sets.append("paused_at = null, paused_reason = null")
     if not sets:
@@ -235,6 +235,8 @@ def pay(book_id: UUID, rid: UUID, body: Pay, db: Session = Depends(get_db)) -> T
     if not _is_due_day(db, item, body.due_on):
         raise HTTPException(422, "invalid")
     on = body.occurred_on or _today(db, book_id)
+    if item.count_next_month and on >= date(9999, 12, 1):
+        raise HTTPException(422, "invalid")
     account = item.account_id if item.type == "transfer" else body.account_id or item.account_id
     if item.type == "transfer":
         entries = [Entry(account, -body.amount), Entry(item.to_account_id, body.amount)]
