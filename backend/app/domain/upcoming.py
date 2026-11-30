@@ -1,6 +1,7 @@
 """What's due soon in a book: recurring items' days not recorded or skipped yet (a reminder's last three unpaid ones
-too, as overdue, at most a year back), at most 200, and the credit card statements and loan installments with
-something left to pay. Overdue first, then by day. Items on an archived account or in an archived book aren't due."""
+too, as overdue, at most a year back), at most 200 unless asked for more, and the credit card statements and loan
+installments with something left to pay. Overdue first, then by day. Items on an archived account or in an archived
+book aren't due."""
 from datetime import date, timedelta
 from uuid import UUID
 
@@ -42,12 +43,12 @@ select 'recurring' as kind, recurring_id, mode, type, account_id, to_account_id,
 """
 
 
-def upcoming(db: Session, book_id: UUID, today: date, days: int, bill_accounts: list) -> list[dict]:
+def upcoming(db: Session, book_id: UUID, today: date, days: int, bill_accounts: list, max_rows: int = MAX_ROWS) -> list[dict]:
     """`bill_accounts`: the book's open cards and loans, as the accounts route reads them (bills_for needs their
     days and balance)."""
     until = today + timedelta(days=days)
     rows = [dict(r) for r in db.execute(text(RECURRING), {"b": book_id, "today": today, "until": until,
-                                                          "per_item": OVERDUE_PER_ITEM, "max": MAX_ROWS}).mappings()]
+                                                          "per_item": OVERDUE_PER_ITEM, "max": max_rows}).mappings()]
     for account in bill_accounts:
         for bill in bills_for(db, account, today):
             if not bill.statement_open and bill.remaining > 0 and bill.due_on <= until:
