@@ -203,3 +203,101 @@ def test_a_budget_for_all_spending(client):
     client.post(f"/v1/me/book-invites/{bid}/accept", headers=auth(viewer))
     assert client.post(base, headers=auth(viewer), json={"id": str(uuid.uuid4()), "period": "daily", "amount": 1}).status_code == 403
     assert client.get(base, headers=auth(signed_up(client))).json() == {"detail": "not_found"}
+
+
+def test_a_transaction_counted_in_the_next_month(client, database):
+    """R-TXN-12: an expense, refund or income can count in the month after its date: the Overview's months and
+    monthly, quarterly and yearly budgets count it there, daily and weekly budgets by its date; it keeps its date,
+    its balance and its rate; only the first day of the next month is taken; history, restore and export keep it."""
+    import csv
+    import io
+    import zipfile
+    from datetime import UTC, datetime, timedelta
+    today = datetime.now(UTC).date()
+    first = today.replace(day=1)
+    next_first = (first + timedelta(days=32)).replace(day=1)
+    last_of_before = first - timedelta(days=1)
+    u = signed_up(client)
+    bid, accts = new_book_with_accounts(client, u)
+    base = f"/v1/books/{bid}"
+    budgets = {}
+    for period in ("daily", "weekly", "monthly", "yearly"):
+        r = client.post(f"{base}/budgets", headers=auth(u), json={"id": str(uuid.uuid4()), "category_id": None, "period": period,
+                                                                  "amount": 100_000_000, "starts_on": "2020-01-01"})
+        assert r.status_code == 201, r.text
+        budgets[period] = r.json()["id"]
+    cash_before = next(a for a in client.get(f"{base}/accounts", headers=auth(u)).json() if a["id"] == accts["Cash"])["balance"]
+
+    def txn(type_, day, amount, **more):
+        return client.post(f"{base}/transactions", headers=auth(u), json={
+            "id": str(uuid.uuid4()), "type": type_, "occurred_on": day.isoformat(),
+            "entries": [{"account_id": accts["Cash"], "amount": amount}], **more})
+
+    late = txn("expense", last_of_before, -300_000, counted_on=first.isoformat())
+    assert late.status_code == 201 and late.json()["counted_on"] == first.isoformat(), late.text
+    late = late.json()
+    early = txn("expense", today, -50_000, counted_on=next_first.isoformat())
+    assert early.status_code == 201, early.text
+    assert txn("income", last_of_before, 9_000_000, counted_on=first.isoformat()).status_code == 201
+    assert txn("refund", today, 10_000, counted_on=next_first.isoformat()).status_code == 201
+
+    dash = client.get(f"{base}/dashboard", headers=auth(u)).json()
+    assert (dash["spent_this_month"], dash["spent_last_month"], dash["income_this_month"]) == (300_000, 0, 9_000_000)
+    spent = {p: next(b for b in client.get(f"{base}/budgets", headers=auth(u)).json() if b["id"] == i)["progress"]["spent"]
+             for p, i in budgets.items()}
+    week_start = today - timedelta(days=today.weekday())
+    assert spent["daily"] == 40_000
+    assert spent["weekly"] == 40_000 + (300_000 if last_of_before >= week_start else 0)
+    assert spent["monthly"] == 300_000
+    assert spent["yearly"] == 300_000 + (40_000 if next_first.year == today.year else 0)
+    cash = next(a for a in client.get(f"{base}/accounts", headers=auth(u)).json() if a["id"] == accts["Cash"])["balance"]
+    assert cash == cash_before - 300_000 - 50_000 + 9_000_000 + 10_000
+
+    def put(**change):
+        body = {"type": "expense", "occurred_on": last_of_before.isoformat(),
+                "entries": [{"account_id": accts["Cash"], "amount": -300_000}],
+                "version": client.get(f"{base}/transactions/{late['id']}", headers=auth(u)).json()["version"], **change}
+        return client.put(f"{base}/transactions/{late['id']}", headers=auth(u), json=body)
+
+    assert put().json()["counted_on"] is None
+    assert client.get(f"{base}/dashboard", headers=auth(u)).json()["spent_this_month"] == 0
+    assert put(counted_on=first.isoformat()).json()["counted_on"] == first.isoformat()
+    history = client.get(f"{base}/transactions/{late['id']}/history", headers=auth(u)).json()
+    assert [h.get("counted_on") for h in history] == [first.isoformat(), None, first.isoformat()]
+
+    for bad in (put(counted_on=(first + timedelta(days=1)).isoformat()), put(counted_on=next_first.isoformat()),
+                put(counted_on=last_of_before.replace(day=1).isoformat()),
+                client.post(f"{base}/transactions", headers=auth(u), json={
+                    "id": str(uuid.uuid4()), "type": "transfer", "occurred_on": last_of_before.isoformat(),
+                    "counted_on": first.isoformat(), "entries": [{"account_id": accts["Bank"], "amount": -1},
+                                                                 {"account_id": accts["Cash"], "amount": 1}]})):
+        assert (bad.status_code, bad.json()) == (422, {"detail": "invalid"}), bad.text
+
+    version = client.get(f"{base}/transactions/{late['id']}", headers=auth(u)).json()["version"]
+    assert client.delete(f"{base}/transactions/{late['id']}?version={version}", headers=auth(u)).status_code == 204
+    assert client.post(f"{base}/transactions/{late['id']}/restore", headers=auth(u)).status_code == 200
+    assert client.get(f"{base}/transactions/{late['id']}", headers=auth(u)).json()["counted_on"] == first.isoformat()
+
+    z = zipfile.ZipFile(io.BytesIO(client.get("/v1/me/export", headers=auth(u)).content))
+    rows = list(csv.DictReader(io.StringIO(z.read("transactions.csv").decode("utf-8-sig"))))
+    assert sorted((r["Date"], r["Counts in month"]) for r in rows if r["Account"] == "Cash" and r["Counts in month"]) == sorted([
+        (last_of_before.isoformat(), first.isoformat()[:7]), (last_of_before.isoformat(), first.isoformat()[:7]),
+        (today.isoformat(), next_first.isoformat()[:7]), (today.isoformat(), next_first.isoformat()[:7])])
+    edits = list(csv.DictReader(io.StringIO(z.read("edit_history.csv").decode("utf-8-sig"))))
+    assert first.isoformat()[:7] in [r["Counts in month"] for r in edits]
+
+    sgd = str(uuid.uuid4())
+    client.post("/v1/books", headers=auth(u), json={"id": sgd, "name": "S", "base_currency": "SGD", "timezone": "UTC",
+                                                    "starter_categories": False})
+    usd = client.post(f"/v1/books/{sgd}/accounts", headers=auth(u), json={
+        "id": str(uuid.uuid4()), "name": "US", "kind": "checking", "currency": "USD", "opening_balance": 0,
+        "opened_on": "2020-01-01"}).json()["id"]
+    with database.begin() as c:
+        c.execute(text("insert into fx_rates (quote, as_of, rate, source) values ('SGD', :a, 1.30, 't'), ('SGD', :b, 1.40, 't')"
+                       " on conflict (quote, as_of) do update set rate = excluded.rate"), {"a": last_of_before, "b": first})
+    t = client.post(f"/v1/books/{sgd}/transactions", headers=auth(u), json={
+        "id": str(uuid.uuid4()), "type": "expense", "occurred_on": last_of_before.isoformat(), "counted_on": first.isoformat(),
+        "entries": [{"account_id": usd, "amount": -10_000}]}).json()
+    with database.connect() as c:
+        row = c.execute(text("select month, base_amount from book_txn_amounts where transaction_id = :t"), {"t": t["id"]}).one()
+    assert (row.month, row.base_amount) == (first, -13_000)

@@ -41,6 +41,7 @@ class Transaction(BaseModel):
     occurred_on: date
     occurred_time: time
     posted_on: date | None = None              # a card purchase billed on the next statement: that statement's first day
+    counted_on: date | None = None             # counted in the next month: its first day
     category_id: UUID | None
     payee: str | None
     note: str | None
@@ -54,7 +55,7 @@ class Transaction(BaseModel):
 
 
 SELECT = """
-select t.id, t.type::text as type, t.occurred_on, t.occurred_time, t.posted_on, t.category_id, t.payee, t.note, t.version, t.created_at, t.modified_at,
+select t.id, t.type::text as type, t.occurred_on, t.occurred_time, t.posted_on, t.counted_on, t.category_id, t.payee, t.note, t.version, t.created_at, t.modified_at,
        (select p.name from book_people p where p.book_id = t.book_id and p.user_id = t.created_by) as created_by,
        (select p.name from book_people p where p.book_id = t.book_id and p.user_id = t.modified_by) as modified_by,
        coalesce((select jsonb_agg(jsonb_build_object('account_id', e.account_id, 'amount', e.amount, 'currency', a.currency)
@@ -190,6 +191,7 @@ class TxnBody(BaseModel):
     occurred_on: date
     occurred_time: time | None = None          # none: 00:00 on a new one, unchanged on an edit
     posted_on: date | None = None              # left out: the purchase is billed by its date
+    counted_on: date | None = None             # left out: it counts in the month of its date
     entries: list[NewEntry] = Field(min_length=1, max_length=2)
     category_id: UUID | None = None
     payee: Text | None = None
@@ -197,7 +199,7 @@ class TxnBody(BaseModel):
 
     def to_domain(self, txn_id: UUID, book_id: UUID) -> TxnIn:
         return TxnIn(id=txn_id, book_id=book_id, type=self.type, occurred_on=self.occurred_on, occurred_time=self.occurred_time,
-                     posted_on=self.posted_on,
+                     posted_on=self.posted_on, counted_on=self.counted_on,
                      entries=[EntryIn(e.account_id, e.amount) for e in self.entries],
                      category_id=self.category_id, payee=self.payee or None, note=self.note or None)
 
@@ -222,6 +224,8 @@ def create(book_id: UUID, body: CreateTxn, db: Session = Depends(get_db)) -> Tra
     usage.count(db, f"transaction_{body.type}" if body.type in ("expense", "income", "transfer", "refund") else "transaction_other")
     if body.posted_on:
         usage.count(db, "next_statement")
+    if body.counted_on:
+        usage.count(db, "next_month")
     db.commit()
     return get_transaction(db, book_id, body.id)
 
@@ -401,6 +405,7 @@ class HistoryEntry(BaseModel):
     occurred_on: date
     occurred_time: time | None                 # none: saved before times were kept
     posted_on: date | None = None
+    counted_on: date | None = None
     category_id: UUID | None
     payee: str | None
     note: str | None
@@ -421,5 +426,6 @@ def history(book_id: UUID, txn_id: UUID, db: Session = Depends(get_db)) -> list[
     return [HistoryEntry(version=r["version"], action=r["action"], changed_at=r["changed_at"], changed_by=r["changed_by"],
                          type=r["snapshot"]["type"], occurred_on=r["snapshot"]["occurred_on"],
                          occurred_time=r["snapshot"].get("occurred_time"), posted_on=r["snapshot"].get("posted_on"),
+                         counted_on=r["snapshot"].get("counted_on"),
                          category_id=r["snapshot"].get("category_id"), payee=r["snapshot"].get("payee"),
                          note=r["snapshot"].get("note"), entries=r["snapshot"].get("entries")) for r in rows]
