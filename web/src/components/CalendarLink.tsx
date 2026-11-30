@@ -11,7 +11,7 @@ import Switch from '@mui/material/Switch'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { currentLanguage } from '../i18n'
 import { api, send, type Book } from '../lib/api'
@@ -33,12 +33,15 @@ export function CalendarLink({ book }: { book: Book }) {
   const [path, setPath] = useState<string | null>(null)
   const [asking, setAsking] = useState<'replace' | 'off' | null>(null)
   const [busy, setBusy] = useState(false)
+  const running = useRef(false)
   const [error, setError] = useState<unknown>(null)
   const url = `/v1/books/${book.id}/calendar-feed`
   const locale = currentLanguage() === 'vi' ? 'vi-VN' : 'en-GB'
   const when = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' })
 
   async function run(action: () => Promise<void>) {
+    if (running.current) return
+    running.current = true
     setBusy(true)
     setError(null)
     try {
@@ -46,6 +49,7 @@ export function CalendarLink({ book }: { book: Book }) {
     } catch (err) {
       setError(err)
     } finally {
+      running.current = false
       setBusy(false)
       setAsking(null)
       await qc.invalidateQueries({ queryKey: key })
@@ -71,7 +75,7 @@ export function CalendarLink({ book }: { book: Book }) {
   return (
     <Stack spacing={2}>
       <Stack spacing={0.5}>
-        <Typography variant="h2" sx={{ fontSize: '1.125rem' }}>{t('calendar.title')}</Typography>
+        <Typography variant="h6">{t('calendar.title')}</Typography>
         <Typography variant="body2" color="textSecondary">{t('calendar.intro')}</Typography>
       </Stack>
       {error ? <Alert severity="error">{errorText(error)}</Alert> : null}
