@@ -375,6 +375,20 @@
     "appliesFromToday": "Changes apply from today on.",
     "countsInEach": "Each one counts in the month after its date"
   },
+  "upcoming": {
+    "title": "Upcoming",
+    "empty": "Nothing due in the next 30 days.",
+    "tomorrow": "Tomorrow",
+    "overdueOn": "Overdue · {{date}}",
+    "cardBill": "Card bill",
+    "loanInstallment": "Loan installment",
+    "pay": "Pay",
+    "recordNow": "Record now",
+    "skip": "Skip this one",
+    "skipped": "Skipped",
+    "actionsFor": "Actions for {{name}}",
+    "payTitle": "Pay {{name}} · {{date}}"
+  },
   "filters": {
     "allAccounts": "All accounts",
     "allCategories": "All categories",

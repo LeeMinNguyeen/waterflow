@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
-import type { Account, Book, Category, Recurring as Item } from '../lib/api'
+import type { Account, Book, Category, Recurring as Item, UpcomingItem } from '../lib/api'
 import { currencies, fakeApi } from '../test/fakeApi'
 import { renderApp } from '../test/render'
 import { Recurring } from './Recurring'
@@ -109,6 +109,36 @@ describe('the Recurring list (waterflow#106)', () => {
     await renderApp(<Recurring book={s.book} />)
     await userEvent.click(await screen.findByRole('button', { name: 'New' }))
     expect(await screen.findByRole('dialog', { name: 'New recurring item' })).toBeInTheDocument()
+  })
+})
+
+describe('the Upcoming section (waterflow#106)', () => {
+  const due = (over: Partial<UpcomingItem>): UpcomingItem => ({
+    kind: 'recurring', recurring_id: 'rent', mode: 'remind', type: 'expense', account_id: 'cash', to_account_id: null, account: 'Cash',
+    currency: 'VND', amount: 5_000_000, name: 'Rent', due_on: '2999-01-01', overdue: false, ...over,
+  })
+
+  it('lists the next 30 days above the items, every row', async () => {
+    const rows = Array.from({ length: 8 }, (_, i) => due({ recurring_id: `r${i}`, name: `Bill ${i}` }))
+    const s = server([], { 'GET /v1/books/b1/upcoming?days=30': rows })
+    await renderApp(<Recurring book={s.book} />)
+    const section = await screen.findByRole('region', { name: 'Upcoming' })
+    expect(within(section).getAllByRole('listitem')).toHaveLength(8)
+    expect(section.compareDocumentPosition(screen.getByText(/Things that come back/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('says so when nothing is due', async () => {
+    const s = server([rent], { 'GET /v1/books/b1/upcoming?days=30': [] })
+    await renderApp(<Recurring book={s.book} />)
+    expect(await screen.findByText('Nothing due in the next 30 days.')).toBeInTheDocument()
+  })
+
+  it('is left out of a book with no items and nothing due', async () => {
+    const s = server([], { 'GET /v1/books/b1/upcoming?days=30': [] })
+    await renderApp(<Recurring book={s.book} />)
+    await screen.findByText(/Things that come back/)
+    expect(screen.queryByRole('region', { name: 'Upcoming' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Nothing due in the next 30 days.')).not.toBeInTheDocument()
   })
 })
 
