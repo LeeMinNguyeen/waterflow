@@ -289,3 +289,71 @@ def test_pay_on_the_last_day_a_date_can_have(client, database):
     r = client.post(f"/v1/books/{bid}/recurring/{item['id']}/pay", headers=auth(u), json={
         "id": str(uuid.uuid4()), "due_on": today.isoformat(), "amount": 1, "occurred_on": "9999-12-31"})
     assert (r.status_code, r.json()) == (422, {"detail": "invalid"})
+
+
+def first_of_month_back(today, months):
+    y, m = divmod(today.year * 12 + today.month - 1 - months, 12)
+    return date(y, m + 1, 1)
+
+
+def post_linked(client, u, bid, accts, on, rid, tid=None, **extra):
+    body = {"id": tid or str(uuid.uuid4()), "type": "expense", "occurred_on": on.isoformat(), "occurred_time": "08:30:00",
+            "entries": [{"account_id": accts["Cash"], "amount": -77_000}], "recurring_id": rid, "due_on": on.isoformat()} | extra
+    return client.post(f"/v1/books/{bid}/transactions", headers=auth(u), json=body)
+
+
+def test_a_transaction_posted_with_its_item_id_is_the_first_day_and_the_item_adds_the_rest(client, database):
+    u = signed_up(client)
+    bid, accts = new_book_with_accounts(client, u)
+    today = db_today(database)
+    start = first_of_month_back(today, 3)
+    rid = str(uuid.uuid4())
+    r = post_linked(client, u, bid, accts, start, rid, payee="Rent")
+    assert r.status_code == 201, r.text
+    made = client.post(f"/v1/books/{bid}/recurring", headers=auth(u), json=item_body(
+        accts, today, id=rid, mode="auto", every=1, unit="month", starts_on=start.isoformat(), amount=50_000, payee="Rent"))
+    assert made.status_code == 201, made.text
+    ts = [t for t in txns(client, u, bid) if t["type"] == "expense"]
+    assert sorted(t["occurred_on"] for t in ts) == [first_of_month_back(today, k).isoformat() for k in (3, 2, 1, 0)]
+    first = next(t for t in ts if t["id"] == r.json()["id"])
+    assert first["occurred_on"] == start.isoformat() and first["occurred_time"].startswith("08:30")
+    assert [e["amount"] for e in first["entries"]] == [-77_000]
+    assert sorted(e["amount"] for t in ts if t is not first for e in t["entries"]) == [-50_000] * 3
+
+
+def test_the_recurring_link_needs_both_fields(client, database):
+    u = signed_up(client)
+    bid, accts = new_book_with_accounts(client, u)
+    today = db_today(database)
+    rid = str(uuid.uuid4())
+    for extra in ({"due_on": None}, {"recurring_id": None}):
+        r = post_linked(client, u, bid, accts, today, rid, **extra)
+        assert (r.status_code, r.json()) == (422, {"detail": "invalid"})
+    assert [t for t in txns(client, u, bid) if t["type"] == "expense"] == []
+
+
+def test_a_second_transaction_for_the_same_item_and_day_is_refused_and_a_retry_is_idempotent(client, database):
+    u = signed_up(client)
+    bid, accts = new_book_with_accounts(client, u)
+    today = db_today(database)
+    rid, tid = str(uuid.uuid4()), str(uuid.uuid4())
+    assert post_linked(client, u, bid, accts, today, rid, tid=tid).status_code == 201
+    again = post_linked(client, u, bid, accts, today, rid, tid=tid)
+    assert again.status_code == 201 and again.json()["id"] == tid
+    r = post_linked(client, u, bid, accts, today, rid)
+    assert (r.status_code, r.json()) == (409, {"detail": "recurring_paid"})
+    assert len([t for t in txns(client, u, bid) if t["type"] == "expense"]) == 1
+
+
+def test_an_edit_ignores_the_recurring_link(client, database):
+    u = signed_up(client)
+    bid, accts = new_book_with_accounts(client, u)
+    today = db_today(database)
+    tid = str(uuid.uuid4())
+    t = post_linked(client, u, bid, accts, today, None, tid=tid, recurring_id=None, due_on=None).json()
+    body = {"version": t["version"], "type": "expense", "occurred_on": today.isoformat(), "entries": [{"account_id": accts["Cash"], "amount": -1_000}],
+            "recurring_id": str(uuid.uuid4()), "due_on": today.isoformat()}
+    r = client.put(f"/v1/books/{bid}/transactions/{tid}", headers=auth(u), json=body)
+    assert r.status_code == 200, r.text
+    with database.connect() as c:
+        assert c.execute(text("select recurring_id, due_on from transactions where id = :i"), {"i": tid}).one() == (None, None)
