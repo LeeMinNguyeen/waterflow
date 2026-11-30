@@ -35,6 +35,8 @@ class TxnIn:
     occurred_time: time | None = None    # none: 00:00 on a new one, unchanged on an edit
     posted_on: date | None = None        # a card purchase billed on the next statement: that statement's first day
     counted_on: date | None = None
+    recurring_id: UUID | None = None     # insert only: the recurring item and the day of it this records
+    due_on: date | None = None
 
 
 def _insert_entries(db: Session, t: TxnIn) -> None:
@@ -49,11 +51,12 @@ def create_transaction(db: Session, t: TxnIn) -> int:
     """Returns the version. Safe to call again with the same id.
     created_by is filled in by the database from the signed-in user."""
     row = db.execute(
-        text("insert into transactions (id, book_id, type, occurred_on, posted_on, counted_on, occurred_time, category_id, payee, note)"
-             " values (:id, :b, :type, :d, :po, :co, coalesce(cast(:tm as time), '00:00'), :c, :p, :n)"
+        text("insert into transactions (id, book_id, type, occurred_on, posted_on, counted_on, occurred_time, category_id, payee, note,"
+             " recurring_id, due_on)"
+             " values (:id, :b, :type, :d, :po, :co, coalesce(cast(:tm as time), '00:00'), :c, :p, :n, :ri, :du)"
              " on conflict (id) do nothing returning version"),
         {"id": t.id, "b": t.book_id, "type": t.type, "d": t.occurred_on, "po": t.posted_on, "co": t.counted_on, "tm": t.occurred_time,
-         "c": t.category_id, "p": t.payee, "n": t.note},
+         "c": t.category_id, "p": t.payee, "n": t.note, "ri": t.recurring_id, "du": t.due_on},
     ).first()
     if row is None:  # already saved by an earlier attempt
         existing = db.execute(text("select version from transactions where id = :id"), {"id": t.id}).first()
