@@ -355,6 +355,20 @@
     "appliesFromToday": "Thay đổi có hiệu lực từ hôm nay.",
     "countsInEach": "Mỗi lần được tính vào tháng kế tiếp"
   },
+  "upcoming": {
+    "title": "Sắp tới",
+    "empty": "Không có khoản nào đến hạn trong 30 ngày tới.",
+    "tomorrow": "Ngày mai",
+    "overdueOn": "Quá hạn · {{date}}",
+    "cardBill": "Sao kê thẻ",
+    "loanInstallment": "Kỳ trả khoản vay",
+    "pay": "Trả",
+    "recordNow": "Ghi ngay",
+    "skip": "Bỏ qua lần này",
+    "skipped": "Đã bỏ qua",
+    "actionsFor": "Thao tác cho {{name}}",
+    "payTitle": "Trả {{name}} · {{date}}"
+  },
   "filters": {
     "allAccounts": "Mọi tài khoản",
     "allCategories": "Mọi danh mục",

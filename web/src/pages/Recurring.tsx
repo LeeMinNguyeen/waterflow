@@ -20,11 +20,12 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useErrorText } from '../components/errors'
 import { Money } from '../components/Money'
-import { PageHeader } from '../components/Page'
+import { PageHeader, Section } from '../components/Page'
+import { UpcomingList } from '../components/UpcomingList'
 import { currentLanguage } from '../i18n'
 import { send, type Account, type Book, type Category, type Recurring as Item } from '../lib/api'
 import { todayIn } from '../lib/labels'
-import { useAccounts, useCategories, useInvalidateBook, useRecurring } from '../lib/queries'
+import { useAccounts, useCategories, useInvalidateBook, useRecurring, useUpcoming } from '../lib/queries'
 import { useToast } from '../lib/toast'
 import { RecurringDialog } from './RecurringDialog'
 
@@ -42,6 +43,7 @@ export function Recurring({ book }: { book: Book }) {
   const toast = useToast()
   const invalidate = useInvalidateBook()
   const items = useRecurring(book.id)
+  const upcoming = useUpcoming(book.id, 30)
   const accounts = useAccounts(book.id, true)
   const categories = useCategories(book.id, true)
   const canEdit = book.role !== 'viewer'
@@ -99,6 +101,11 @@ export function Recurring({ book }: { book: Book }) {
         )}
       </PageHeader>
       {error ? <Alert severity="error">{errorText(error)}</Alert> : null}
+      {upcoming.data && (upcoming.data.length > 0 || !!items.data?.length) && (
+        <Section title={t('upcoming.title')}>
+          <UpcomingList book={book} items={upcoming.data} empty={t('upcoming.empty')} />
+        </Section>
+      )}
       {items.data?.length === 0 && <Typography color="textSecondary">{t('recurring.empty')}</Typography>}
       {accounts.data && <List disablePadding>
         {sorted(items.data ?? [], today).map((item) => {
