@@ -217,6 +217,7 @@
   },
   "nav": {
     "transactions": "Giao dịch",
+    "recurring": "Định kỳ",
     "categories": "Danh mục",
     "dashboard": "Tổng quan",
     "profile": "Hồ sơ và bảo mật",
@@ -295,6 +296,64 @@
     "noneDeleted": "Không có giao dịch nào bị xóa trong 30 ngày qua.",
     "deletedBy": "{{name}} đã xóa",
     "deletedKept": "Giao dịch đã xóa có thể khôi phục trong 30 ngày."
+  },
+  "recurring": {
+    "title": "Định kỳ",
+    "new": "Thêm",
+    "add": "Mục định kỳ mới",
+    "edit": "Sửa mục định kỳ",
+    "empty": "Những khoản lặp lại theo lịch, như tiền nhà, lương hay đăng ký dịch vụ. Thêm một mục, máy chủ sẽ tự ghi giao dịch mỗi ngày đến hạn hoặc nhắc bạn.",
+    "actionsFor": "Thao tác cho {{name}}",
+    "pause": "Tạm dừng",
+    "resume": "Tiếp tục",
+    "delete": "Xóa",
+    "deleteTitle": "Xóa {{name}}?",
+    "deleteText": "Các giao dịch đã được thêm vẫn giữ nguyên.",
+    "next": "Tiếp theo {{date}}",
+    "ended": "Đã kết thúc",
+    "starts": "Bắt đầu {{date}}",
+    "paused": "Đang tạm dừng",
+    "pausedWhy": {
+      "archived": "Tạm dừng: sổ hoặc một tài khoản đã được lưu trữ",
+      "creator_left": "Tạm dừng: người tạo không còn thêm được vào sổ này",
+      "failed": "Tạm dừng: không thêm được"
+    },
+    "mode": {
+      "auto": "Tự động",
+      "remind": "Nhắc nhở"
+    },
+    "modeLabel": "Khi đến hạn",
+    "modeOptions": {
+      "auto": "Tự động thêm",
+      "remind": "Nhắc tôi"
+    },
+    "every": {
+      "day": "Mỗi ngày",
+      "week": "Mỗi tuần",
+      "month": "Mỗi tháng",
+      "year": "Mỗi năm"
+    },
+    "everyN": {
+      "day": "Mỗi {{n}} ngày",
+      "week": "Mỗi {{n}} tuần",
+      "month": "Mỗi {{n}} tháng",
+      "year": "Mỗi {{n}} năm"
+    },
+    "until": "{{schedule}} đến {{date}}",
+    "everyLabel": "Mỗi",
+    "unitLabel": "Chu kỳ",
+    "unit_day_one": "ngày",
+    "unit_day_other": "ngày",
+    "unit_week_one": "tuần",
+    "unit_week_other": "tuần",
+    "unit_month_one": "tháng",
+    "unit_month_other": "tháng",
+    "unit_year_one": "năm",
+    "unit_year_other": "năm",
+    "startsOn": "Bắt đầu từ",
+    "endsOn": "Kết thúc vào",
+    "appliesFromToday": "Thay đổi có hiệu lực từ hôm nay.",
+    "countsInEach": "Mỗi lần được tính vào tháng kế tiếp"
   },
   "filters": {
     "allAccounts": "Mọi tài khoản",
@@ -699,7 +758,9 @@
     "categorySaved": "Đã lưu danh mục",
     "personSaved": "Đã lưu",
     "paymentSaved": "Đã lưu khoản thanh toán",
-    "txnRestored": "Đã khôi phục giao dịch"
+    "txnRestored": "Đã khôi phục giao dịch",
+    "recurringSaved": "Đã lưu mục định kỳ",
+    "recurringDeleted": "Đã xóa mục định kỳ"
   },
   "backups": {
     "title": "Bản sao lưu",

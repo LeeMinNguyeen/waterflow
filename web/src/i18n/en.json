@@ -217,6 +217,7 @@
   },
   "nav": {
     "transactions": "Transactions",
+    "recurring": "Recurring",
     "categories": "Categories",
     "dashboard": "Overview",
     "profile": "Profile and security",
@@ -295,6 +296,64 @@
     "noneDeleted": "Nothing deleted in the last 30 days.",
     "deletedBy": "Deleted by {{name}}",
     "deletedKept": "A deleted transaction can be restored for 30 days."
+  },
+  "recurring": {
+    "title": "Recurring",
+    "new": "New",
+    "add": "New recurring item",
+    "edit": "Edit recurring item",
+    "empty": "Things that come back on a schedule, like rent, a salary or a subscription. Add one and the server adds each day's transaction for you, or reminds you.",
+    "actionsFor": "Actions for {{name}}",
+    "pause": "Pause",
+    "resume": "Resume",
+    "delete": "Delete",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteText": "The transactions it already added stay.",
+    "next": "Next {{date}}",
+    "ended": "Ended",
+    "starts": "Starts {{date}}",
+    "paused": "Paused",
+    "pausedWhy": {
+      "archived": "Paused: its book or an account was archived",
+      "creator_left": "Paused: its creator can't add to this book any more",
+      "failed": "Paused: adding it failed"
+    },
+    "mode": {
+      "auto": "Automatic",
+      "remind": "Reminder"
+    },
+    "modeLabel": "When it is due",
+    "modeOptions": {
+      "auto": "Add it automatically",
+      "remind": "Remind me"
+    },
+    "every": {
+      "day": "Every day",
+      "week": "Every week",
+      "month": "Every month",
+      "year": "Every year"
+    },
+    "everyN": {
+      "day": "Every {{n}} days",
+      "week": "Every {{n}} weeks",
+      "month": "Every {{n}} months",
+      "year": "Every {{n}} years"
+    },
+    "until": "{{schedule}} until {{date}}",
+    "everyLabel": "Every",
+    "unitLabel": "Period",
+    "unit_day_one": "day",
+    "unit_day_other": "days",
+    "unit_week_one": "week",
+    "unit_week_other": "weeks",
+    "unit_month_one": "month",
+    "unit_month_other": "months",
+    "unit_year_one": "year",
+    "unit_year_other": "years",
+    "startsOn": "Starts on",
+    "endsOn": "Ends on",
+    "appliesFromToday": "Changes apply from today on.",
+    "countsInEach": "Each one counts in the month after its date"
   },
   "filters": {
     "allAccounts": "All accounts",
@@ -699,7 +758,9 @@
     "categorySaved": "Category saved",
     "personSaved": "Saved",
     "paymentSaved": "Payment saved",
-    "txnRestored": "Transaction restored"
+    "txnRestored": "Transaction restored",
+    "recurringSaved": "Recurring item saved",
+    "recurringDeleted": "Recurring item deleted"
   },
   "backups": {
     "title": "Backups",

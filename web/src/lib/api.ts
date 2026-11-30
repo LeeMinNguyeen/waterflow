@@ -312,3 +312,30 @@ export type Budget = {
   version: number
   progress: { period_start: string; period_end: string; spent: number; remaining: number; percent_used: number; not_converted: number } | null
 }
+
+export const recurringUnits = ['day', 'week', 'month', 'year'] as const
+export type RecurringUnit = (typeof recurringUnits)[number]
+export type RecurringMode = 'auto' | 'remind'
+export type RecurringPausedReason = 'archived' | 'creator_left' | 'failed'
+export type Recurring = {
+  id: string
+  type: 'expense' | 'income' | 'transfer'
+  account_id: string
+  to_account_id: string | null
+  amount: number
+  category_id: string | null
+  payee: string | null
+  note: string | null
+  count_next_month: boolean
+  mode: RecurringMode
+  every: number
+  unit: RecurringUnit
+  starts_on: string
+  ends_on: string | null
+  paused_at: string | null
+  paused_reason: RecurringPausedReason | null
+  version: number
+  created_by: string | null
+  created_at: string
+  next_due_on: string | null
+}

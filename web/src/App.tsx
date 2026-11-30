@@ -21,6 +21,7 @@ import { Categories } from './pages/Categories'
 import { CreateBook } from './pages/CreateBook'
 import { Dashboard } from './pages/Dashboard'
 import { Join, Reset, Setup } from './pages/Join'
+import { Recurring } from './pages/Recurring'
 import { SignIn } from './pages/SignIn'
 import { Transactions } from './pages/Transactions'
 
@@ -74,7 +75,7 @@ function Home() {
   return <Navigate to={first ? `/books/${first.id}` : '/books/new'} replace />
 }
 
-type Page = 'dashboard' | 'transactions' | 'accounts' | 'people' | 'categories' | 'settings' | 'profile' | 'admin'
+type Page = 'dashboard' | 'transactions' | 'recurring' | 'accounts' | 'people' | 'categories' | 'settings' | 'profile' | 'admin'
 
 function InBook({ page }: { page: Page }) {
   const { bookId } = useParams()
@@ -86,6 +87,7 @@ function InBook({ page }: { page: Page }) {
   const pages: Record<Page, ReactNode> = {
     dashboard: <Dashboard book={book} />,
     transactions: <Transactions book={book} />,
+    recurring: <Recurring book={book} />,
     accounts: <Accounts book={book} />,
     people: <People book={book} />,
     categories: <Categories book={book} />,
@@ -119,6 +121,7 @@ const router = createBrowserRouter([
       { path: '/books/new', element: <CreateBook /> },
       { path: '/books/:bookId', element: <InBook page="dashboard" /> },
       { path: '/books/:bookId/transactions', element: <InBook page="transactions" /> },
+      { path: '/books/:bookId/recurring', element: <InBook page="recurring" /> },
       { path: '/books/:bookId/accounts', element: <InBook page="accounts" /> },
       { path: '/books/:bookId/people', element: <InBook page="people" /> },
       { path: '/books/:bookId/categories', element: <InBook page="categories" /> },
