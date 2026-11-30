@@ -285,6 +285,7 @@ export type Dashboard = {
   accounts: { account_id: string; name: string; kind: AccountKind; currency: string; balance: number; converted_balance: number | null; in_net_worth: boolean; pinned?: boolean }[]
   people: { contact_id: string; name: string; currency: string; owed_to_you: number; you_owe: number }[]
   recent_transactions: { id: string; type: TxnType; occurred_on: string; occurred_time: string; payee: string | null; category: string | null; amount: number | null; currency: string | null }[]
+  upcoming: UpcomingItem[]
 }
 
 export type Contact = {
@@ -338,4 +339,19 @@ export type Recurring = {
   created_by: string | null
   created_at: string
   next_due_on: string | null
+}
+
+export type UpcomingItem = {
+  kind: 'recurring' | 'card' | 'loan'
+  recurring_id: string | null
+  mode: RecurringMode | null
+  type: Recurring['type'] | null
+  account_id: string
+  to_account_id: string | null
+  account: string
+  currency: string
+  amount: number
+  name: string
+  due_on: string
+  overdue: boolean
 }

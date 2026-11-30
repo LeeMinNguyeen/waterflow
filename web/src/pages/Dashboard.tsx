@@ -21,6 +21,7 @@ import { Money } from '../components/Money'
 import { Stat } from '../components/Stat'
 import { PageHeader, Section, SeeAll } from '../components/Page'
 import { useOpenTxn } from '../components/txnContext'
+import { UpcomingList } from '../components/UpcomingList'
 import { currentLanguage } from '../i18n'
 import { api, type Book, type Category, type Transaction } from '../lib/api'
 import { shiftDay, todayIn } from '../lib/labels'
@@ -155,6 +156,11 @@ export function Dashboard({ book }: { book: Book }) {
       {notConverted > 0 && <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>{t('dash.notConverted', { count: notConverted })}</Typography>}
     </Section>
   )
+  const upcomingSection = d.upcoming.length > 0 && (
+    <Section title={t('upcoming.title')} action={seeAll('/recurring')}>
+      <UpcomingList book={book} items={d.upcoming} limit={5} empty="" />
+    </Section>
+  )
   const categoriesSection = (
     <Section title={t('dash.topCategories')}>
       {bars.length === 0 && <Typography color="textSecondary">{t('dash.noSpending')}</Typography>}
@@ -281,9 +287,9 @@ export function Dashboard({ book }: { book: Book }) {
         {desktop ? (
           <>
             {column(cashflowSection, recentSection)}
-            {column(categoriesSection, accountsSection, budgetsSection, peopleSection)}
+            {column(upcomingSection, categoriesSection, accountsSection, budgetsSection, peopleSection)}
           </>
-        ) : column(cashflowSection, categoriesSection, recentSection, accountsSection, budgetsSection, peopleSection)}
+        ) : column(upcomingSection, cashflowSection, categoriesSection, recentSection, accountsSection, budgetsSection, peopleSection)}
       </Box>
       {budgetFor && <BudgetDialog book={book} category={budgetFor.category} onClose={() => setBudgetFor(null)} />}
       {credit && (
