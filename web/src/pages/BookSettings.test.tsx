@@ -76,3 +76,17 @@ describe('the look (review #166)', () => {
     expect(screen.getByRole('button', { name: 'Remove' })).toHaveStyle({ height: '36px' })
   })
 })
+
+describe('calendar link', () => {
+  it('has its section for a viewer too', async () => {
+    fakeApi({
+      'GET /v1/currencies': currencies,
+      'GET /v1/books': [book],
+      'GET /v1/books/b1/members': [],
+      'GET /v1/books/b1/calendar-feed': null,
+    })
+    await renderApp(<BookSettings book={{ ...book, role: 'viewer' }} />)
+    expect(await screen.findByText('Bills in your calendar')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Turn on' })).toBeInTheDocument()
+  })
+})
