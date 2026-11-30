@@ -353,7 +353,7 @@
     "startsOn": "Bắt đầu từ",
     "endsOn": "Kết thúc vào",
     "appliesFromToday": "Thay đổi có hiệu lực từ hôm nay.",
-    "countsInEach": "Mỗi lần tính vào tháng sau ngày của nó"
+    "countsInEach": "Mỗi lần được tính vào tháng kế tiếp"
   },
   "filters": {
     "allAccounts": "Mọi tài khoản",
