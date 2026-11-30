@@ -20,17 +20,15 @@ type Props = {
   size?: 'small' | 'medium'
   helperText?: string
   fullWidth?: boolean
-  disabled?: boolean
   sx?: SxProps<Theme>
 }
 
-export function DateField({ label, value, onChange, onInvalid, required, size, helperText, fullWidth = true, disabled, sx }: Props) {
+export function DateField({ label, value, onChange, onInvalid, required, size, helperText, fullWidth = true, sx }: Props) {
   const [draft, change] = useDraftDate(value)
   return (
     <DatePicker
       label={label}
       format={FORMAT}
-      disabled={disabled}
       dayOfWeekFormatter={(d) => d.format('dd')} // T2 ... CN; the default first letter is T for six days
       value={draft}
       onChange={(d) => onChange(change(d))}

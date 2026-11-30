@@ -128,8 +128,6 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
   const [planEdit, setPlanEdit] = useState<PlanForm | null>(null) // null: as saved
   const planId = useRef(newId())
   const itemId = useRef(newId())
-  const firstDay = useRef<string | null>(null)
-  const [unsure, setUnsure] = useState(false)
   const [badEnd, setBadEnd] = useState(false)
   const [repeat, setRepeat] = useState<RepeatForm>(noRepeat)
   const repeatLabel = useRepeatLabel()
@@ -255,11 +253,9 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
     if (!countable && form.countNext) setForm((f) => ({ ...f, countNext: false }))
   }, [countable, form.countNext])
   const later = card?.statement_day && !plan.on && form.date ? nextStatement(form.date, card.statement_day) : null
-  const canRepeat = !initial && !readOnly && mainTypes.includes(form.type) && !planned && !crossCurrency
+  const canRepeat = !txn && !readOnly && mainTypes.includes(form.type) && !planned && !crossCurrency
     && !!form.date && form.date >= shiftDay(todayIn(book.timezone), -366)
-  const locked = firstDay.current !== null && (!!txn || unsure)
-  const repeatOn = canRepeat || locked
-  const schedule = repeatOn ? repeatSchedule(repeat) : null
+  const schedule = canRepeat ? repeatSchedule(repeat) : null
   const planReady = !planned || (validMonths(plan.months) && fee !== null && fee >= 0)
   const losesPlan = !!saved && !(card && card.id === saved.account_id)
 
@@ -308,8 +304,6 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
     id.current = newId()
     planId.current = newId()
     itemId.current = newId()
-    firstDay.current = null
-    setUnsure(false)
     setBadEnd(false)
     setRepeat(noRepeat)
     setPlanEdit(null)
@@ -335,34 +329,21 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
       payee: form.payee.trim() || null,
       note: form.note.trim() || null,
     }
-    firstDay.current ??= schedule ? form.date : null
-    let posted = !!txn
+    let repeatMissed = false
     try {
       // Kept before the plan's step, so a retry after that step failed updates this transaction instead of
       // posting its id again, which the server would ignore along with the change.
-      setTxn(txn ? await send<Transaction>('PUT', `/v1/books/${book.id}/transactions/${txn.id}`, { ...body, version: txn.version })
-        : await send<Transaction>('POST', `/v1/books/${book.id}/transactions`,
-          { ...body, id: id.current, ...(schedule && { recurring_id: itemId.current, due_on: firstDay.current }) }))
-      posted = true
-      setUnsure(false)
+      const saved = txn ? await send<Transaction>('PUT', `/v1/books/${book.id}/transactions/${txn.id}`, { ...body, version: txn.version })
+        : await send<Transaction>('POST', `/v1/books/${book.id}/transactions`, { ...body, id: id.current,
+          ...(schedule && { repeat: { id: itemId.current, mode: repeat.mode, ...schedule, ends_on: repeat.endsOn || null } }) })
+      setTxn(saved)
+      repeatMissed = !txn && !!schedule && saved.recurring_id !== itemId.current
       await savePlan()
-      if (schedule && firstDay.current) {
-        await send('POST', `/v1/books/${book.id}/recurring`, {
-          id: itemId.current, type: form.type, account_id: entries[0].account_id, ...(transfer && { to_account_id: form.toAccount }),
-          amount: Math.abs(entries[0].amount), category_id: form.category || null, payee: body.payee, note: body.note,
-          count_next_month: countable && form.countNext, mode: repeat.mode, ...schedule, starts_on: firstDay.current,
-          ends_on: repeat.endsOn || null,
-        })
-      }
       await invalidate(book.id)
-      toast(t('toast.txnSaved'))
+      toast(t(repeatMissed ? 'toast.txnSavedNoRepeat' : 'toast.txnSaved'))
       if (again && !txn) startAnother()
       else onClose()
     } catch (err) {
-      if (!posted && firstDay.current !== null) {
-        if (err instanceof ApiError && err.status > 0) firstDay.current = null
-        else setUnsure(true)
-      }
       if (err instanceof ApiError && err.status === 409 && txn) await reload(err)
       else setError(err)
     } finally {
@@ -423,7 +404,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
 
   const two = { display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } } as const
   const typeSx = { whiteSpace: 'nowrap', minWidth: 0, px: { xs: 0.5, sm: 1.5 }, fontSize: { xs: 13, sm: 14 } } as const
-  const ready = !!entries && !!form.date && !!form.time && planReady && (!repeatOn || repeatReady(repeat, locked ? firstDay.current! : form.date, badEnd))
+  const ready = !!entries && !!form.date && !!form.time && planReady && (!canRepeat || repeatReady(repeat, form.date, badEnd))
   // The dialog takes focus as it opens, so the amount is focused once it has, unless the user already went to a field.
   const focusAmount = (node: HTMLElement) => {
     const active = document.activeElement
@@ -478,7 +459,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
       </ListItemButton>
     )
     const editable = (books.data ?? []).filter((b) => b.role !== 'viewer' && !b.archived_at)
-    const typeItems = !readOnly && !openingBalance && !locked
+    const typeItems = !readOnly && !openingBalance
     return (
       <Dialog open onClose={onClose} fullScreen slotProps={{ paper: { component: 'form', onSubmit: submit }, transition: { onEntered: focusAmount } }}>
         <Stack direction="row" sx={{ alignItems: 'center', minHeight: 56, px: 0.5, gap: 0.5 }}>
@@ -507,7 +488,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
                 {mainTypes.map((ty) => {
                   const on = ty === form.type
                   return (
-                    <Pill key={ty} look="filled" selected={on} aria-pressed={on} disabled={readOnly || locked}
+                    <Pill key={ty} look="filled" selected={on} aria-pressed={on} disabled={readOnly}
                       onClick={() => !on && set({ type: ty, category: '' })}>
                       {t(`txn.types.${ty}`)}
                     </Pill>
@@ -557,7 +538,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
             <TextField label={t('txn.note')} value={form.note} onChange={(e) => set({ note: e.target.value })} multiline minRows={1} maxRows={4}
               placeholder={t('txn.noteHint')} disabled={readOnly} />
             <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
-              <Pill disabled={readOnly || locked} onClick={() => setSheet('date')} aria-label={`${t('txn.date')}: ${day}`}>
+              <Pill disabled={readOnly} onClick={() => setSheet('date')} aria-label={`${t('txn.date')}: ${day}`}>
                 {day}{relative && ` · ${relative}`}
               </Pill>
               <Pill disabled={readOnly} onClick={() => setSheet('time')} aria-label={`${t('txn.time')}: ${form.time}`}>{form.time}</Pill>
@@ -565,8 +546,8 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
                 sx={{ color: form.payee ? 'text.primary' : 'text.disabled', maxWidth: '100%' }}>
                 {form.payee || t('txn.payee')}
               </Pill>
-              {repeatOn && (
-                <Pill disabled={locked} onClick={() => setSheet('repeat')} aria-label={`${t('txn.repeat')}: ${repeatLabel(repeat)}`}>
+              {canRepeat && (
+                <Pill onClick={() => setSheet('repeat')} aria-label={`${t('txn.repeat')}: ${repeatLabel(repeat)}`}>
                   {repeat.choice === 'never' ? t('txn.repeat') : `${t('txn.repeat')} · ${repeatLabel(repeat)}`}
                 </Pill>
               )}
@@ -577,7 +558,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
             {later && !readOnly && (!txn || installments.isFetched) && (
               <NextStatementField checked={form.nextStatement} closes={later.closes} onChange={(nextStatement) => set({ nextStatement })} />
             )}
-            {card && !readOnly && !locked && (!txn || installments.isFetched) && (
+            {card && !readOnly && (!txn || installments.isFetched) && (
               <InstallmentFields card={card} plan={plan} onChange={setPlan} purchaseDate={form.date}
                 amount={entries ? Math.abs(entries[0].amount) : null} minorUnit={minor(card.id)} />
             )}
@@ -640,8 +621,8 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
         <Sheet open={sheet === 'time'} title={t('txn.time')} onClose={() => setSheet(null)} done={() => setSheet(null)}>
           <TimeField label={t('txn.time')} required value={form.time} onChange={(time) => set({ time })} />
         </Sheet>
-        <Sheet open={sheet === 'repeat' && repeatOn} title={t('txn.repeat')} onClose={() => setSheet(null)} done={() => setSheet(null)}>
-          <RepeatFields phone onInvalid={setBadEnd} disabled={locked} value={repeat} onChange={(patch) => setRepeat((r) => ({ ...r, ...patch }))} />
+        <Sheet open={sheet === 'repeat' && canRepeat} title={t('txn.repeat')} onClose={() => setSheet(null)} done={() => setSheet(null)}>
+          <RepeatFields phone onInvalid={setBadEnd} value={repeat} onChange={(patch) => setRepeat((r) => ({ ...r, ...patch }))} />
         </Sheet>
         <Sheet open={sheet === 'payee'} tall title={t('txn.payee')} onClose={() => setSheet(null)} done={() => setSheet(null)}>
           <TextField autoFocus value={form.payee} onChange={(e) => choose('payee', e.target.value)}
@@ -675,7 +656,6 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
           ) : (
             <ToggleButtonGroup
               exclusive
-              disabled={locked}
               fullWidth
               value={other ? 'more' : form.type}
               onChange={(_, v: TxnType | null) => v && set({ type: v, category: '' })}
@@ -757,17 +737,17 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
               onChange={(category) => choose('category', category)} />
           )}
           <Box sx={{ ...two, gridTemplateColumns: '1fr 1fr' }}>
-            <DateField label={t('txn.date')} required value={form.date} onChange={(date) => set({ date })} disabled={locked} />
+            <DateField label={t('txn.date')} required value={form.date} onChange={(date) => set({ date })} />
             <TimeField label={t('txn.time')} required value={form.time} onChange={(time) => set({ time })} />
           </Box>
           {countable && !readOnly && form.date && (
             <CountNextMonthField checked={form.countNext} countsOn={monthAfter(form.date)} onChange={(countNext) => set({ countNext })} />
           )}
-          {repeatOn && <RepeatFields phone={false} onInvalid={setBadEnd} disabled={locked} value={repeat} onChange={(patch) => setRepeat((r) => ({ ...r, ...patch }))} />}
+          {canRepeat && <RepeatFields phone={false} onInvalid={setBadEnd} value={repeat} onChange={(patch) => setRepeat((r) => ({ ...r, ...patch }))} />}
           {later && !readOnly && (!txn || installments.isFetched) && (
             <NextStatementField checked={form.nextStatement} closes={later.closes} onChange={(nextStatement) => set({ nextStatement })} />
           )}
-          {card && !readOnly && !locked && (!txn || installments.isFetched) && (
+          {card && !readOnly && (!txn || installments.isFetched) && (
             <InstallmentFields card={card} plan={plan} onChange={setPlan} purchaseDate={form.date}
               amount={entries ? Math.abs(entries[0].amount) : null} minorUnit={minor(card.id)} />
           )}

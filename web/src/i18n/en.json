@@ -790,6 +790,7 @@
     "copied": "Copied",
     "budgetSaved": "Budget saved",
     "txnSaved": "Transaction saved",
+    "txnSavedNoRepeat": "Transaction saved, but the repeat was not made. You can add it on the Recurring page.",
     "txnDeleted": "Transaction deleted",
     "accountSaved": "Account saved",
     "categorySaved": "Category saved",
