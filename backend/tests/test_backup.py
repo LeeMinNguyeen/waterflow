@@ -27,7 +27,7 @@ RESTORE = [line.strip()[2:] for line in
            ast.get_docstring(ast.parse((ROOT / "app" / "jobs" / "backup.py").read_text())).splitlines()
            if line.strip().startswith("$ ")]
 # Roles the migrations and this file create, dropped at the end if they're new.
-OUR_ROLES = {"app_user", "fx_updater", "account_purger"}
+OUR_ROLES = {"app_user", "fx_updater", "account_purger", "recurring_runner"}
 
 def libpq_url(database, **kw):
     """The test server as a libpq URL, which pg_dump and psql take."""

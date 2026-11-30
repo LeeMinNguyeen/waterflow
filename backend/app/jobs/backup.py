@@ -21,7 +21,7 @@ or a new server, as its owner. tests/test_backup.py runs the `$` lines.
        name, if this server doesn't have them yet (a new server). Their logins
        and passwords are made when the server starts:
        $ psql -v ON_ERROR_STOP=1 --command='alter default privileges revoke execute on functions from public' "$NEW_DB_URL"
-       $ psql -v ON_ERROR_STOP=1 "$NEW_DB_URL" <<< "select format('create role %I nologin', r) from unnest(array['app_user', 'account_purger', 'fx_updater']) r where not exists (select 1 from pg_roles where rolname = r) \gexec"
+       $ psql -v ON_ERROR_STOP=1 "$NEW_DB_URL" <<< "select format('create role %I nologin', r) from unnest(array['app_user', 'account_purger', 'fx_updater', 'recurring_runner']) r where not exists (select 1 from pg_roles where rolname = r) \gexec"
     3. The app, its data and the list of applied migrations, leaving out the
        schema public itself, which every database already has:
        $ pg_restore --list "$DUMP" | grep -v -E ' (SCHEMA|COMMENT) - (SCHEMA )?public ' > waterflow.list

@@ -94,12 +94,11 @@ alter table recurring_added enable row level security;
 
 alter table transactions add column if not exists recurring_id uuid;
 alter table transactions add column if not exists due_on date;
-alter table transactions drop constraint if exists transactions_recurring_fkey;
-alter table transactions add constraint transactions_recurring_fkey
-  foreign key (recurring_id, book_id) references recurring(id, book_id) on delete set null (recurring_id);
 alter table transactions drop constraint if exists transactions_due_on_check;
 alter table transactions add constraint transactions_due_on_check check (recurring_id is null or due_on is not null);
-create unique index if not exists transactions_recurring_due_key on transactions (recurring_id, due_on);
+-- No foreign key: deleting an item leaves its transactions as they are, instead of editing each one (a new version,
+-- an edit history row) to clear the link. The book is part of the key, so a link can't block another book's day.
+create unique index if not exists transactions_recurring_due_key on transactions (book_id, recurring_id, due_on);
 grant insert (recurring_id, due_on) on transactions to app_user;
 
 create or replace function recurring_dates(p_start date, p_every int, p_unit text, p_end date, p_from date, p_to date)
@@ -126,16 +125,23 @@ $$;
 revoke execute on function recurring_dates(date, int, text, date, date, date) from public;
 grant execute on function recurring_dates(date, int, text, date, date, date) to app_user;
 
--- Adds an automatic item's due days up to today in its book's timezone, as its creator. Pauses it instead when its
--- book or an account is archived, or its creator is no longer an owner or editor of the book.
-create or replace function add_due_recurring_item(r recurring) returns int
+-- Adds an automatic item's due days up to today in its book's timezone, at most a year back, as the user who asked
+-- (the job: the item's creator). Pauses it instead when its book or an account is archived, or its creator is no
+-- longer an owner or editor of the book.
+create or replace function add_due_recurring_item(p_item uuid) returns int
 language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
 declare
+  r recurring;
   today date;
   d date;
   t_id uuid;
+  by_user uuid;
   n int := 0;
 begin
+  select * into r from recurring where id = p_item and mode = 'auto' and paused_at is null for update;
+  if not found then
+    return 0;
+  end if;
   select (now() at time zone b.timezone)::date into today from books b where b.id = r.book_id;
   if exists (select 1 from books b where b.id = r.book_id and b.archived_at is not null)
      or exists (select 1 from accounts a where a.id in (r.account_id, r.to_account_id) and a.archived_at is not null) then
@@ -148,17 +154,22 @@ begin
     update recurring set paused_at = now(), paused_reason = 'creator_left' where id = r.id;
     return 0;
   end if;
+  if r.type = 'transfer' and (select currency from accounts where id = r.account_id)
+                             <> (select currency from accounts where id = r.to_account_id) then
+    raise exception 'transfer_currency: a recurring transfer is between two accounts in one currency';
+  end if;
+  by_user := coalesce(current_app_user(), r.created_by);
   for d in select x from recurring_dates(r.starts_on, r.every, r.unit, r.ends_on,
-                                         coalesce((select through + 1 from recurring_added where recurring_id = r.id),
-                                                  r.starts_on), today) x loop
+                                         greatest(coalesce((select through + 1 from recurring_added where recurring_id = r.id),
+                                                           r.starts_on), today - 366), today) x loop
     continue when exists (select 1 from recurring_skips s where s.recurring_id = r.id and s.due_on = d);
     t_id := gen_random_uuid();
     insert into transactions (id, book_id, type, occurred_on, counted_on, category_id, payee, note,
                               created_by, modified_by, recurring_id, due_on)
     values (t_id, r.book_id, r.type, d,
             case when r.count_next_month then (date_trunc('month', d::timestamp) + interval '1 month')::date end,
-            r.category_id, r.payee, r.note, r.created_by, r.created_by, r.id, d)
-    on conflict (recurring_id, due_on) do nothing;
+            r.category_id, r.payee, r.note, by_user, by_user, r.id, d)
+    on conflict (book_id, recurring_id, due_on) do nothing;
     if found then
       insert into entries (book_id, transaction_id, account_id, amount)
       select r.book_id, t_id, x.account_id, x.amount
@@ -175,21 +186,24 @@ begin
   end if;
   return n;
 end $$;
-revoke execute on function add_due_recurring_item(recurring) from public;
+revoke execute on function add_due_recurring_item(uuid) from public;
 
 -- The daily job. An item that fails (its category switched to the transfer kind since, say) is paused with the
--- reason 'failed' and the others still run.
+-- reason 'failed' and the others still run; one that only met a lock or a deadlock waits for the next run.
 create or replace function add_due_recurring() returns int
 language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
 declare
-  r recurring;
+  item uuid;
   n int := 0;
 begin
-  for r in select * from recurring where mode = 'auto' and paused_at is null order by book_id, id loop
+  for item in select id from recurring where mode = 'auto' and paused_at is null order by book_id, id loop
     begin
-      n := n + add_due_recurring_item(r);
-    exception when others then
-      update recurring set paused_at = now(), paused_reason = 'failed' where id = r.id;
+      n := n + add_due_recurring_item(item);
+    exception
+      when sqlstate '40001' or sqlstate '40P01' or sqlstate '55P03' then
+        null;
+      when others then
+        update recurring set paused_at = now(), paused_reason = 'failed' where id = item and paused_at is null;
     end;
   end loop;
   return n;
@@ -198,20 +212,57 @@ revoke execute on function add_due_recurring() from public;
 
 create or replace function add_due_recurring_for(p_item uuid) returns int
 language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
-declare
-  r recurring;
 begin
-  select * into r from recurring where id = p_item;
-  if not found or not can_write_book(r.book_id) then
+  if not coalesce((select can_write_book(book_id) from recurring where id = p_item), false) then
     raise exception 'not_found: no recurring item with this id in a book you can change';
   end if;
-  if r.mode <> 'auto' or r.paused_at is not null then
-    return 0;
-  end if;
-  return add_due_recurring_item(r);
+  return add_due_recurring_item(p_item);
 end $$;
 revoke execute on function add_due_recurring_for(uuid) from public;
 grant execute on function add_due_recurring_for(uuid) to app_user;
+
+-- Resumed, or switched from a reminder to automatic, an item adds days from today on: not the ones it missed.
+create or replace function recurring_from_today() returns trigger
+language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
+declare
+  yesterday date := (select (now() at time zone timezone)::date - 1 from books where id = new.book_id);
+begin
+  if (old.paused_at is not null and new.paused_at is null and new.mode = 'auto')
+     or (old.mode = 'remind' and new.mode = 'auto' and new.paused_at is null) then
+    insert into recurring_added (recurring_id, through) values (new.id, yesterday)
+    on conflict (recurring_id) do update set through = greatest(recurring_added.through, excluded.through);
+  end if;
+  return null;
+end $$;
+revoke execute on function recurring_from_today() from public;
+drop trigger if exists recurring_from_today on recurring;
+create trigger recurring_from_today after update of paused_at, mode on recurring
+  for each row execute function recurring_from_today();
+
+-- An account or category a recurring item uses keeps what the item relies on, as it does once transactions use it.
+create or replace function account_currency() returns trigger
+language plpgsql set search_path = pg_catalog, public, pg_temp as $$
+begin
+  if tg_op = 'INSERT' and new.currency is null then
+    select base_currency into new.currency from books where id = new.book_id;
+  elsif tg_op = 'UPDATE' and new.currency is distinct from old.currency
+        and (exists (select 1 from entries where account_id = old.id)
+             or exists (select 1 from recurring where old.id in (account_id, to_account_id))) then
+    raise exception 'currency_locked: account % already has transactions; its currency can''t change', old.id;
+  end if;
+  return new;
+end $$;
+
+create or replace function category_kind_locked() returns trigger
+language plpgsql set search_path = pg_catalog, public, pg_temp as $$
+begin
+  if (new.kind = 'transfer') <> (old.kind = 'transfer')
+     and (exists (select 1 from transactions where category_id = old.id)
+          or exists (select 1 from recurring where category_id = old.id)) then
+    raise exception 'category_kind: category % is used by transactions; it can''t switch to or from the transfer kind', old.id;
+  end if;
+  return new;
+end $$;
 
 do $$ begin
   if not exists (select 1 from pg_roles where rolname = 'recurring_runner') then
@@ -257,8 +308,8 @@ begin
     raise exception 'restore_changed: an account of this transaction is gone or has another currency now';
   end if;
 
-  if exists (select 1 from transactions t join recurring r on r.id = t.recurring_id
-              where r.book_id = p_book and t.recurring_id = (s->>'recurring_id')::uuid and t.due_on = (s->>'due_on')::date) then
+  if exists (select 1 from transactions t join recurring r on r.id = t.recurring_id and r.book_id = t.book_id
+              where t.book_id = p_book and t.recurring_id = (s->>'recurring_id')::uuid and t.due_on = (s->>'due_on')::date) then
     raise exception 'recurring_paid: this day of the recurring item is recorded again already';
   end if;
 

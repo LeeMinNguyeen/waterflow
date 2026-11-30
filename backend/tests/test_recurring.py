@@ -1,7 +1,7 @@
 """Recurring items in the database: the schedule, the job's function and the rules around them. The API is tested in
 test_api_recurring.py."""
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -36,10 +36,14 @@ def test_recurring_dates():
     assert dates(d(2026, 1, 5), 1, "month", d(2026, 3, 1), d(2026, 4, 1), d(2026, 12, 31)) == []
 
 
+def utc_today():
+    return q(uuid.uuid4(), "select (now() at time zone 'UTC')::date")[0][0]
+
+
 def new_item(user, book, account, amount, mode="auto", unit="day", every=1, starts_on=None, **more):
     rid = uuid.uuid4()
     cols = {"id": rid, "book_id": book, "type": more.pop("type", "expense"), "account_id": account, "amount": amount,
-            "mode": mode, "every": every, "unit": unit, "starts_on": starts_on or datetime.now(UTC).date(), **more}
+            "mode": mode, "every": every, "unit": unit, "starts_on": starts_on or utc_today(), **more}
     run(user, f"insert into recurring ({', '.join(cols)}) values ({', '.join(':' + c for c in cols)})", **cols)
     return rid
 
@@ -60,7 +64,8 @@ def occurrences(user, item):
 
 def test_recurring_items_belong_to_their_book():
     """R-REC-2: members read a book's recurring items, owners and editors change them, others see nothing; the
-    category's kind and a transfer's two accounts in one currency are checked."""
+    category's kind and a transfer's two accounts in one currency are checked, and an item's accounts keep their
+    currency and its category its kind."""
     u, viewer, stranger = new_user("rec_owner"), new_user("rec_viewer"), new_user("rec_stranger")
     b = new_book(u)
     share(u, b, viewer, "viewer")
@@ -90,17 +95,21 @@ def test_recurring_items_belong_to_their_book():
         new_item(u, b, theirs, 1)
     run(u, "update recurring set amount = 600000 where id = :r", r=rid)
     assert q(u, "select amount, version from recurring where id = :r", r=rid)[0] == (600_000, 2)
+    with pytest.raises(DBAPIError, match="currency_locked"):
+        run(u, "update accounts set currency = 'EUR' where id = :a", a=cash)
+    with pytest.raises(DBAPIError, match="category_kind"):
+        run(u, "update categories set kind = 'transfer' where id = :c", c=rent)
 
 
-def test_the_job_adds_what_is_due():
+def test_the_job_adds_what_is_due(database):
     """R-REC-3: the job adds every due occurrence of each automatic item up to today in the book's timezone, once,
     catching up after days off; it never adds a reminder's, a skipped day or a deleted occurrence again; an archived
-    account or a creator who left pauses the item; one item that fails doesn't stop the others; its login can do
-    nothing else."""
+    account or a creator who left pauses the item; one item that fails doesn't stop the others; the end date holds,
+    and nothing is marked added before the start; its login can do nothing else."""
     u, editor = new_user("rec_job"), new_user("rec_job_editor")
     b = new_book(u)
     share(u, b, editor, "editor")
-    today = datetime.now(UTC).date()
+    today = utc_today()
     cash, bank = new_account(u, b, "Cash"), new_account(u, b, "Bank")
     food, salary = new_category(u, b, "Food"), new_category(u, b, "Salary", kind="income")
     move = new_category(u, b, "Move", kind="transfer")
@@ -111,6 +120,7 @@ def test_the_job_adds_what_is_due():
                     starts_on=today - timedelta(days=14), category_id=move)
     remind = new_item(u, b, cash, 700_000, mode="remind", unit="month", starts_on=today - timedelta(days=3))
     later = new_item(u, b, cash, 1, starts_on=today + timedelta(days=5))
+    ended = new_item(u, b, cash, 1, starts_on=today - timedelta(days=10), ends_on=today - timedelta(days=5))
     run(u, "insert into recurring_skips (recurring_id, book_id, due_on) values (:r, :b, :d)",
         r=daily, b=b, d=today - timedelta(days=40))
 
@@ -123,6 +133,9 @@ def test_the_job_adds_what_is_due():
     assert occurrences(u, pay) == [(first, "income", salary, None, next_month, editor, [9_000_000])]
     assert [o[6] for o in occurrences(u, save)] == [[-100_000, 100_000]] * 3
     assert occurrences(u, remind) == [] and occurrences(u, later) == []
+    assert len(occurrences(u, ended)) == 6
+    with database.connect() as c:
+        assert c.execute(text("select count(*) from recurring_added where recurring_id = :r"), {"r": later}).scalar() == 0
     assert balance(u, bank) == 9_000_000 + 300_000
 
     job()
@@ -138,7 +151,10 @@ def test_the_job_adds_what_is_due():
     broken_category = new_category(u, b, "Soon a transfer")
     broken = new_item(u, b, cash, 1, starts_on=today, category_id=broken_category)
     fine = new_item(u, b, cash, 2, starts_on=today)
-    run(u, "update categories set kind = 'transfer' where id = :c", c=broken_category)
+    with database.connect() as c:        # what the triggers refuse, to see an item fail
+        c.execute(text("set session_replication_role = replica"))
+        c.execute(text("update categories set kind = 'transfer' where id = :c"), {"c": broken_category})
+        c.execute(text("reset session_replication_role"))
     job()
     reasons = dict(q(u, "select id, paused_reason from recurring where paused_at is not null"))
     assert reasons == {pay: "archived", save: "archived", share_left: "creator_left", broken: "failed"}
@@ -156,10 +172,12 @@ def test_the_job_adds_what_is_due():
 
 def test_an_item_made_in_the_past_is_filled_at_once():
     """R-REC-3: an owner or editor can add an automatic item's due occurrences at once (the API does it when an item
-    starts in the past); a viewer or another user can't, and a reminder gets none."""
-    u, viewer = new_user("rec_now"), new_user("rec_now_viewer")
+    starts in the past), as themselves, at most a year back; a viewer or another user can't, and a reminder gets
+    none."""
+    u, viewer, editor = new_user("rec_now"), new_user("rec_now_viewer"), new_user("rec_now_editor")
     b = new_book(u, tz="Asia/Ho_Chi_Minh")
     share(u, b, viewer, "viewer")
+    share(u, b, editor, "editor")
     cash = new_account(u, b, "Cash")
     today = q(u, "select (now() at time zone 'Asia/Ho_Chi_Minh')::date")[0][0]
     rid = new_item(u, b, cash, 1_000, unit="week", starts_on=today - timedelta(days=21))
@@ -170,15 +188,35 @@ def test_an_item_made_in_the_past_is_filled_at_once():
     assert q(u, "select add_due_recurring_for(:r)", r=rid)[0][0] == 0
     assert q(u, "select add_due_recurring_for(:r)", r=remind)[0][0] == 0
     assert [o[0] for o in occurrences(u, rid)] == [today - timedelta(days=21 - 7 * i) for i in range(4)]
+    long_ago = new_item(u, b, cash, 1, starts_on=today - timedelta(days=400))
+    assert q(editor, "select add_due_recurring_for(:r)", r=long_ago)[0][0] == 367
+    assert {o[5] for o in occurrences(u, long_ago)} == {editor}
+
+
+def test_resumed_items_start_from_today():
+    """R-REC-3: an item resumed, or switched from a reminder to automatic, adds today on, not the days it missed."""
+    u = new_user("rec_resume")
+    b = new_book(u)
+    cash = new_account(u, b, "Cash")
+    today = utc_today()
+    paused = new_item(u, b, cash, 1, starts_on=today - timedelta(days=10))
+    run(u, "update recurring set paused_at = now() where id = :r", r=paused)
+    switched = new_item(u, b, cash, 1, mode="remind", starts_on=today - timedelta(days=10))
+    job()
+    assert occurrences(u, paused) == [] and occurrences(u, switched) == []
+    run(u, "update recurring set paused_at = null where id = :r", r=paused)
+    run(u, "update recurring set mode = 'auto' where id = :r", r=switched)
+    job()
+    assert [o[0] for o in occurrences(u, paused)] == [today] == [o[0] for o in occurrences(u, switched)]
 
 
 def test_occurrences_and_restore():
     """R-REC-4: each occurrence is recorded once per day; a deleted one comes back with its item and day, unless that
-    day was recorded again meanwhile; deleting the item keeps its transactions."""
+    day was recorded again meanwhile; deleting the item leaves its transactions as they were."""
     u = new_user("rec_restore")
     b = new_book(u)
     cash = new_account(u, b, "Cash")
-    today = datetime.now(UTC).date()
+    today = utc_today()
     rid = new_item(u, b, cash, 1_000, unit="month", starts_on=today)
     job()
     tid, version = q(u, "select id, version from transactions where recurring_id = :r", r=rid)[0]
@@ -202,4 +240,4 @@ def test_occurrences_and_restore():
     with pytest.raises(DBAPIError, match="recurring_paid"):
         run(u, "select restore_transaction(:b, :t)", b=b, t=tid)
     run(u, "delete from recurring where id = :r", r=rid)
-    assert q(u, "select recurring_id, due_on from transactions where id = :t", t=again) == [(None, today)]
+    assert q(u, "select recurring_id, due_on, version from transactions where id = :t", t=again) == [(rid, today, 1)]

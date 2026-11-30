@@ -37,7 +37,7 @@ MAX_PURGED = 10 * 2**20
 STATUS = "status"
 SAFETY = "safety"
 KEEP = "keep"                            # names a backup a failed put-back left to restore by hand; kept from pruning
-ROLES = ("app_user", "account_purger", "fx_updater")
+ROLES = ("app_user", "account_purger", "fx_updater", "recurring_runner")
 
 
 class RestoreError(Exception):
