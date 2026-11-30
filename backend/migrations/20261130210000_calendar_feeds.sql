@@ -27,13 +27,15 @@ returns table (book_id uuid, user_id uuid, show_amounts boolean)
 language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
 declare f calendar_feeds;
 begin
-  select c.* into f
-    from calendar_feeds c
-    join book_members m on m.book_id = c.book_id and m.user_id = c.user_id and m.accepted_at is not null
-    join users u on u.id = c.user_id
-   where c.token_sha256 = p_token_sha256
-     and u.disabled_at is null and u.deletion_requested_at is null and u.deleted_at is null;
+  select c.* into f from calendar_feeds c where c.token_sha256 = p_token_sha256;
   if not found then
+    return;
+  end if;
+  -- A link made while its account was being disabled or closed escaped the trigger below: it ends here.
+  if not exists (select 1 from book_members m join users u on u.id = m.user_id
+                  where m.book_id = f.book_id and m.user_id = f.user_id and m.accepted_at is not null
+                    and u.disabled_at is null and u.deletion_requested_at is null and u.deleted_at is null) then
+    delete from calendar_feeds where id = f.id;
     return;
   end if;
   if f.last_read_at is null or f.last_read_at < now() - interval '1 hour' then

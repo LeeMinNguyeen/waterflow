@@ -326,7 +326,7 @@ def _resume(url: str, backup_dir: str, where: Path, purge_log: str) -> str:
         reason = f"the restore was interrupted; the database from before it is back ({name})"
     except Exception as e:
         if not loaded:
-            # The upload may be loaded: its sessions, devices, reset links and invites must not work.
+            # The upload may be loaded: its sessions, devices, reset links, calendar links and invites must not work.
             with contextlib.suppress(Exception):
                 _sign_everyone_out(url)
             _keep(where)

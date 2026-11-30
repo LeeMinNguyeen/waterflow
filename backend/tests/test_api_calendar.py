@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import re
+import secrets
 import uuid
 from datetime import date, timedelta
 
@@ -131,7 +132,8 @@ def test_a_calendar_link(client, database):
 
 def test_a_calendar_link_stops_with_its_member(client, database):
     """R-CAL-2: the link works only while its user is a member with an open, enabled account, and not again once the
-    account is enabled or reopened; it shows only its own book."""
+    account is enabled or reopened, even a link made while it was being disabled or closed; it shows only its own
+    book."""
     today = db_today(database)
     u = signed_up(client)
     bid, accts = new_book_with_accounts(client, u)
@@ -156,9 +158,14 @@ def test_a_calendar_link_stops_with_its_member(client, database):
         with database.begin() as c:
             c.execute(text(f"update users set {column} = now() where id = :u"), {"u": m})
         assert client.get(link["path"]).status_code == 404
+        late = secrets.token_urlsafe(32)
+        with database.begin() as c:
+            c.execute(text("insert into calendar_feeds (book_id, user_id, token_sha256) values (:b, :u, sha256(convert_to(:t, 'utf8')))"),
+                      {"b": bid, "u": m, "t": late})
+        assert client.get(f"/v1/calendar/{late}.ics").status_code == 404
         with database.begin() as c:
             c.execute(text(f"update users set {column} = null where id = :u"), {"u": m})
-        assert client.get(link["path"]).status_code == 404
+        assert client.get(link["path"]).status_code == 404 and client.get(f"/v1/calendar/{late}.ics").status_code == 404
 
 
 def test_a_calendar_feed_escapes_and_folds(client, database):
