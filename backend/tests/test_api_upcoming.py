@@ -79,6 +79,19 @@ def test_upcoming(client, database):
     loan = [x for x in client.get(f"{base}/upcoming?days=40", headers=auth(u)).json() if x["kind"] == "loan"]
     assert len(loan) == 1 and loan[0]["account_id"] == r.json()["id"] and loan[0]["amount"] == 1_000_000
 
+    r = client.post(f"{base}/accounts", headers=auth(u), json={
+        "id": str(uuid.uuid4()), "name": "Card", "kind": "credit_card", "opening_balance": 0,
+        "opened_on": (today - timedelta(days=60)).isoformat(), "statement_day": (today - timedelta(days=3)).day,
+        "payment_due_day": (today + timedelta(days=10)).day})
+    assert r.status_code == 201, r.text
+    card = r.json()["id"]
+    for day, amount in ((today - timedelta(days=10), -100_000), (today - timedelta(days=1), -40_000)):
+        client.post(f"{base}/transactions", headers=auth(u), json={
+            "id": str(uuid.uuid4()), "type": "expense", "occurred_on": day.isoformat(),
+            "entries": [{"account_id": card, "amount": amount}]})
+    cards = [x for x in client.get(f"{base}/upcoming?days=40", headers=auth(u)).json() if x["kind"] == "card"]
+    assert [(x["account_id"], x["amount"], x["due_on"]) for x in cards] == [(card, 100_000, (today + timedelta(days=10)).isoformat())]
+
     dash = client.get(f"{base}/dashboard", headers=auth(u)).json()
     assert [x["recurring_id"] for x in dash["upcoming"]][:1] == [power]
     assert client.get(f"{base}/upcoming", headers=auth(stranger)).status_code == 404
