@@ -52,7 +52,7 @@ describe('phone layout (waterflow#28)', () => {
     await page()
     await userEvent.click(screen.getByRole('button', { name: 'More' }))
     const sheet = await screen.findByRole('presentation')
-    expect(within(sheet).getAllByRole('button').map((b) => b.textContent)).toEqual(['People', 'Book settings', 'Profile and security', 'Sign out'])
+    expect(within(sheet).getAllByRole('button').map((b) => b.textContent)).toEqual(['Recurring', 'People', 'Book settings', 'Profile and security', 'Sign out'])
     await userEvent.click(within(sheet).getByRole('button', { name: 'People' }))
     expect(screen.getByTestId('where')).toHaveTextContent('/books/b1/people')
   })
@@ -86,8 +86,18 @@ describe('desktop (waterflow#22)', () => {
     server()
     await page()
     const nav = screen.getByRole('link', { name: 'Overview' }).closest('ul')!
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent).slice(0, 5)).toEqual(['Overview', 'Transactions', 'Accounts', 'People', 'Categories'])
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent).slice(0, 6)).toEqual(['Overview', 'Transactions', 'Recurring', 'Accounts', 'People', 'Categories'])
     expect(within(nav).getByRole('link', { name: 'People' })).toHaveAttribute('href', '/books/b1/people')
+  })
+
+  it('lists Recurring right after Transactions (waterflow#106)', async () => {
+    desktop(true)
+    server()
+    await page()
+    const nav = screen.getByRole('link', { name: 'Overview' }).closest('ul')!
+    const links = within(nav).getAllByRole('link')
+    expect(links.map((a) => a.textContent).indexOf('Recurring')).toBe(links.map((a) => a.textContent).indexOf('Transactions') + 1)
+    expect(within(nav).getByRole('link', { name: 'Recurring' })).toHaveAttribute('href', '/books/b1/recurring')
   })
 
   it('shows each page with its icon (waterflow#148)', async () => {

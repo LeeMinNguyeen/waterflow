@@ -1,6 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { api, type Account, type Bill, type Book, type Budget, type Category, type Contact, type Currency, type Dashboard, type HistoryEntry, type Instance, type InstallmentPlan, type Me, type Member, type BookInvite, type Payee, type TxnPage, type TxnSummary, type Usual } from './api'
+import { api, type Account, type Bill, type Book, type Budget, type Category, type Contact, type Currency, type Dashboard, type HistoryEntry, type Instance, type InstallmentPlan, type Me, type Member, type BookInvite, type Payee, type Recurring, type TxnPage, type TxnSummary, type Usual } from './api'
 
 export const keys = {
   me: ['me'] as const,
@@ -140,6 +140,7 @@ export function useInvalidateBook() {
       qc.invalidateQueries({ queryKey: ['books', bookId, 'contacts'] }),
       qc.invalidateQueries({ queryKey: ['books', bookId, 'budgets'] }),
       qc.invalidateQueries({ queryKey: ['books', bookId, 'installments'] }),
+      qc.invalidateQueries({ queryKey: ['books', bookId, 'recurring'] }),
     ])
   }
 }
@@ -154,6 +155,9 @@ export function useContacts(bookId: string, includeArchived = false) {
     queryFn: () => api<Contact[]>(`/v1/books/${bookId}/contacts?include_archived=${includeArchived}`),
   })
 }
+
+export const useRecurring = (bookId: string) =>
+  useQuery({ queryKey: ['books', bookId, 'recurring'], queryFn: () => api<Recurring[]>(`/v1/books/${bookId}/recurring`) })
 
 export function useBudgets(bookId: string) {
   return useQuery({ queryKey: ['books', bookId, 'budgets'], queryFn: () => api<Budget[]>(`/v1/books/${bookId}/budgets`) })
