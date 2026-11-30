@@ -296,66 +296,94 @@ def first_of_month_back(today, months):
     return date(y, m + 1, 1)
 
 
-def post_linked(client, u, bid, accts, on, rid, tid=None, **extra):
+def post_repeating(client, u, bid, accts, on, repeat, tid=None, **extra):
     body = {"id": tid or str(uuid.uuid4()), "type": "expense", "occurred_on": on.isoformat(), "occurred_time": "08:30:00",
-            "entries": [{"account_id": accts["Cash"], "amount": -77_000}], "recurring_id": rid, "due_on": on.isoformat()} | extra
+            "entries": [{"account_id": accts["Cash"], "amount": -77_000}], "payee": "Rent", "repeat": repeat} | extra
     return client.post(f"/v1/books/{bid}/transactions", headers=auth(u), json=body)
 
 
-def test_a_transaction_posted_with_its_item_id_is_the_first_day_and_the_item_adds_the_rest(client, database):
+def monthly(**extra):
+    return {"id": str(uuid.uuid4()), "mode": "auto", "every": 1, "unit": "month"} | extra
+
+
+def items(database, bid):
+    with database.connect() as c:
+        return c.execute(text("select id::text, type::text, account_id::text, to_account_id::text, amount, payee, mode, every,"
+                              " unit, starts_on, count_next_month from recurring where book_id = :b"), {"b": bid}).all()
+
+
+def test_a_transaction_saved_with_repeat_is_the_first_day_of_its_new_item(client, database):
+    """R-REC-14: a new expense, income or transfer saved with Repeat makes the item in the same step, from the
+    transaction (its type, accounts, amount, category, payee, note, Count in next month, and its date as the start),
+    linked to it as the first day; an automatic one gets its later days at once, a reminder none."""
     u = signed_up(client)
     bid, accts = new_book_with_accounts(client, u)
     today = db_today(database)
     start = first_of_month_back(today, 3)
-    rid = str(uuid.uuid4())
-    r = post_linked(client, u, bid, accts, start, rid, payee="Rent")
+    rep = monthly()
+    r = post_repeating(client, u, bid, accts, start, rep)
     assert r.status_code == 201, r.text
-    made = client.post(f"/v1/books/{bid}/recurring", headers=auth(u), json=item_body(
-        accts, today, id=rid, mode="auto", every=1, unit="month", starts_on=start.isoformat(), amount=50_000, payee="Rent"))
-    assert made.status_code == 201, made.text
+    assert (r.json()["recurring_id"], r.json()["due_on"]) == (rep["id"], start.isoformat())
+    assert items(database, bid) == [(rep["id"], "expense", accts["Cash"], None, 77_000, "Rent", "auto", 1, "month", start, False)]
     ts = [t for t in txns(client, u, bid) if t["type"] == "expense"]
     assert sorted(t["occurred_on"] for t in ts) == [first_of_month_back(today, k).isoformat() for k in (3, 2, 1, 0)]
     first = next(t for t in ts if t["id"] == r.json()["id"])
-    assert first["occurred_on"] == start.isoformat() and first["occurred_time"].startswith("08:30")
-    assert [e["amount"] for e in first["entries"]] == [-77_000]
-    assert sorted(e["amount"] for t in ts if t is not first for e in t["entries"]) == [-50_000] * 3
+    assert first["occurred_time"].startswith("08:30") and [e["amount"] for e in first["entries"]] == [-77_000]
+
+    other, other_accts = new_book_with_accounts(client, u)
+    rep = monthly(mode="remind")
+    r = post_repeating(client, u, other, other_accts, today, rep, type="transfer", payee=None,
+                       entries=[{"account_id": other_accts["Cash"], "amount": -5_000}, {"account_id": other_accts["Bank"], "amount": 5_000}])
+    assert r.status_code == 201, r.text
+    assert items(database, other) == [(rep["id"], "transfer", other_accts["Cash"], other_accts["Bank"], 5_000, None, "remind", 1,
+                                       "month", today, False)]
+    assert len([t for t in txns(client, u, other) if t["type"] == "transfer"]) == 1
 
 
-def test_the_recurring_link_needs_both_fields(client, database):
+def test_repeat_is_all_or_nothing_and_a_retry_adds_nothing(client, database):
+    """R-REC-14: if the item can't be made, the transaction isn't saved either; a retry of the same transaction makes
+    nothing more, and Repeat on a retry of a transaction first saved without it makes no item."""
     u = signed_up(client)
     bid, accts = new_book_with_accounts(client, u)
     today = db_today(database)
-    rid = str(uuid.uuid4())
-    for extra in ({"due_on": None}, {"recurring_id": None}):
-        r = post_linked(client, u, bid, accts, today, rid, **extra)
+    usd = str(uuid.uuid4())
+    client.post(f"/v1/books/{bid}/accounts", headers=auth(u), json={
+        "id": usd, "name": "Dollars", "kind": "cash", "currency": "USD", "opening_balance": 0, "opened_on": "2026-10-01"})
+    r = post_repeating(client, u, bid, accts, today, monthly(), type="transfer", payee=None,
+                       entries=[{"account_id": accts["Cash"], "amount": -5_000}, {"account_id": usd, "amount": 2}])
+    assert r.status_code in (409, 422), r.text
+    for bad in ({"type": "refund", "entries": [{"account_id": accts["Cash"], "amount": 77_000}]},
+                {"type": "adjustment", "entries": [{"account_id": accts["Cash"], "amount": -1}]}):
+        r = post_repeating(client, u, bid, accts, today, monthly(), **bad)
         assert (r.status_code, r.json()) == (422, {"detail": "invalid"})
-    assert [t for t in txns(client, u, bid) if t["type"] == "expense"] == []
-    r = post_linked(client, u, bid, accts, today, rid, type="refund")
+    r = post_repeating(client, u, bid, accts, today - timedelta(days=400), monthly())
     assert (r.status_code, r.json()) == (422, {"detail": "invalid"})
+    assert items(database, bid) == [] and not [t for t in txns(client, u, bid) if t["type"] in ("expense", "transfer")]
+
+    tid, rep = str(uuid.uuid4()), monthly()
+    assert post_repeating(client, u, bid, accts, today, rep, tid=tid).status_code == 201
+    again = post_repeating(client, u, bid, accts, today - timedelta(days=5), rep, tid=tid)
+    assert again.status_code == 201 and (again.json()["occurred_on"], again.json()["recurring_id"]) == (today.isoformat(), rep["id"])
+    assert len(items(database, bid)) == 1 and len([t for t in txns(client, u, bid) if t["type"] == "expense"]) == 1
+
+    plain = str(uuid.uuid4())
+    assert post_repeating(client, u, bid, accts, today, None, tid=plain).status_code == 201
+    late = post_repeating(client, u, bid, accts, today, monthly(), tid=plain)
+    assert late.status_code == 201 and late.json()["recurring_id"] is None
+    assert len(items(database, bid)) == 1
 
 
-def test_a_second_transaction_for_the_same_item_and_day_is_refused_and_a_retry_is_idempotent(client, database):
+def test_repeat_needs_an_editor_and_an_edit_ignores_it(client, database):
+    """R-REC-14: a viewer can't save with Repeat; an edit takes no Repeat and changes no link."""
     u = signed_up(client)
     bid, accts = new_book_with_accounts(client, u)
     today = db_today(database)
-    rid, tid = str(uuid.uuid4()), str(uuid.uuid4())
-    assert post_linked(client, u, bid, accts, today, rid, tid=tid).status_code == 201
-    again = post_linked(client, u, bid, accts, today, rid, tid=tid)
-    assert again.status_code == 201 and again.json()["id"] == tid
-    r = post_linked(client, u, bid, accts, today, rid)
-    assert (r.status_code, r.json()) == (409, {"detail": "recurring_paid"})
-    assert len([t for t in txns(client, u, bid) if t["type"] == "expense"]) == 1
-
-
-def test_an_edit_ignores_the_recurring_link(client, database):
-    u = signed_up(client)
-    bid, accts = new_book_with_accounts(client, u)
-    today = db_today(database)
-    tid = str(uuid.uuid4())
-    t = post_linked(client, u, bid, accts, today, None, tid=tid, recurring_id=None, due_on=None).json()
+    viewer = member(client, u, bid, "viewer")
+    r = post_repeating(client, viewer, bid, accts, today, monthly())
+    assert r.status_code == 403
+    t = post_repeating(client, u, bid, accts, today, None).json()
     body = {"version": t["version"], "type": "expense", "occurred_on": today.isoformat(), "entries": [{"account_id": accts["Cash"], "amount": -1_000}],
-            "recurring_id": str(uuid.uuid4()), "due_on": today.isoformat()}
-    r = client.put(f"/v1/books/{bid}/transactions/{tid}", headers=auth(u), json=body)
+            "repeat": monthly(), "recurring_id": str(uuid.uuid4()), "due_on": today.isoformat()}
+    r = client.put(f"/v1/books/{bid}/transactions/{t['id']}", headers=auth(u), json=body)
     assert r.status_code == 200, r.text
-    with database.connect() as c:
-        assert c.execute(text("select recurring_id, due_on from transactions where id = :i"), {"i": tid}).one() == (None, None)
+    assert r.json()["recurring_id"] is None and items(database, bid) == []
