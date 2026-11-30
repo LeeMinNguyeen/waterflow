@@ -254,11 +254,9 @@ def _on_a_card_with_statements(db: Session, book_id: UUID, body: TxnBody) -> Non
 def create(book_id: UUID, body: CreateTxn, db: Session = Depends(get_db)) -> Transaction:
     require_role(get_book(db, book_id), "owner", "editor")
     _on_a_card_with_statements(db, book_id, body)
-    new = not db.execute(text("select 1 from transactions where id = :i"), {"i": body.id}).first()
-    linked = body.repeat is not None and new
     txn = body.to_domain(body.id, book_id)
-    create_transaction(db, replace(txn, recurring_id=body.repeat.id, due_on=body.occurred_on) if linked else txn)
-    if linked:
+    saved = create_transaction(db, replace(txn, recurring_id=body.repeat.id, due_on=body.occurred_on) if body.repeat else txn)
+    if body.repeat and saved:
         from app.api.routes.v1.recurring import insert_item
         insert_item(db, book_id, body.item())
     usage.count(db, f"transaction_{body.type}" if body.type in ("expense", "income", "transfer", "refund") else "transaction_other")

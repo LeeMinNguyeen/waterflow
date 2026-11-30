@@ -387,3 +387,31 @@ def test_repeat_needs_an_editor_and_an_edit_ignores_it(client, database):
     r = client.put(f"/v1/books/{bid}/transactions/{t['id']}", headers=auth(u), json=body)
     assert r.status_code == 200, r.text
     assert r.json()["recurring_id"] is None and items(database, bid) == []
+
+
+def test_repeat_on_a_request_racing_one_that_saved_the_transaction_makes_no_item(client, database):
+    """R-REC-14: a second request with the same transaction id, sent while the first is still saving it, makes no item
+    of its own: only a request that saved the transaction makes its item."""
+    import threading
+    import time
+
+    from app.core.db import user_session
+    from app.domain.transactions import Entry, TxnIn, create_transaction
+    u = signed_up(client)
+    bid, accts = new_book_with_accounts(client, u)
+    today = db_today(database)
+    tid, first, second = uuid.uuid4(), uuid.uuid4(), monthly()
+    answer = {}
+    with user_session(u) as s:
+        assert create_transaction(s, TxnIn(id=tid, book_id=bid, type="expense", occurred_on=today, occurred_time=None,
+                                           entries=[Entry(uuid.UUID(accts["Cash"]), -77_000)], recurring_id=first, due_on=today))
+        racing = threading.Thread(target=lambda: answer.update(r=post_repeating(client, u, bid, accts, today, second, tid=str(tid))))
+        racing.start()
+        time.sleep(1)
+    racing.join(30)
+    assert answer["r"].status_code == 201, answer["r"].text
+    assert answer["r"].json()["recurring_id"] == str(first)
+    assert items(database, bid) == [] and len([t for t in txns(client, u, bid) if t["type"] == "expense"]) == 1
+    with user_session(u) as s:
+        assert create_transaction(s, TxnIn(id=tid, book_id=bid, type="expense", occurred_on=today, occurred_time=None,
+                                           entries=[Entry(uuid.UUID(accts["Cash"]), -77_000)])) is False
