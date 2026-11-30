@@ -14,9 +14,9 @@ export function repeatSchedule(r: RepeatForm): { every: number; unit: RecurringU
   return every >= 1 && every <= 366 ? { every, unit: r.unit } : null
 }
 
-export function repeatReady(r: RepeatForm, date: string): boolean {
+export function repeatReady(r: RepeatForm, date: string, badEnd: boolean): boolean {
   if (r.choice === 'never') return true
-  return repeatSchedule(r) !== null && (!r.endsOn || r.endsOn >= date)
+  return repeatSchedule(r) !== null && !badEnd && (!r.endsOn || r.endsOn >= date)
 }
 
 export function useRepeatLabel() {

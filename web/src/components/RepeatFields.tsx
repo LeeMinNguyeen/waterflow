@@ -10,8 +10,8 @@ import { Pill } from './PhoneForm'
 
 const MODES: RecurringMode[] = ['auto', 'remind']
 
-export function RepeatFields({ value, onChange, phone, disabled = false }: {
-  value: RepeatForm; onChange: (patch: Partial<RepeatForm>) => void; phone: boolean; disabled?: boolean
+export function RepeatFields({ value, onChange, onInvalid, phone, disabled = false }: {
+  value: RepeatForm; onChange: (patch: Partial<RepeatForm>) => void; onInvalid: (invalid: boolean) => void; phone: boolean; disabled?: boolean
 }) {
   const { t } = useTranslation()
   const choiceName = (c: RepeatChoice) => t(c === 'never' ? 'txn.repeatNever' : c === 'custom' ? 'txn.repeatCustom' : `recurring.every.${c}`)
@@ -38,7 +38,7 @@ export function RepeatFields({ value, onChange, phone, disabled = false }: {
           </Stack>
         )}
         {repeating && pills(MODES, value.mode, (m) => t(`recurring.modeOptions.${m}`), (mode) => onChange({ mode }))}
-        {repeating && <DateField disabled={disabled} label={t('recurring.endsOn')} value={value.endsOn} onChange={(endsOn) => onChange({ endsOn })} />}
+        {repeating && <DateField onInvalid={onInvalid} disabled={disabled} label={t('recurring.endsOn')} value={value.endsOn} onChange={(endsOn) => onChange({ endsOn })} />}
       </Stack>
     )
   }
@@ -60,7 +60,7 @@ export function RepeatFields({ value, onChange, phone, disabled = false }: {
           <TextField select disabled={disabled} label={t('recurring.modeLabel')} value={value.mode} onChange={(e) => onChange({ mode: e.target.value as RecurringMode })}>
             {MODES.map((m) => <MenuItem key={m} value={m}>{t(`recurring.modeOptions.${m}`)}</MenuItem>)}
           </TextField>
-          <DateField disabled={disabled} label={t('recurring.endsOn')} value={value.endsOn} onChange={(endsOn) => onChange({ endsOn })} />
+          <DateField onInvalid={onInvalid} disabled={disabled} label={t('recurring.endsOn')} value={value.endsOn} onChange={(endsOn) => onChange({ endsOn })} />
         </Box>
       )}
     </Stack>

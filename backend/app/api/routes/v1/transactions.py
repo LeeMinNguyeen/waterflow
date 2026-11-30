@@ -214,6 +214,8 @@ class CreateTxn(TxnBody):
     def _both_or_neither(self):
         if (self.recurring_id is None) != (self.due_on is None):
             raise ValueError("recurring_id and due_on go together")
+        if self.recurring_id is not None and self.type not in ("expense", "income", "transfer"):
+            raise ValueError("only an expense, income or transfer can be a day of a recurring item")
         return self
 
 

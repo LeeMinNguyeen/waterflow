@@ -330,6 +330,8 @@ def test_the_recurring_link_needs_both_fields(client, database):
         r = post_linked(client, u, bid, accts, today, rid, **extra)
         assert (r.status_code, r.json()) == (422, {"detail": "invalid"})
     assert [t for t in txns(client, u, bid) if t["type"] == "expense"] == []
+    r = post_linked(client, u, bid, accts, today, rid, type="refund")
+    assert (r.status_code, r.json()) == (422, {"detail": "invalid"})
 
 
 def test_a_second_transaction_for_the_same_item_and_day_is_refused_and_a_retry_is_idempotent(client, database):

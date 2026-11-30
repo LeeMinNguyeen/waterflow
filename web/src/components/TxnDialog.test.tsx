@@ -1514,10 +1514,89 @@ describe('repeating a new transaction (waterflow#106)', () => {
     const first = api.writes()[0].body as { id: string; recurring_id: string }
     api.routes[`PUT /v1/books/b1/transactions/${first.id}`] = ({ body }: { body: unknown }) => body
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Repeat' })).toHaveAttribute('aria-disabled', 'true'))
+    expect(screen.getByRole('button', { name: 'Income' })).toBeDisabled()
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(api.writes()).toHaveLength(4))
     expect(api.writes().filter((w) => w.method === 'POST' && w.path === '/v1/books/b1/transactions')).toHaveLength(1)
     expect(api.writes()[3]).toMatchObject({ method: 'POST', path: '/v1/books/b1/recurring', body: { id: first.recurring_id, unit: 'month' } })
+  })
+
+  describe('dates', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-10-05T07:30:00Z'))
+    })
+    afterEach(() => vi.useRealTimers())
+
+    const setDay = async (label: string, parts: [string, string][]) => {
+      const group = within(screen.getByRole('group', { name: label }))
+      for (const [segment, digits] of parts) {
+        await userEvent.click(group.getByRole('spinbutton', { name: segment }))
+        await userEvent.keyboard(digits)
+      }
+    }
+    const withCurrency = (body: unknown) => ({
+      ...(body as object), version: 1, entries: (body as { entries: unknown[] }).entries.map((e) => ({ ...(e as object), currency: 'VND' })) })
+
+    it('uses the new date for the transaction and the item after the first post was refused', async () => {
+      let refused = true
+      const api = repeatServer()
+      api.routes['POST /v1/books/b1/transactions'] = ({ body }: { body: unknown }) => {
+        if (!refused) return withCurrency(body)
+        refused = false
+        return new Response(JSON.stringify({ detail: 'unexpected_error' }), { status: 500 })
+      }
+      await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+      await userEvent.type(await screen.findByLabelText(/^Amount/), '10000')
+      await choose('Every month')
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(api.writes()).toHaveLength(1))
+      await setDay('Date', [['Day', '01']])
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(api.writes()).toHaveLength(3))
+      expect(api.writes()[0].body).toMatchObject({ occurred_on: '2026-10-05', due_on: '2026-10-05' })
+      expect(api.writes()[1].body).toMatchObject({ occurred_on: '2026-10-01', due_on: '2026-10-01' })
+      expect(api.writes()[2].body).toMatchObject({ starts_on: '2026-10-01' })
+    })
+
+    it('keeps the date and Repeat fixed after a failure with no answer, so the link and the start match', async () => {
+      let down = true
+      const api = repeatServer()
+      api.routes['POST /v1/books/b1/transactions'] = ({ body }: { body: unknown }) => {
+        if (!down) return withCurrency(body)
+        down = false
+        throw new TypeError('network')
+      }
+      await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+      await userEvent.type(await screen.findByLabelText(/^Amount/), '10000')
+      await choose('Every month')
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(api.writes()).toHaveLength(1))
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Repeat' })).toHaveAttribute('aria-disabled', 'true'))
+      expect(within(screen.getByRole('group', { name: 'Date' })).getByRole('spinbutton', { name: 'Day' })).toHaveAttribute('aria-disabled', 'true')
+      expect(screen.getByRole('button', { name: 'Expense' })).toBeDisabled()
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(api.writes()).toHaveLength(3))
+      const [first, again, item] = api.writes().map((w) => w.body as Record<string, string>)
+      expect(again).toMatchObject({ id: first.id, recurring_id: first.recurring_id, due_on: first.due_on })
+      expect(item).toMatchObject({ id: first.recurring_id, starts_on: first.due_on })
+    })
+
+    it('does not save while Ends on is not a date', async () => {
+      const api = repeatServer()
+      await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+      await userEvent.type(await screen.findByLabelText(/^Amount/), '10000')
+      await choose('Every month')
+      const save = screen.getByRole('button', { name: 'Save' })
+      expect(save).toBeEnabled()
+      await setDay('Ends on', [['Month', '02'], ['Day', '31'], ['Year', '2027']])
+      await waitFor(() => expect(save).toBeDisabled())
+      await setDay('Ends on', [['Day', '28']])
+      await waitFor(() => expect(save).toBeEnabled())
+      await userEvent.click(save)
+      await waitFor(() => expect(api.writes()).toHaveLength(2))
+      expect(api.writes()[1].body).toMatchObject({ ends_on: '2027-02-28' })
+    })
   })
 
   it('goes back to Never for the next one with Save and add another', async () => {
