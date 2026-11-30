@@ -36,6 +36,7 @@ import { amountText, negated, parseAmount } from '../lib/money'
 import { personName } from '../lib/people'
 import { monthAfter } from '../lib/countedOn'
 import { fromPlan, nextStatement, noPlan, planDates, validMonths, type PlanForm } from '../lib/installments'
+import { noRepeat, repeatReady, repeatSchedule, useRepeatLabel, type RepeatForm } from '../lib/repeat'
 import { useAccounts, useBooks, useCategories, useCurrencies, useInstallments, useInvalidateBook, usePayees, useUsual } from '../lib/queries'
 import { AmountField } from './AmountField'
 import { CategoryPicker } from './CategoryPicker'
@@ -47,6 +48,7 @@ import { InstallmentFields } from './InstallmentFields'
 import { CountNextMonthField } from './CountNextMonthField'
 import { NextStatementField } from './NextStatementField'
 import { Money } from './Money'
+import { RepeatFields } from './RepeatFields'
 import { CategoryPills, PickRow, Pill, Sheet } from './PhoneForm'
 import { newId } from '../lib/uuid'
 import { DialogFooter } from './DialogFooter'
@@ -119,12 +121,16 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
   const [busy, setBusy] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [moreMenu, setMoreMenu] = useState<HTMLElement | null>(null)
-  const [sheet, setSheet] = useState<'book' | 'account' | 'toAccount' | 'date' | 'time' | 'payee' | null>(null)
+  const [sheet, setSheet] = useState<'book' | 'account' | 'toAccount' | 'date' | 'time' | 'payee' | 'repeat' | null>(null)
   const [search, setSearch] = useState('')
   const [actions, setActions] = useState<HTMLElement | null>(null)
   const books = useBooks()
   const [planEdit, setPlanEdit] = useState<PlanForm | null>(null) // null: as saved
   const planId = useRef(newId())
+  const itemId = useRef(newId())
+  const [badEnd, setBadEnd] = useState(false)
+  const [repeat, setRepeat] = useState<RepeatForm>(noRepeat)
+  const repeatLabel = useRepeatLabel()
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }))
   // What the user set themselves, which a suggestion never overwrites; an account given by the caller, and anything
   // carried into a new form, count.
@@ -147,6 +153,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
   const from = byId.get(account)
   const to = byId.get(form.toAccount)
   const transfer = form.type === 'transfer'
+  const readOnly = book.role === 'viewer'
   const crossCurrency = transfer && !!from && !!to && from.currency !== to.currency
   const kind = categoryKindFor[form.type]
   const options = useMemo(
@@ -246,6 +253,9 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
     if (!countable && form.countNext) setForm((f) => ({ ...f, countNext: false }))
   }, [countable, form.countNext])
   const later = card?.statement_day && !plan.on && form.date ? nextStatement(form.date, card.statement_day) : null
+  const canRepeat = !txn && !readOnly && mainTypes.includes(form.type) && !planned && !crossCurrency && !(later && form.nextStatement)
+    && !!form.date && form.date >= shiftDay(todayIn(book.timezone), -366)
+  const schedule = canRepeat ? repeatSchedule(repeat) : null
   const planReady = !planned || (validMonths(plan.months) && fee !== null && fee >= 0)
   const losesPlan = !!saved && !(card && card.id === saved.account_id)
 
@@ -293,6 +303,9 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
     setTxn(null)
     id.current = newId()
     planId.current = newId()
+    itemId.current = newId()
+    setBadEnd(false)
+    setRepeat(noRepeat)
     setPlanEdit(null)
     setSuggestion(null)
     touched.current.delete('category')
@@ -316,14 +329,18 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
       payee: form.payee.trim() || null,
       note: form.note.trim() || null,
     }
+    let repeatMissed = false
     try {
       // Kept before the plan's step, so a retry after that step failed updates this transaction instead of
       // posting its id again, which the server would ignore along with the change.
-      setTxn(txn ? await send<Transaction>('PUT', `/v1/books/${book.id}/transactions/${txn.id}`, { ...body, version: txn.version })
-        : await send<Transaction>('POST', `/v1/books/${book.id}/transactions`, { ...body, id: id.current }))
+      const saved = txn ? await send<Transaction>('PUT', `/v1/books/${book.id}/transactions/${txn.id}`, { ...body, version: txn.version })
+        : await send<Transaction>('POST', `/v1/books/${book.id}/transactions`, { ...body, id: id.current,
+          ...(schedule && { repeat: { id: itemId.current, mode: repeat.mode, ...schedule, ends_on: repeat.endsOn || null } }) })
+      setTxn(saved)
+      repeatMissed = !txn && !!schedule && saved.recurring_id !== itemId.current
       await savePlan()
       await invalidate(book.id)
-      toast(t('toast.txnSaved'))
+      toast(t(repeatMissed ? 'toast.txnSavedNoRepeat' : 'toast.txnSaved'))
       if (again && !txn) startAnother()
       else onClose()
     } catch (err) {
@@ -352,7 +369,6 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
   }
 
   const noAccounts = accounts.isSuccess && open.length === 0
-  const readOnly = book.role === 'viewer'
   const canDuplicate = !!txn && !!onDuplicate && !readOnly && !signedTypes.includes(txn.type)
   function duplicate() {
     if (!txn) return
@@ -388,7 +404,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
 
   const two = { display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } } as const
   const typeSx = { whiteSpace: 'nowrap', minWidth: 0, px: { xs: 0.5, sm: 1.5 }, fontSize: { xs: 13, sm: 14 } } as const
-  const ready = !!entries && !!form.date && !!form.time && planReady
+  const ready = !!entries && !!form.date && !!form.time && planReady && (!canRepeat || repeatReady(repeat, form.date, badEnd))
   // The dialog takes focus as it opens, so the amount is focused once it has, unless the user already went to a field.
   const focusAmount = (node: HTMLElement) => {
     const active = document.activeElement
@@ -530,6 +546,11 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
                 sx={{ color: form.payee ? 'text.primary' : 'text.disabled', maxWidth: '100%' }}>
                 {form.payee || t('txn.payee')}
               </Pill>
+              {canRepeat && (
+                <Pill onClick={() => setSheet('repeat')} aria-label={`${t('txn.repeat')}: ${repeatLabel(repeat)}`}>
+                  {repeat.choice === 'never' ? t('txn.repeat') : `${t('txn.repeat')} · ${repeatLabel(repeat)}`}
+                </Pill>
+              )}
             </Stack>
             {countable && !readOnly && form.date && (
               <CountNextMonthField checked={form.countNext} countsOn={monthAfter(form.date)} onChange={(countNext) => set({ countNext })} />
@@ -599,6 +620,9 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
         </Sheet>
         <Sheet open={sheet === 'time'} title={t('txn.time')} onClose={() => setSheet(null)} done={() => setSheet(null)}>
           <TimeField label={t('txn.time')} required value={form.time} onChange={(time) => set({ time })} />
+        </Sheet>
+        <Sheet open={sheet === 'repeat' && canRepeat} title={t('txn.repeat')} onClose={() => setSheet(null)} done={() => setSheet(null)}>
+          <RepeatFields phone onInvalid={setBadEnd} value={repeat} onChange={(patch) => setRepeat((r) => ({ ...r, ...patch }))} />
         </Sheet>
         <Sheet open={sheet === 'payee'} tall title={t('txn.payee')} onClose={() => setSheet(null)} done={() => setSheet(null)}>
           <TextField autoFocus value={form.payee} onChange={(e) => choose('payee', e.target.value)}
@@ -719,6 +743,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
           {countable && !readOnly && form.date && (
             <CountNextMonthField checked={form.countNext} countsOn={monthAfter(form.date)} onChange={(countNext) => set({ countNext })} />
           )}
+          {canRepeat && <RepeatFields phone={false} onInvalid={setBadEnd} value={repeat} onChange={(patch) => setRepeat((r) => ({ ...r, ...patch }))} />}
           {later && !readOnly && (!txn || installments.isFetched) && (
             <NextStatementField checked={form.nextStatement} closes={later.closes} onChange={(nextStatement) => set({ nextStatement })} />
           )}

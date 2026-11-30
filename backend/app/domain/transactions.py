@@ -47,9 +47,9 @@ def _insert_entries(db: Session, t: TxnIn) -> None:
     )
 
 
-def create_transaction(db: Session, t: TxnIn) -> int:
-    """Returns the version. Safe to call again with the same id.
-    created_by is filled in by the database from the signed-in user."""
+def create_transaction(db: Session, t: TxnIn) -> bool:
+    """True when this call saved it, False when an earlier one had: safe to call again with the same id, even while
+    that earlier one is still running. created_by is filled in by the database from the signed-in user."""
     row = db.execute(
         text("insert into transactions (id, book_id, type, occurred_on, posted_on, counted_on, occurred_time, category_id, payee, note,"
              " recurring_id, due_on)"
@@ -59,12 +59,11 @@ def create_transaction(db: Session, t: TxnIn) -> int:
          "c": t.category_id, "p": t.payee, "n": t.note, "ri": t.recurring_id, "du": t.due_on},
     ).first()
     if row is None:  # already saved by an earlier attempt
-        existing = db.execute(text("select version from transactions where id = :id"), {"id": t.id}).first()
-        if existing is None:
+        if db.execute(text("select 1 from transactions where id = :id"), {"id": t.id}).first() is None:
             raise Conflict("id already used")  # not in a book this user can see (RLS hides it)
-        return existing.version
+        return False
     _insert_entries(db, t)
-    return row.version
+    return True
 
 
 def update_transaction(db: Session, t: TxnIn, expected_version: int) -> int:

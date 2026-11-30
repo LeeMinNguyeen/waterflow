@@ -250,9 +250,9 @@ def test_edit_history_and_conflicts():
     tid = uuid.uuid4()
     t = TxnIn(tid, b, "expense", date(2026, 10, 7), [Entry(chk, -1000)], payee="Cafe")
     with session(owner) as s:
-        assert create_transaction(s, t) == 1
+        assert create_transaction(s, t) is True
     with session(owner) as s:                       # retry with the same id: no duplicate
-        assert create_transaction(s, t) == 1
+        assert create_transaction(s, t) is False
     assert q(owner, "select count(*) from entries where transaction_id = :t", t=tid)[0][0] == 1
 
     # Two members edit version 1 at the same moment: one wins, one gets 409.
