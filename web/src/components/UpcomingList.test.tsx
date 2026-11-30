@@ -76,9 +76,10 @@ describe('the Upcoming list (waterflow#106)', () => {
     await screen.findByText('EVN')
     expect(rowOf('EVN')).toHaveTextContent('Cash · Reminder')
     expect(rowOf('Rent')).toHaveTextContent('Cash · Automatic')
-    expect(rowOf('Car loan')).toHaveTextContent('Visa · Loan installment')
-    expect(screen.getAllByText('Visa').length).toBeGreaterThan(0)
-    expect(screen.getByText(/Card bill/)).toBeInTheDocument()
+    expect(rowOf('Car loan')).toHaveTextContent('Loan installment')
+    expect(rowOf('Car loan')).not.toHaveTextContent('Visa')
+    expect(screen.getByText('Card bill')).toBeInTheDocument()
+    expect(rowOf('Visa')).toHaveTextContent(/^VisaCard bill/)
   })
 
   it('signs each amount by type: out for an expense and a bill, in for income, plain for a transfer', async () => {
@@ -199,6 +200,22 @@ describe('the Pay dialog (waterflow#106)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Save' }))
     expect(await screen.findByText('This day is already recorded.')).toBeInTheDocument()
     expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('keeps the same id when a failed Pay is retried', async () => {
+    let calls = 0
+    const api = server({
+      'POST /v1/books/b1/recurring/late/pay': () => (++calls === 1 ? new Response(JSON.stringify({ detail: 'unexpected_error' }), { status: 500 }) : {}),
+    })
+    await list([late])
+    await userEvent.click(await screen.findByRole('button', { name: 'Pay' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }))
+    await screen.findByRole('alert')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const posts = api.writes().filter((c) => c.path.endsWith('/late/pay'))
+    expect(posts).toHaveLength(2)
+    expect((posts[0].body as { id: string }).id).toBe((posts[1].body as { id: string }).id)
   })
 
   it('saves from the phone layout with the big Save', async () => {

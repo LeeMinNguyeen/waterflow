@@ -82,7 +82,7 @@ export function UpcomingList({ book, items, limit, empty }: { book: Book; items:
             <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flex: 1, minWidth: 0, minHeight: 52, py: 0.75 }}>
               <Box sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
                 <Typography>{item.name}</Typography>
-                <Typography variant="caption" color="textSecondary" component="div">{`${item.account} · ${kindLabel(item)}`}</Typography>
+                <Typography variant="caption" color="textSecondary" component="div">{item.kind === 'recurring' ? `${item.account} · ${kindLabel(item)}` : kindLabel(item)}</Typography>
               </Box>
               <Box sx={{ textAlign: 'right' }}>
                 <Money amount={item.type === 'income' ? item.amount : -item.amount} currency={item.currency}

@@ -101,7 +101,7 @@ export function Recurring({ book }: { book: Book }) {
         )}
       </PageHeader>
       {error ? <Alert severity="error">{errorText(error)}</Alert> : null}
-      {upcoming.data && (
+      {upcoming.data && (upcoming.data.length > 0 || !!items.data?.length) && (
         <Section title={t('upcoming.title')}>
           <UpcomingList book={book} items={upcoming.data} empty={t('upcoming.empty')} />
         </Section>

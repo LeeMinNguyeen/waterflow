@@ -128,9 +128,17 @@ describe('the Upcoming section (waterflow#106)', () => {
   })
 
   it('says so when nothing is due', async () => {
-    const s = server([], { 'GET /v1/books/b1/upcoming?days=30': [] })
+    const s = server([rent], { 'GET /v1/books/b1/upcoming?days=30': [] })
     await renderApp(<Recurring book={s.book} />)
     expect(await screen.findByText('Nothing due in the next 30 days.')).toBeInTheDocument()
+  })
+
+  it('is left out of a book with no items and nothing due', async () => {
+    const s = server([], { 'GET /v1/books/b1/upcoming?days=30': [] })
+    await renderApp(<Recurring book={s.book} />)
+    await screen.findByText(/Things that come back/)
+    expect(screen.queryByRole('region', { name: 'Upcoming' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Nothing due in the next 30 days.')).not.toBeInTheDocument()
   })
 })
 
