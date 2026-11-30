@@ -221,7 +221,7 @@ def test_a_transaction_counted_in_the_next_month(client, database):
     bid, accts = new_book_with_accounts(client, u)
     base = f"/v1/books/{bid}"
     budgets = {}
-    for period in ("daily", "weekly", "monthly", "yearly"):
+    for period in ("daily", "weekly", "monthly", "quarterly", "yearly"):
         r = client.post(f"{base}/budgets", headers=auth(u), json={"id": str(uuid.uuid4()), "category_id": None, "period": period,
                                                                   "amount": 100_000_000, "starts_on": "2020-01-01"})
         assert r.status_code == 201, r.text
@@ -249,6 +249,8 @@ def test_a_transaction_counted_in_the_next_month(client, database):
     assert spent["daily"] == 40_000
     assert spent["weekly"] == 40_000 + (300_000 if last_of_before >= week_start else 0)
     assert spent["monthly"] == 300_000
+    same_quarter = (next_first.year, (next_first.month - 1) // 3) == (today.year, (today.month - 1) // 3)
+    assert spent["quarterly"] == 300_000 + (40_000 if same_quarter else 0)
     assert spent["yearly"] == 300_000 + (40_000 if next_first.year == today.year else 0)
     cash = next(a for a in client.get(f"{base}/accounts", headers=auth(u)).json() if a["id"] == accts["Cash"])["balance"]
     assert cash == cash_before - 300_000 - 50_000 + 9_000_000 + 10_000

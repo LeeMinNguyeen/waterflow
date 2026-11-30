@@ -54,6 +54,7 @@ select q.id as budget_id, q.book_id, q.category_id, c.name as category, q.period
       from book_txn_amounts x
      where x.book_id = q.book_id
        and x.type in ('expense', 'refund')
+       and x.occurred_on between greatest(q.period_start, q.starts_on) - 31 and q.period_end
        and case when q.period in ('daily', 'weekly') then x.occurred_on else x.counts_on end
            between greatest(q.period_start, q.starts_on) and q.period_end
        and case when q.category_id is null
