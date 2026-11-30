@@ -203,6 +203,7 @@ begin
       when sqlstate '40001' or sqlstate '40P01' or sqlstate '55P03' then
         null;
       when others then
+        raise warning 'recurring item % paused: %', item, sqlerrm;
         update recurring set paused_at = now(), paused_reason = 'failed' where id = item and paused_at is null;
     end;
   end loop;
