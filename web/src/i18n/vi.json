@@ -149,6 +149,26 @@
     "limitOf": "{{used}} / {{limit}}",
     "installmentFeeNote": "Phí trả góp: {{payee}}"
   },
+  "calendar": {
+    "title": "Hóa đơn trong lịch",
+    "intro": "Ứng dụng lịch hiển thị các hóa đơn và khoản định kỳ sắp tới của sổ này. Chỉ bạn có liên kết này.",
+    "turnOn": "Bật",
+    "turnOff": "Tắt",
+    "replace": "Đổi liên kết",
+    "link": "Liên kết lịch",
+    "open": "Mở trong ứng dụng lịch",
+    "help": "Google Calendar: Lịch khác, Từ URL. iPhone: mở liên kết ở trên, hoặc Cài đặt, Lịch, Tài khoản, Thêm lịch đã đăng ký.",
+    "warning": "Ai có liên kết này đều xem được các hóa đơn này. Liên kết chỉ hiện lúc này: hãy sao chép.",
+    "made": "Tạo lúc {{when}}",
+    "lastRead": "Lần cuối lịch đọc: {{when}}",
+    "notRead": "Chưa được đọc",
+    "showAmounts": "Hiện số tiền",
+    "amountsOff": "Tắt: chỉ có tên và ngày",
+    "replaceTitle": "Đổi liên kết?",
+    "replaceBody": "Liên kết cũ sẽ ngừng hoạt động. Các lịch đang dùng nó cần liên kết mới.",
+    "offTitle": "Tắt liên kết lịch?",
+    "offBody": "Liên kết sẽ ngừng hoạt động. Các lịch đang dùng nó sẽ không cập nhật nữa."
+  },
   "common": {
     "hideAmounts": "Ẩn số tiền",
     "showAmounts": "Hiện số tiền",

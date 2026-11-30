@@ -149,6 +149,26 @@
     "limitOf": "{{used}} of {{limit}}",
     "installmentFeeNote": "Installment fee: {{payee}}"
   },
+  "calendar": {
+    "title": "Bills in your calendar",
+    "intro": "Your calendar app shows this book's upcoming bills and recurring items. Only you have this link.",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "replace": "Replace link",
+    "link": "Calendar link",
+    "open": "Open in calendar app",
+    "help": "Google Calendar: Other calendars, From URL. iPhone: open the link above, or Settings, Calendar, Accounts, Add subscribed calendar.",
+    "warning": "Anyone with this link can see these bills. It's shown only now: copy it.",
+    "made": "Made on {{when}}",
+    "lastRead": "Last read by a calendar: {{when}}",
+    "notRead": "Not read yet",
+    "showAmounts": "Show amounts",
+    "amountsOff": "Off: names and dates only",
+    "replaceTitle": "Replace the link?",
+    "replaceBody": "The old link stops working. Calendars using it will need the new one.",
+    "offTitle": "Turn off the calendar link?",
+    "offBody": "The link stops working. Calendars using it will stop updating."
+  },
   "common": {
     "hideAmounts": "Hide amounts",
     "showAmounts": "Show amounts",
