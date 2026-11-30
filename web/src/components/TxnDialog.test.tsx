@@ -1345,3 +1345,183 @@ describe('counting a transaction in the next month (waterflow#253)', () => {
     }
   })
 })
+
+describe('repeating a new transaction (waterflow#106)', () => {
+  const bank: Account = { ...cash, id: 'bank', name: 'Bank', kind: 'checking', balance: 5_000_000 }
+  const usd: Account = { ...cash, id: 'usd', name: 'Dollars', currency: 'USD' }
+  const visa: Account = { ...cash, id: 'visa', name: 'Visa', kind: 'credit_card', balance: 0, statement_day: 25, payment_due_day: 10, credit_limit: 20_000_000 }
+  const rent = { id: 'rent', name: 'Rent', parent_id: null, kind: 'expense', color: null, archived_at: null, version: 1 }
+
+  function repeatServer(accounts: Account[] = [cash, bank]) {
+    return fakeApi({
+      'GET /v1/currencies': currencies,
+      'GET /v1/books/b1/accounts': accounts,
+      'GET /v1/books/b1/categories': [rent],
+      'GET /v1/books/b1/installments': [],
+      'POST /v1/books/b1/transactions': ({ body }: { body: unknown }) => ({ ...(body as object), version: 1 }),
+      'POST /v1/books/b1/recurring': ({ body }: { body: unknown }) => body,
+      'PUT /v1/books/b1/transactions/x': ({ body }: { body: unknown }) => body,
+    })
+  }
+  const repeatSelect = () => screen.findByRole('combobox', { name: 'Repeat' })
+  async function choose(name: string) {
+    await userEvent.click(await repeatSelect())
+    await userEvent.click(await screen.findByRole('option', { name }))
+  }
+
+  it('posts an expense linked to the item, then the item with the same id, automatic by default', async () => {
+    const api = repeatServer()
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+    await userEvent.type(await screen.findByLabelText(/^Amount/), '2000000')
+    await userEvent.click(screen.getByRole('combobox', { name: 'Category' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Rent' }))
+    await userEvent.type(screen.getByLabelText('Payee'), 'Landlord')
+    expect(await repeatSelect()).toHaveTextContent('Never')
+    await choose('Every month')
+    expect(screen.getByRole('combobox', { name: 'When it is due' })).toHaveTextContent('Add it automatically')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes()).toHaveLength(2))
+    const [txn, item] = api.writes()
+    const t = txn.body as { id: string; recurring_id: string; due_on: string; occurred_on: string }
+    expect(txn).toMatchObject({ method: 'POST', path: '/v1/books/b1/transactions' })
+    expect(t.recurring_id).toBeTruthy()
+    expect(t.recurring_id).not.toBe(t.id)
+    expect(t.due_on).toBe(t.occurred_on)
+    expect(item).toMatchObject({ method: 'POST', path: '/v1/books/b1/recurring', body: {
+      id: t.recurring_id, type: 'expense', account_id: 'cash', amount: 2_000_000, category_id: 'rent', payee: 'Landlord', note: null,
+      count_next_month: false, mode: 'auto', every: 1, unit: 'month', starts_on: t.occurred_on, ends_on: null } })
+    expect(item.body).not.toHaveProperty('to_account_id')
+  })
+
+  it('posts a transfer as a reminder that ends', async () => {
+    const api = repeatServer()
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Transfer' }))
+    await userEvent.type(screen.getByLabelText(/^Amount/), '500000')
+    await userEvent.click(screen.getByRole('combobox', { name: /^To account/ }))
+    await userEvent.click(await screen.findByRole('option', { name: /Bank/ }))
+    await choose('Every week')
+    await userEvent.click(screen.getByRole('combobox', { name: 'When it is due' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Remind me' }))
+    const ends = within(screen.getByRole('group', { name: 'Ends on' }))
+    for (const [segment, digits] of [['Month', '12'], ['Day', '31'], ['Year', '2099']]) {
+      await userEvent.click(ends.getByRole('spinbutton', { name: segment }))
+      await userEvent.keyboard(digits)
+    }
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes()).toHaveLength(2))
+    expect(api.writes()[0].body).toMatchObject({ type: 'transfer', recurring_id: expect.any(String) })
+    expect(api.writes()[1].body).toMatchObject({ type: 'transfer', account_id: 'cash', to_account_id: 'bank', amount: 500_000,
+      mode: 'remind', every: 1, unit: 'week', ends_on: '2099-12-31' })
+  })
+
+  it('takes a custom schedule', async () => {
+    const api = repeatServer()
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+    await userEvent.type(await screen.findByLabelText(/^Amount/), '10000')
+    await choose('Custom…')
+    await userEvent.clear(screen.getByLabelText('Every'))
+    await userEvent.type(screen.getByLabelText('Every'), '3')
+    await userEvent.click(screen.getByRole('combobox', { name: 'Period' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'months' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes()).toHaveLength(2))
+    expect(api.writes()[1].body).toMatchObject({ every: 3, unit: 'month' })
+    await userEvent.clear(screen.getByLabelText('Every'))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  })
+
+  it('leaves out a transaction that is not repeated', async () => {
+    const api = repeatServer()
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+    await userEvent.type(await screen.findByLabelText(/^Amount/), '10000')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes()).toHaveLength(1))
+    expect(api.writes()[0].body).not.toHaveProperty('recurring_id')
+    expect(api.writes()[0].body).not.toHaveProperty('due_on')
+  })
+
+  it('is not offered when editing, with an installment plan, across currencies or for a date too far back', async () => {
+    repeatServer([cash, visa, usd])
+    const edit = await renderApp(<TxnDialog book={book} txn={lunch} onClose={() => {}} />)
+    await screen.findByRole('button', { name: 'Save' })
+    expect(screen.queryByRole('combobox', { name: 'Repeat' })).not.toBeInTheDocument()
+    edit.unmount()
+    cleanup()
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'visa' }} onClose={() => {}} />)
+    await userEvent.type(await screen.findByLabelText(/^Amount/), '6000000')
+    expect(await repeatSelect()).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('switch', { name: 'Pay in installments' }))
+    expect(screen.queryByRole('combobox', { name: 'Repeat' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('switch', { name: 'Pay in installments' }))
+    await userEvent.click(screen.getByRole('combobox', { name: /^Account/ }))
+    await userEvent.click(await screen.findByRole('option', { name: /Cash/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Transfer' }))
+    await userEvent.click(screen.getByRole('combobox', { name: /^To account/ }))
+    await userEvent.click(await screen.findByRole('option', { name: /Dollars/ }))
+    expect(screen.queryByRole('combobox', { name: 'Repeat' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Expense' }))
+    expect(await repeatSelect()).toBeInTheDocument()
+    const date = within(screen.getByRole('group', { name: 'Date' }))
+    for (const [segment, digits] of [['Month', '01'], ['Day', '01'], ['Year', '2020']]) {
+      await userEvent.click(date.getByRole('spinbutton', { name: segment }))
+      await userEvent.keyboard(digits)
+    }
+    expect(screen.queryByRole('combobox', { name: 'Repeat' })).not.toBeInTheDocument()
+  })
+
+  it("after the item failed, saving again updates the transaction instead of posting it twice and reuses the item's id", async () => {
+    let refused = true
+    const api = repeatServer()
+    api.routes['POST /v1/books/b1/recurring'] = ({ body }: { body: unknown }) => {
+      if (!refused) return body
+      refused = false
+      return new Response(JSON.stringify({ detail: 'unexpected_error' }), { status: 500 })
+    }
+    api.routes['POST /v1/books/b1/transactions'] = ({ body }: { body: unknown }) => ({
+      ...(body as object), version: 1, entries: (body as { entries: unknown[] }).entries.map((e) => ({ ...(e as object), currency: 'VND' })) })
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+    await userEvent.type(await screen.findByLabelText(/^Amount/), '10000')
+    await choose('Every year')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes()).toHaveLength(2))
+    const first = api.writes()[0].body as { id: string; recurring_id: string }
+    api.routes[`PUT /v1/books/b1/transactions/${first.id}`] = ({ body }: { body: unknown }) => body
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes()).toHaveLength(4))
+    expect(api.writes().filter((w) => w.method === 'POST' && w.path === '/v1/books/b1/transactions')).toHaveLength(1)
+    expect(api.writes()[2]).toMatchObject({ method: 'PUT', path: `/v1/books/b1/transactions/${first.id}` })
+    expect(api.writes()[2].body).not.toHaveProperty('recurring_id')
+    expect(api.writes()[3]).toMatchObject({ method: 'POST', path: '/v1/books/b1/recurring', body: { id: first.recurring_id, unit: 'year' } })
+  })
+
+  it('goes back to Never for the next one with Save and add another', async () => {
+    const api = repeatServer()
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+    await userEvent.type(await screen.findByLabelText(/^Amount/), '10000')
+    await choose('Every month')
+    await userEvent.click(screen.getByRole('button', { name: 'Save and add another' }))
+    await waitFor(() => expect(api.writes()).toHaveLength(2))
+    expect(await repeatSelect()).toHaveTextContent('Never')
+  })
+
+  describe('on a phone', () => {
+    beforeEach(() => phone(true))
+    afterEach(() => phone(false))
+
+    it('opens a sheet from a Repeat chip and saves the choice', async () => {
+      const api = repeatServer()
+      await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+      await userEvent.type(await screen.findByLabelText('Amount'), '10000')
+      await userEvent.click(screen.getByRole('button', { name: 'Repeat: Never' }))
+      const sheet = await screen.findByRole('dialog', { name: 'Repeat' })
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Every month' }))
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Remind me' }))
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Done' }))
+      expect(await screen.findByRole('button', { name: 'Repeat: Every month' })).toHaveTextContent('Repeat · Every month')
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(api.writes()).toHaveLength(2))
+      expect(api.writes()[1].body).toMatchObject({ mode: 'remind', every: 1, unit: 'month' })
+    })
+  })
+})
