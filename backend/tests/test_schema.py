@@ -475,6 +475,101 @@ def test_budget_periods():
         (today, today.replace(day=1), date(today.year, (today.month - 1) // 3 * 3 + 1, 1), date(today.year, 1, 1))
 
 
+def test_budgets_leave_out_whole_categories_and_keep_uncategorized_spending():
+    u = new_user("bud_left_out")
+    b = new_book(u)
+    chk = new_account(u, b, "Checking")
+    food, rent = new_category(u, b, "Food"), new_category(u, b, "Rent")
+    groc = new_category(u, b, "Groceries", parent=food)
+    today = q(u, "select (now() at time zone timezone)::date from books where id = :b", b=b)[0][0]
+    add(u, b, "expense", today, [(chk, -1000)], groc)
+    add(u, b, "expense", today, [(chk, -200)], food)
+    add(u, b, "expense", today, [(chk, -30)], rent)
+    add(u, b, "expense", today, [(chk, -4)])
+    run(u, "insert into budgets (book_id, category_id, excluded_category_ids, period, amount, starts_on) values"
+           " (:b, null, '{}', 'monthly', 5000, '2020-01-01'), (:b, null, array[cast(:f as uuid)], 'yearly', 5000, '2020-01-01'),"
+           " (:b, :f, '{}', 'monthly', 5000, '2020-01-01')", b=b, f=food)
+    assert {(c, p): spent for c, p, spent in
+            q(u, "select category, period::text, spent from budget_progress where book_id = :b", b=b)} == \
+        {(None, "monthly"): 1234, (None, "yearly"): 34, ("Food", "monthly"): 1200}
+
+
+def test_amounts_convert_only_between_different_currencies():
+    u = new_user("convert_user")
+    b = new_book(u, currency="VND")
+    run(u, "insert into book_fx_rates (book_id, from_currency, to_currency, rate, effective_from)"
+           " values (:b, 'USD', 'VND', 25000, '2026-01-01')", b=b)
+    convert = lambda amount, cur, day: q(  # noqa: E731
+        u, "select convert_minor(:b, :a, cast(:c as char(3)), 'VND', :d)", b=b, a=amount, c=cur, d=day)[0][0]
+    assert convert(-123, "VND", date(2020, 1, 1)) == -123
+    assert convert(-250, "USD", date(2026, 2, 1)) == -62_500
+    assert convert(None, "VND", date(2026, 2, 1)) is None
+
+
+def test_only_accepted_members_with_an_open_account_read_a_book(database):
+    """Every table's read policy, for each kind of person who must see nothing."""
+    from app.jobs import account_deletion as ad
+    owner, member, invited, removed, closing, outsider = (new_user(f"read_{n}") for n in (
+        "owner", "member", "invited", "removed", "closing", "outsider"))
+    b, other = new_book(owner), new_book(member)
+    for who in (member, removed, closing):
+        share(owner, b, who, "editor")
+    run(owner, "insert into book_members (book_id, user_id, role, invited_by)"
+               " values (:b, find_user_by_username('read_invited'), 'editor', :o)", b=b, o=owner)
+    chk, food = new_account(owner, b, "Checking"), new_category(owner, b, "Food")
+    add(owner, b, "expense", date(2026, 10, 2), [(chk, -700)], food)
+    card, item = new_account(owner, b, "Card", "credit_card"), uuid.uuid4()
+    run(owner, "update accounts set statement_day = 20, payment_due_day = 5 where id = :a", a=card)
+    phone = add(owner, b, "expense", date(2026, 10, 3), [(card, -1200)], food)
+    ids = {"b": b, "f": food, "a": chk, "t": phone, "i": item}
+    for sql in (
+        "insert into contacts (book_id, name) values (:b, 'Tom')",
+        "insert into budgets (book_id, category_id, period, amount) values (:b, :f, 'monthly', 5000)",
+        "insert into book_fx_rates (book_id, from_currency, to_currency, rate, effective_from)"
+        " values (:b, 'EUR', 'USD', 1.1, '2026-01-01')",
+        "insert into installment_plans (id, book_id, transaction_id, months, converted_on, first_statement)"
+        " values (:t, :b, :t, 3, '2026-10-03', '2026-10-20')",
+        "insert into recurring (id, book_id, type, account_id, amount, mode, every, unit, starts_on)"
+        " values (:i, :b, 'expense', :a, 100, 'remind', 1, 'month', '2026-10-01')",
+        "insert into recurring_skips (recurring_id, book_id, due_on) values (:i, :b, '2026-10-01')",
+    ):
+        run(owner, sql, **{k: v for k, v in ids.items() if f":{k}" in sql})
+    run(owner, "delete from book_members where book_id = :b and user_id = :u", b=b, u=removed)
+    with session(closing) as s:
+        ad.request_deletion(s)
+
+    with database.connect() as c:
+        tables = [r[0] for r in c.execute(text(
+            "select tablename from pg_policies where schemaname = 'public' and policyname = 'members_read'"
+            "   and tablename in (select table_name from information_schema.columns where column_name = 'book_id')"
+            "   and tablename <> 'book_members' order by 1"))]
+    assert {"accounts", "book_fx_rates", "budgets", "categories", "contacts", "entries", "installment_plans", "recurring",
+            "recurring_skips", "transaction_history", "transactions"} <= set(tables)
+
+    def seen(user):
+        rows = {t: q(user, f"select count(*) from {t} where book_id = :b", b=b)[0][0] for t in tables}
+        return rows | {"books": q(user, "select count(*) from books where id = :b", b=b)[0][0],
+                       "people": q(user, "select count(*) from book_people where book_id = :b", b=b)[0][0]}
+
+    empty = dict.fromkeys([*tables, "books", "people"], 0)
+    assert seen(owner) == seen(member)
+    assert all(seen(member).values())
+    for who in (invited, removed, closing, outsider):
+        assert seen(who) == empty
+    assert {r[0] for r in q(member, "select id from books")} == {b, other}
+
+
+def test_a_read_checks_membership_once_not_for_every_row(database):
+    u = new_user("once_user")
+    b = new_book(u)
+    with database.connect() as c:
+        per_row = c.execute(text("select tablename from pg_policies where schemaname = 'public' and policyname = 'members_read'"
+                                 " and qual like 'can_read_book%'")).scalars().all()
+    assert per_row == []
+    plan = "\n".join(r[0] for r in q(u, "explain select sum(amount) from entries where book_id = :b", b=b))
+    assert "InitPlan" in plan and "my_book_role" not in plan
+
+
 def test_account_deletion_restore_and_purge(database, tmp_path):
     from app.jobs import account_deletion as ad
     leaver, editor, viewer = new_user("leaver"), new_user("stayer_ed"), new_user("stayer_vw")
