@@ -57,11 +57,14 @@ class Transaction(BaseModel):
     due_on: date | None = None
 
 
+# book_people reads the whole book each time it's queried: read it once per query, not once per row.
+PEOPLE = "people as materialized (select user_id, name from book_people where book_id = :b)"
+
 SELECT = """
 select t.id, t.type::text as type, t.occurred_on, t.occurred_time, t.posted_on, t.counted_on, t.category_id, t.payee, t.note, t.version, t.created_at, t.modified_at,
        t.recurring_id, t.due_on,
-       (select p.name from book_people p where p.book_id = t.book_id and p.user_id = t.created_by) as created_by,
-       (select p.name from book_people p where p.book_id = t.book_id and p.user_id = t.modified_by) as modified_by,
+       (select p.name from people p where p.user_id = t.created_by) as created_by,
+       (select p.name from people p where p.user_id = t.modified_by) as modified_by,
        coalesce((select jsonb_agg(jsonb_build_object('account_id', e.account_id, 'amount', e.amount, 'currency', a.currency)
                                   order by e.amount)
                    from entries e join accounts a on a.id = e.account_id where e.transaction_id = t.id), '[]') as entries
@@ -69,7 +72,7 @@ select t.id, t.type::text as type, t.occurred_on, t.occurred_time, t.posted_on, 
 
 
 def get_transaction(db: Session, book_id: UUID, txn_id: UUID) -> Transaction:
-    row = db.execute(text(SELECT + " from transactions t where t.book_id = :b and t.id = :t"),
+    row = db.execute(text("with " + PEOPLE + SELECT + " from transactions t where t.book_id = :b and t.id = :t"),
                      {"b": book_id, "t": txn_id}).mappings().first()
     if row is None:
         raise HTTPException(404, "not_found")
@@ -172,7 +175,7 @@ def list_transactions(
         usage.count(db, "filters")
         db.commit()
     c_on, c_tm, c_at, c_id = _uncursor(after) if after else (None, None, None, None)
-    rows = db.execute(text(SELECT + """,
+    rows = db.execute(text("with " + PEOPLE + SELECT + """,
        r.running_balance
   from transactions t
   left join (select e.transaction_id,
@@ -345,9 +348,9 @@ class Deleted(BaseModel):
 def deleted(book_id: UUID, db: Session = Depends(get_db)) -> list[Deleted]:
     """Deleted in the last 30 days and not brought back, the latest deleted first."""
     get_book(db, book_id)
-    rows = db.execute(text("""
+    rows = db.execute(text("with " + PEOPLE + """
 select distinct on (h.transaction_id) h.transaction_id as id, h.changed_at as deleted_at,
-       (select p.name from book_people p where p.book_id = h.book_id and p.user_id = h.changed_by) as deleted_by, s.snapshot
+       (select p.name from people p where p.user_id = h.changed_by) as deleted_by, s.snapshot
   from transaction_history h
   join lateral (select x.snapshot from transaction_history x
                  where x.book_id = h.book_id and x.transaction_id = h.transaction_id and x.action <> 'deleted' and x.version <= h.version
@@ -455,8 +458,8 @@ def history(book_id: UUID, txn_id: UUID, db: Session = Depends(get_db)) -> list[
     """Every saved version, oldest first; kept after the transaction is deleted."""
     get_book(db, book_id)
     rows = db.execute(text(
-        "select h.version, h.action, h.changed_at, h.snapshot,"
-        "       (select p.name from book_people p where p.book_id = h.book_id and p.user_id = h.changed_by) as changed_by"
+        "with " + PEOPLE + " select h.version, h.action, h.changed_at, h.snapshot,"
+        "       (select p.name from people p where p.user_id = h.changed_by) as changed_by"
         "  from transaction_history h where h.book_id = :b and h.transaction_id = :t order by h.id"),
         {"b": book_id, "t": txn_id}).mappings().all()
     if not rows:
