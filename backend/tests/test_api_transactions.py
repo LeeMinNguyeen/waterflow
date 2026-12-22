@@ -465,3 +465,35 @@ def test_each_transaction_carries_its_accounts_balances_after_it(client):
 
     stranger = signed_up(client)
     assert client.get(base, headers=auth(stranger)).status_code == 404
+
+
+def test_who_saved_each_transaction_is_named_everywhere_it_shows(client, database):
+    """Members by username; accounts deleted since, each as its own "Deleted user"."""
+    owner = signed_up(client)
+    names = {k: f"{k}_{uuid.uuid4().hex[:8]}" for k in ("first", "second")}
+    users = {k: signed_up(client, n) for k, n in names.items()}
+    bid, accts = new_book_with_accounts(client, owner)
+    base = f"/v1/books/{bid}/transactions"
+    ids = {}
+    for k in ("first", "second"):
+        client.post(f"/v1/books/{bid}/members", headers=auth(owner), json={"username": names[k], "role": "editor"})
+        client.post(f"/v1/me/book-invites/{bid}/accept", headers=auth(users[k]))
+        ids[k] = _expense(client, users[k], bid, accts["Cash"], 1_000, day="2026-10-0" + ("2" if k == "first" else "3"))["id"]
+    kept = _expense(client, owner, bid, accts["Cash"], 2_000, day="2026-10-04")["id"]
+    gone = _expense(client, users["second"], bid, accts["Cash"], 3_000, day="2026-10-05")
+    assert client.delete(f"{base}/{gone['id']}?version=1", headers=auth(users["second"])).status_code == 204
+    me = client.get("/v1/me", headers=auth(owner)).json()["profile"]["username"]
+
+    def named():
+        listed = {t["id"]: t["created_by"] for t in client.get(base, headers=auth(owner)).json()["items"]}
+        one = client.get(f"{base}/{ids['second']}", headers=auth(owner)).json()["created_by"]
+        history = client.get(f"{base}/{ids['second']}/history", headers=auth(owner)).json()[0]["changed_by"]
+        deleted = client.get(f"{base}/deleted", headers=auth(owner)).json()[0]["deleted_by"]
+        return listed[ids["first"]], listed[ids["second"]], listed[kept], one, history, deleted
+
+    assert named() == (names["first"], names["second"], me, names["second"], names["second"], names["second"])
+    with database.begin() as c:
+        for k, ago in (("first", "2 days"), ("second", "1 day")):
+            c.execute(text("update users set username = null, display_name = null, deleted_at = now() - cast(:ago as interval)"
+                           " where username = :n"), {"n": names[k], "ago": ago})
+    assert named() == ("Deleted user 1", "Deleted user 2", me, "Deleted user 2", "Deleted user 2", "Deleted user 2")
