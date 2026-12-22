@@ -411,3 +411,57 @@ def test_a_transaction_deleted_meanwhile_is_still_a_conflict(client):
     assert client.delete(f"/v1/books/{bid}/transactions/{t['id']}?version={t['version']}", headers=auth(u)).status_code == 204
     r = client.delete(f"/v1/books/{bid}/transactions/{t['id']}?version={t['version']}", headers=auth(u))
     assert (r.status_code, r.json()) == (409, {"detail": "conflict"})
+
+
+def test_each_transaction_carries_its_accounts_balances_after_it(client):
+    """R-TXN-13: every listed transaction has, for each account it touches, that account's whole balance after it, in
+    the account's currency, in the list's order (date, time, then when it was saved), whatever the filter and page."""
+    u = signed_up(client)
+    bid, accts = new_book_with_accounts(client, u)
+    cash, bank = accts["Cash"], accts["Bank"]
+    usd = _account(client, u, bid, currency="USD", opening_balance=10_000, opened_on="2026-10-01")
+    base = f"/v1/books/{bid}/transactions"
+    food = add_category(client, u, bid, "Food")
+
+    def add(kind, day, entries, at="08:00", **extra):
+        r = client.post(base, headers=auth(u), json={"id": str(uuid.uuid4()), "type": kind, "occurred_on": day,
+                                                     "occurred_time": at, "entries": entries, **extra})
+        assert r.status_code == 201, r.text
+        return r.json()["id"]
+
+    first = add("expense", "2026-10-03", [{"account_id": cash, "amount": -65_000}], category_id=food["id"])
+    second = add("expense", "2026-10-03", [{"account_id": cash, "amount": -5_000}])
+    move = add("transfer", "2026-10-04", [{"account_id": bank, "amount": -2_000_000}, {"account_id": cash, "amount": 2_000_000}])
+    dollars = add("expense", "2026-10-05", [{"account_id": usd, "amount": -250}])
+    earlier = add("expense", "2026-10-02", [{"account_id": cash, "amount": -30_000}])
+
+    def after(**params):
+        page = client.get(base, headers=auth(u), params=params)
+        assert page.status_code == 200, page.text
+        return {t["id"]: {b["account_id"]: b["balance"] for b in t["balances_after"]} for t in page.json()["items"]}
+
+    everything = after()
+    assert everything[earlier] == {cash: 970_000}
+    assert everything[first] == {cash: 905_000}
+    assert everything[second] == {cash: 900_000}
+    assert everything[move] == {bank: 3_000_000, cash: 2_900_000}
+    assert everything[dollars] == {usd: 9_750}
+
+    accounts = {a["id"]: a["balance"] for a in client.get(f"/v1/books/{bid}/accounts", headers=auth(u)).json()}
+    newest = {}
+    for balances in reversed(list(everything.values())):
+        newest.update(balances)
+    assert newest == {a: accounts[a] for a in (cash, bank, usd)}
+
+    assert after(category_id=food["id"]) == {first: {cash: 905_000}}
+    assert after(account_id=bank)[move] == {bank: 3_000_000, cash: 2_900_000}
+    listed = client.get(base, headers=auth(u), params={"account_id": bank}).json()["items"]
+    assert [t["running_balance"] for t in listed] == [3_000_000, 5_000_000]
+
+    page1 = client.get(base, headers=auth(u), params={"limit": 4}).json()
+    page2 = client.get(base, headers=auth(u), params={"limit": 4, "after": page1["next"]}).json()
+    paged = {t["id"]: {b["account_id"]: b["balance"] for b in t["balances_after"]} for t in page1["items"] + page2["items"]}
+    assert paged == everything
+
+    stranger = signed_up(client)
+    assert client.get(base, headers=auth(stranger)).status_code == 404

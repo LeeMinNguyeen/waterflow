@@ -36,6 +36,11 @@ class NewEntry(Entry):
     amount: Annotated[int, Field(ge=-MAX_AMOUNT, le=MAX_AMOUNT)]
 
 
+class AccountBalance(BaseModel):
+    account_id: UUID
+    balance: int                               # in the account's currency
+
+
 class Transaction(BaseModel):
     id: UUID
     type: Type
@@ -53,6 +58,7 @@ class Transaction(BaseModel):
     created_by: str | None                     # username, or "Deleted user" (the app translates it)
     modified_by: str | None
     running_balance: int | None = None         # only when the list is filtered to one account
+    balances_after: list[AccountBalance] | None = None  # only in the list
     recurring_id: UUID | None = None           # the recurring item this records a day of, and that day
     due_on: date | None = None
 
@@ -172,21 +178,36 @@ def list_transactions(
         usage.count(db, "filters")
         db.commit()
     c_on, c_tm, c_at, c_id = _uncursor(after) if after else (None, None, None, None)
-    rows = db.execute(text(SELECT + """,
-       r.running_balance
+    rows = db.execute(text("""
+with page as (""" + SELECT + """
   from transactions t
-  left join (select e.transaction_id,
-                    sum(e.amount) over (order by t2.occurred_on, t2.occurred_time, t2.created_at, t2.id rows unbounded preceding) as running_balance
-               from entries e join transactions t2 on t2.id = e.transaction_id
-              where e.account_id = cast(:acc as uuid)) r on r.transaction_id = t.id
  where t.book_id = :b""" + FILTERS + """
    and (cast(:c_on as date) is null
         or (t.occurred_on, t.occurred_time, t.created_at, t.id)
            < (cast(:c_on as date), cast(:c_tm as time), cast(:c_at as timestamptz), cast(:c_id as uuid)))
  order by t.occurred_on desc, t.occurred_time desc, t.created_at desc, t.id desc
- limit :n"""), {"b": book_id, **f.params(), "c_on": c_on, "c_tm": c_tm, "c_at": c_at, "c_id": c_id,
-                "n": limit + 1}).mappings().all()
+ limit :n),
+running as (
+  select e.transaction_id, e.account_id,
+         sum(e.amount) over (partition by e.account_id
+                             order by t2.occurred_on, t2.occurred_time, t2.created_at, t2.id) as balance
+    from entries e join transactions t2 on t2.id = e.transaction_id
+   where e.account_id in (select pe.account_id from entries pe where pe.transaction_id in (select id from page))),
+after as (
+  select r.transaction_id,
+         jsonb_agg(jsonb_build_object('account_id', r.account_id, 'balance', r.balance) order by r.account_id) as balances_after
+    from running r
+   where r.transaction_id in (select id from page)
+   group by r.transaction_id)
+select page.*, coalesce(after.balances_after, '[]') as balances_after
+  from page left join after on after.transaction_id = page.id
+ order by page.occurred_on desc, page.occurred_time desc, page.created_at desc, page.id desc"""),
+                      {"b": book_id, **f.params(), "c_on": c_on, "c_tm": c_tm, "c_at": c_at, "c_id": c_id,
+                       "n": limit + 1}).mappings().all()
     items = [Transaction(**r) for r in rows[:limit]]
+    if f.account_id is not None:
+        for t in items:
+            t.running_balance = next((b.balance for b in t.balances_after if b.account_id == f.account_id), None)
     return Page(items=items, next=_cursor(items[-1]) if len(rows) > limit else None)
 
 

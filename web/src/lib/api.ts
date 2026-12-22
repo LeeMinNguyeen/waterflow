@@ -243,6 +243,7 @@ export type Transaction = {
   created_by: string | null
   modified_by: string | null
   running_balance: number | null
+  balances_after?: { account_id: string; balance: number }[] | null
   recurring_id?: string | null
   due_on?: string | null
 }
