@@ -192,11 +192,15 @@ running as (
          sum(e.amount) over (partition by e.account_id
                              order by t2.occurred_on, t2.occurred_time, t2.created_at, t2.id) as balance
     from entries e join transactions t2 on t2.id = e.transaction_id
-   where e.account_id in (select pe.account_id from entries pe where pe.transaction_id in (select id from page)))
-select page.*,
-       coalesce((select jsonb_agg(distinct jsonb_build_object('account_id', r.account_id, 'balance', r.balance))
-                   from running r where r.transaction_id = page.id), '[]') as balances_after
-  from page
+   where e.account_id in (select pe.account_id from entries pe where pe.transaction_id in (select id from page))),
+after as (
+  select r.transaction_id,
+         jsonb_agg(jsonb_build_object('account_id', r.account_id, 'balance', r.balance) order by r.account_id) as balances_after
+    from running r
+   where r.transaction_id in (select id from page)
+   group by r.transaction_id)
+select page.*, coalesce(after.balances_after, '[]') as balances_after
+  from page left join after on after.transaction_id = page.id
  order by page.occurred_on desc, page.occurred_time desc, page.created_at desc, page.id desc"""),
                       {"b": book_id, **f.params(), "c_on": c_on, "c_tm": c_tm, "c_at": c_at, "c_id": c_id,
                        "n": limit + 1}).mappings().all()
