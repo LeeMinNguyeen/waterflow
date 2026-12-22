@@ -51,6 +51,8 @@ Every test must pass (the public docs' Tests page has the current count). The ba
 Rules:
 - Never edit a migration that's in a release; write a new one.
 - A new table gets RLS, policies and grants in the same file.
+- A read policy is `book_id = any ((select my_readable_books())::uuid[])`, never `can_read_book(book_id)`: that runs a lookup
+  for every row.
 - Function EXECUTE is revoked from PUBLIC by default: grant every new function to the roles that call it.
 - Every function that reads tables (security definer or trigger) sets `search_path = pg_catalog, public, pg_temp`.
 - Breaking changes in two steps (add and use the new thing, remove the old one a release later): an operator may
