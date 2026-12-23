@@ -263,7 +263,8 @@
     "profile": "Profile and security",
     "admin": "Server admin",
     "more": "More",
-    "people": "People"
+    "people": "People",
+    "assistant": "Assistant"
   },
   "txn": {
     "countNextMonth": "Count in next month",
@@ -891,7 +892,33 @@
     }
   },
   "assistant": {
+    "intro": "Ask about spending and saving in this book.",
+    "ask": "Ask about this book",
+    "send": "Send",
+    "newChat": "New chat",
+    "chats": "Chats",
+    "noChats": "No chats yet.",
+    "shared": "Shared with the book",
+    "chatActions": "Chat actions",
+    "rename": "Rename",
+    "delete": "Delete chat",
+    "title": "Name",
+    "deleteConfirm": "Delete “{{title}}”? This can’t be undone.",
+    "disclaimer": "AI can make mistakes. Don't treat its answers as financial advice.",
+    "used": "{{used}} of {{limit}} questions used this month on the server's key",
+    "answering": "Answering",
+    "save": "Save",
     "addedByAi": "Added by AI for {{name}}",
-    "editedByAi": "Edited by AI for {{name}}"
+    "editedByAi": "Edited by AI for {{name}}",
+    "read": {
+      "totals": "Totals",
+      "spending": "Spending by category",
+      "payees": "Spending by payee",
+      "transactions": "Transactions",
+      "accounts": "Accounts",
+      "budgets": "Budgets",
+      "upcoming": "Upcoming",
+      "people": "People"
+    }
   }
 }

@@ -180,6 +180,48 @@ export type InstallmentPlan = {
 
 export type AiMarked = { ai_added_for?: string | null; ai_edited_for?: string | null }
 
+export type AssistantStatus = {
+  on: boolean; key: 'server' | 'own' | null; questions_used: number; monthly_limit: number; auto_save: boolean
+}
+export type AssistantChat = { id: string; title: string; shared: boolean; mine: boolean; last_message_at: string }
+export type AssistantTool = { name: string; arguments: Record<string, unknown> }
+export type AssistantShows = Record<string, string | undefined> & { was?: never; now?: never }
+export type AssistantStep = AssistantShows | { was: Record<string, string | undefined>; now: Record<string, string | undefined> }
+export type AssistantDraft = {
+  id: string
+  saved_at: string | null
+  auto: boolean
+  steps: AssistantStep[]
+  records: { type: 'transaction' | 'account' | 'contact'; id: string; gone: boolean }[]
+}
+export type AssistantMessage = {
+  id: string; role: 'user' | 'assistant'; content: string; tools: AssistantTool[]; error: string | null; created_at: string
+  drafts: AssistantDraft[]
+}
+export type AssistantEvent =
+  | { type: 'text'; text: string }
+  | ({ type: 'tool' } & AssistantTool)
+  | { type: 'draft'; saved: boolean }
+  | { type: 'done' }
+  | { type: 'error'; code: string }
+
+// Server-sent events from a POST, which EventSource can't make.
+export async function stream(path: string, body: unknown, on: (event: AssistantEvent) => void, onOpen: () => void): Promise<void> {
+  const res = await reach(path, { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) })
+  if (!res.ok) await fail(res)
+  onOpen()
+  const reader = res.body!.getReader()
+  const decoder = new TextDecoder()
+  let rest = ''
+  for (;;) {
+    const { done, value } = await reader.read().catch(() => { throw new ApiError(0, 'server_unreachable') })
+    if (done) return
+    const lines = (rest + decoder.decode(value, { stream: true })).split('\n')
+    rest = lines.pop()!
+    for (const line of lines) if (line.startsWith('data: ')) on(JSON.parse(line.slice(6)) as AssistantEvent)
+  }
+}
+
 export type Account = AiMarked & {
   id: string
   name: string

@@ -22,6 +22,7 @@ import { CreateBook } from './pages/CreateBook'
 import { Dashboard } from './pages/Dashboard'
 import { Transactions } from './pages/Transactions'
 
+const Assistant = lazy(() => loadOrReload(async () => ({ default: (await import('./pages/Assistant')).Assistant })))
 const Admin = lazyScreen(async () => (await import('./pages/Admin')).Admin)
 const BookSettings = lazy(() => loadOrReload(async () => ({ default: (await import('./pages/BookSettings')).BookSettings })))
 const Join = lazyScreen(async () => (await import('./pages/Join')).Join)
@@ -81,7 +82,7 @@ function Home() {
   return <Navigate to={first ? `/books/${first.id}` : '/books/new'} replace />
 }
 
-type Page = 'dashboard' | 'transactions' | 'recurring' | 'accounts' | 'people' | 'categories' | 'settings' | 'profile' | 'admin'
+type Page = 'dashboard' | 'transactions' | 'recurring' | 'accounts' | 'people' | 'categories' | 'assistant' | 'settings' | 'profile' | 'admin'
 
 function InBook({ page }: { page: Page }) {
   const { bookId } = useParams()
@@ -97,6 +98,7 @@ function InBook({ page }: { page: Page }) {
     accounts: <Accounts book={book} />,
     people: <People book={book} />,
     categories: <Categories book={book} />,
+    assistant: <Assistant key={book.id} book={book} />,
     settings: <BookSettings key={book.id} book={book} />,
     profile: <Profile />,
     admin: <Admin />,
@@ -141,6 +143,7 @@ const routes = [
       { path: '/books/:bookId/accounts', element: <InBook page="accounts" /> },
       { path: '/books/:bookId/people', element: <InBook page="people" /> },
       { path: '/books/:bookId/categories', element: <InBook page="categories" /> },
+      { path: '/books/:bookId/assistant', element: <InBook page="assistant" /> },
       { path: '/books/:bookId/profile', element: <InBook page="profile" /> },
       { path: '/books/:bookId/settings', element: <InBook page="settings" /> },
       { path: '/books/:bookId/admin', element: <InBook page="admin" /> },

@@ -52,7 +52,7 @@ describe('phone layout (waterflow#28)', () => {
     await page()
     await userEvent.click(screen.getByRole('button', { name: 'More' }))
     const sheet = await screen.findByRole('presentation')
-    expect(within(sheet).getAllByRole('button').map((b) => b.textContent)).toEqual(['Recurring', 'People', 'Book settings', 'Profile and security', 'Sign out'])
+    expect(within(sheet).getAllByRole('button').map((b) => b.textContent)).toEqual(['Recurring', 'People', 'Assistant', 'Book settings', 'Profile and security', 'Sign out'])
     await userEvent.click(within(sheet).getByRole('button', { name: 'People' }))
     expect(screen.getByTestId('where')).toHaveTextContent('/books/b1/people')
   })
