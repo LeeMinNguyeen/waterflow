@@ -8,10 +8,12 @@ from urllib.parse import urlsplit
 from typing import Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES
 
 from app.api import errors
 from app.api.deps import get_public_db
@@ -47,6 +49,11 @@ if os.environ.get("LAUNCHER_ALIVE_FD"):
 
 app = FastAPI(title="Waterflow API", docs_url=None, redoc_url=None, openapi_url="/v1/openapi.json")
 errors.install(app)
+
+# Added before the middlewares below, so it's innermost and sees each answer whole: its size floor works. Backups are
+# compressed already.
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6,
+                   exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, "application/x-tar", "application/octet-stream"))
 
 # A restore's upload is refused by its size before FastAPI reads the whole body to disk, which it does before any
 # check of who's asking.
@@ -95,7 +102,7 @@ async def headers(request: Request, call_next):
         response.headers["Cache-Control"] = "no-store"
     else:
         response.headers["Content-Security-Policy"] = CSP
-        immutable = request.url.path.startswith("/assets/")
+        immutable = request.url.path.startswith("/assets/") and response.status_code in (200, 206)
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if immutable else "no-cache"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"     # reset and invite links carry secrets
@@ -148,4 +155,6 @@ def web(path: str):
     file = (root / path).resolve()
     if path and file.is_file() and file.is_relative_to(root):
         return FileResponse(file)
+    if path.startswith("assets/"):       # a file of an earlier build: the page asking for it has to reload
+        return JSONResponse({"detail": "not_found"}, status_code=404)
     return FileResponse(root / "index.html")
