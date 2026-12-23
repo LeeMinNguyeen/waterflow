@@ -101,6 +101,12 @@ another, never stacked.
 - After three review-and-fix rounds, stop and report instead of fixing again. `ultra` only when the project owner
   asks.
 
+## Order of work for a new feature
+
+1. System design and plan, filed as a GitHub issue, listing the choices the project owner has to make. Wait for them.
+2. UI design, drawn and approved by the project owner before a screen is coded.
+3. Implementation.
+
 ## How code is written
 
 Efficiency comes before readability: less code, fewer steps and faster code, with fewer comments and helpers that
