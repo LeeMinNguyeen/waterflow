@@ -40,6 +40,7 @@ budgets.csv          Your budgets
 recurring.csv        Your recurring transactions
 installments.csv     Credit card purchases paid in installments
 people.csv           People you lend to or borrow from, and who owes what
+assistant_chats.csv  Your chats with the Assistant
 exchange_rates.csv   Your books' own exchange rates
 edit_history.csv     Every saved version of every transaction, and who saved it
 my_activity.csv      Changes you made, with the time and book
@@ -62,6 +63,7 @@ budgets.csv          Các ngân sách của bạn
 recurring.csv        Các giao dịch định kỳ của bạn
 installments.csv     Các khoản mua bằng thẻ tín dụng trả góp
 people.csv           Những người bạn cho vay hoặc vay, và ai nợ ai
+assistant_chats.csv  Các cuộc trò chuyện của bạn với Trợ lý
 exchange_rates.csv   Tỷ giá riêng của các sổ
 edit_history.csv     Mọi phiên bản đã lưu của từng giao dịch, và người đã lưu
 my_activity.csv      Những thay đổi bạn đã thực hiện, kèm thời gian và sổ
@@ -84,7 +86,7 @@ VI = {
     "Installment fee": "Phí trả góp", "Pinned": "Đã ghim",
     "Date": "Ngày", "Category": "Danh mục", "Payee": "Người nhận", "Note": "Ghi chú", "Amount": "Số tiền",
     "To account": "Đến tài khoản", "Amount received": "Số tiền nhận", "Received currency": "Tiền tệ nhận",
-    "Added by": "Người thêm", "Added at": "Thêm lúc", "Last edited by": "Người sửa gần nhất",
+    "Added by": "Người thêm", "Added by AI for": "AI thêm cho", "Edited by AI for": "AI sửa cho", "Added at": "Thêm lúc", "Last edited by": "Người sửa gần nhất",
     "Last edited at": "Sửa gần nhất lúc", "Parent category": "Danh mục cha", "Kind": "Loại",
     "Archived": "Đã lưu trữ", "Period": "Kỳ", "Starts": "Bắt đầu", "Ends": "Kết thúc",
     "They owe you": "Họ nợ bạn", "You owe them": "Bạn nợ họ", "From": "Từ", "To": "Sang", "Rate": "Tỷ giá",
@@ -98,6 +100,8 @@ VI = {
     "Action": "Thao tác", "Changed by": "Người thay đổi", "Changed at": "Thay đổi lúc", "Amounts": "Số tiền",
     "Mode": "Chế độ", "Every": "Lặp lại mỗi", "Unit": "Đơn vị", "Paused": "Tạm dừng",
     "Count in next month": "Tính vào tháng sau",
+    "Chat": "Cuộc trò chuyện", "Asked at": "Lúc", "Message": "Tin nhắn", "user": "người dùng", "assistant": "trợ lý",
+    "Role": "Vai trò",
     "Time": "Thời gian", "What": "Mục", "Change": "Thay đổi",
     # values
     "expense": "chi tiêu", "income": "thu nhập", "refund": "hoàn tiền", "transfer": "chuyển khoản",
@@ -131,6 +135,10 @@ def _csv(rows: list[dict], headers: list[str], t=lambda s: s) -> bytes:
     for r in rows:
         w.writerow(["" if r.get(h) is None else r.get(h) for h in headers])
     return buf.getvalue().encode("utf-8-sig")       # BOM so Excel shows accents correctly
+
+
+# book_people reads the whole book each time it's queried: read it once per query.
+NAMES = "with names as materialized (select book_id, user_id, name from book_people)"
 
 
 def _rows(db: Session, sql: str) -> list[dict]:
@@ -180,15 +188,18 @@ def build_export(db: Session) -> bytes:
         "Created": b["created_at"], "Members": ", ".join(members[b["id"]])} for b in books],
         ["Book", "Your role", "Main currency", "Timezone", "Created", "Members"])
 
-    accounts = _rows(db, """
+    accounts = _rows(db, NAMES + """
         select b.name as book, a.name, a.kind::text as kind, a.currency, a.last4, c.name as person,
                ab.balance, cur.minor_unit, a.in_net_worth, a.archived_at, a.note, a.credit_limit, a.annual_fee,
                a.statement_day, a.payment_due_day, a.interest_rate_bp, a.installment, a.installment_fee,
+               aa.name as ai_added, ae.name as ai_edited,
                exists (select 1 from account_pins p where p.account_id = a.id) as pinned
           from accounts a join books b on b.id = a.book_id
           join account_balances ab on ab.account_id = a.id
           join currencies cur on cur.code = a.currency
           left join contacts c on c.id = a.contact_id
+          left join names aa on aa.book_id = a.book_id and aa.user_id = a.ai_added_for
+          left join names ae on ae.book_id = a.book_id and ae.user_id = a.ai_edited_for
          order by b.name, a.name""")
     out("accounts.csv", [{
         "Book": a["book"], "Account": a["name"], "Type": word(a["kind"]), "Currency": a["currency"],
@@ -199,15 +210,16 @@ def build_export(db: Session) -> bytes:
         "Interest rate (% a year)": _money(a["interest_rate_bp"], 2),
         "Monthly installment": _money(a["installment"], a["minor_unit"]),
         "Installment fee": _money(a["installment_fee"], a["minor_unit"]),
-        "Pinned": word("Yes" if a["pinned"] else "No")} for a in accounts],
+        "Pinned": word("Yes" if a["pinned"] else "No"), "Added by AI for": who(a["ai_added"]), "Edited by AI for": who(a["ai_edited"])} for a in accounts],
         ["Book", "Account", "Type", "Currency", "Last 4 digits", "Person", "Balance", "Counted in net worth", "Closed", "Note",
          "Credit limit", "Annual fee", "Statement day", "Payment due day", "Interest rate (% a year)", "Monthly installment",
-         "Installment fee", "Pinned"])
+         "Installment fee", "Pinned", "Added by AI for", "Edited by AI for"])
 
-    txns = _rows(db, """
+    txns = _rows(db, NAMES + """
         select b.name as book, t.occurred_on, to_char(t.occurred_time, 'HH24:MI') as occurred_time, t.type::text as type,
                t.posted_on, to_char(t.counted_on, 'YYYY-MM') as counted_in, c.name as category, t.payee, t.note,
                uc.name as added_by, t.created_at, um.name as edited_by, t.modified_at, t.version,
+               aa.name as ai_added, ae.name as ai_edited,
                (select json_agg(json_build_object('account', a.name, 'amount', e.amount,
                                                   'currency', a.currency, 'mu', cur.minor_unit) order by e.amount)
                   from entries e join accounts a on a.id = e.account_id
@@ -217,6 +229,8 @@ def build_export(db: Session) -> bytes:
           left join categories c on c.id = t.category_id
           left join book_people uc on uc.book_id = t.book_id and uc.user_id = t.created_by
           left join book_people um on um.book_id = t.book_id and um.user_id = t.modified_by
+          left join names aa on aa.book_id = t.book_id and aa.user_id = t.ai_added_for
+          left join names ae on ae.book_id = t.book_id and ae.user_id = t.ai_edited_for
          order by b.name, t.occurred_on, t.occurred_time, t.created_at""")
     rows = []
     for x in txns:
@@ -233,10 +247,12 @@ def build_export(db: Session) -> bytes:
             "Added by": who(x["added_by"]), "Added at": x["created_at"],
             "Last edited by": who(x["edited_by"]) if x["version"] > 1 else None,
             "Last edited at": x["modified_at"] if x["version"] > 1 else None, "Billed from": x["posted_on"],
-            "Counts in month": x["counted_in"]})
+            "Counts in month": x["counted_in"], "Added by AI for": who(x["ai_added"]),
+            "Edited by AI for": who(x["ai_edited"])})
     out("transactions.csv", rows, ["Book", "Date", "Time", "Type", "Category", "Payee", "Note", "Account", "Amount",
                                    "Currency", "To account", "Amount received", "Received currency",
-                                   "Added by", "Added at", "Last edited by", "Last edited at", "Billed from", "Counts in month"])
+                                   "Added by", "Added at", "Last edited by", "Last edited at", "Billed from", "Counts in month",
+                                   "Added by AI for", "Edited by AI for"])
 
     categories = _rows(db, """
         select b.name as book, c.name, p.name as parent, c.kind, c.color, c.archived_at
@@ -293,16 +309,28 @@ def build_export(db: Session) -> bytes:
         ["Book", "Card", "Purchase", "Date", "Amount", "Months", "Converted on", "First statement", "Fee",
          "Fee split into installments", "Counts toward the limit", "Paid off early", "Currency"])
 
-    people = _rows(db, """
-        select b.name as book, c.name, c.note, cb.currency, cb.owed_to_you, cb.you_owe, cur.minor_unit
+    people = _rows(db, NAMES + """
+        select aa.name as ai_added, ae.name as ai_edited, b.name as book, c.name, c.note, cb.currency, cb.owed_to_you, cb.you_owe, cur.minor_unit
           from contacts c join books b on b.id = c.book_id
           left join contact_balances cb on cb.contact_id = c.id
-          left join currencies cur on cur.code = cb.currency order by 1, 2""")
+          left join currencies cur on cur.code = cb.currency
+          left join names aa on aa.book_id = c.book_id and aa.user_id = c.ai_added_for
+          left join names ae on ae.book_id = c.book_id and ae.user_id = c.ai_edited_for
+         order by b.name, c.name""")
     out("people.csv", [{
         "Book": r["book"], "Name": r["name"], "Note": r["note"], "Currency": r["currency"],
         "They owe you": _money(r["owed_to_you"], r["minor_unit"] or 0) if r["currency"] else "",
-        "You owe them": _money(r["you_owe"], r["minor_unit"] or 0) if r["currency"] else ""} for r in people],
-        ["Book", "Name", "Note", "They owe you", "You owe them", "Currency"])
+        "You owe them": _money(r["you_owe"], r["minor_unit"] or 0) if r["currency"] else "",
+        "Added by AI for": who(r["ai_added"]), "Edited by AI for": who(r["ai_edited"])} for r in people],
+        ["Book", "Name", "Note", "They owe you", "You owe them", "Currency", "Added by AI for", "Edited by AI for"])
+
+    out("assistant_chats.csv", [{
+        "Book": r["book"], "Chat": r["title"], "Asked at": r["created_at"], "Role": word(r["role"]),
+        "Message": r["content"]} for r in _rows(db, """
+        select b.name as book, c.title, m.created_at, m.role, m.content
+          from ai_messages m join ai_chats c on c.id = m.chat_id join books b on b.id = c.book_id
+         where c.user_id = current_app_user() order by b.name, c.created_at, c.id, m.seq""")],
+        ["Book", "Chat", "Asked at", "Role", "Message"])
 
     out("exchange_rates.csv", _rows(db, """
         select b.name as "Book", r.from_currency as "From", r.to_currency as "To", r.rate as "Rate",

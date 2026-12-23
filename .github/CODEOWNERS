@@ -12,7 +12,10 @@
 /backend/app/api/routes/v1/sign_in.py   @LeeMinNguyeen
 /backend/app/api/routes/v1/admin.py     @LeeMinNguyeen
 /backend/app/api/routes/v1/restore.py   @LeeMinNguyeen
+/backend/app/api/routes/v1/assistant.py @LeeMinNguyeen
 /backend/app/domain/assistant_book.py @LeeMinNguyeen
+/backend/app/domain/assistant_chat.py @LeeMinNguyeen
+/backend/app/domain/assistant_save.py @LeeMinNguyeen
 /backend/app/domain/assistant_drafts.py @LeeMinNguyeen
 /backend/app/domain/assistant_edits.py @LeeMinNguyeen
 /backend/app/domain/transactions.py     @LeeMinNguyeen

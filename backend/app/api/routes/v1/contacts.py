@@ -1,5 +1,5 @@
 """People in a book, for lending and borrowing: a name and a note, nothing else, since they never signed up, and their
-own account (same id; the database adds it) for what they owe or are owed. They're never sent to the AI."""
+own account (same id; the database adds it) for what they owe or are owed. The Assistant reads their names and what is owed."""
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -35,13 +35,18 @@ class Contact(BaseModel):
     version: int
     currency: str | None                       # of the person's own account (same id)
     balances: list[Balance]                    # one per currency of their accounts
+    ai_added_for: str | None = None            # username: the Assistant added it for them, or last edited it
+    ai_edited_for: str | None = None
 
 
 CONTACT = """
+with people as materialized (select user_id, name from book_people where book_id = :book)
 select c.id, c.name, c.note, c.archived_at, c.version, (select a.currency from accounts a where a.id = c.id) as currency,
        coalesce((select jsonb_agg(jsonb_build_object('currency', cb.currency, 'owed_to_you', cb.owed_to_you, 'you_owe', cb.you_owe)
                                   order by cb.currency)
-                   from contact_balances cb where cb.contact_id = c.id and cb.currency is not null), '[]') as balances
+                   from contact_balances cb where cb.contact_id = c.id and cb.currency is not null), '[]') as balances,
+       case when c.ai_added_for is not null then (select name from people where user_id = c.ai_added_for) end as ai_added_for,
+       case when c.ai_edited_for is not null then (select name from people where user_id = c.ai_edited_for) end as ai_edited_for
   from contacts c where c.book_id = :book"""
 
 

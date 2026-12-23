@@ -76,7 +76,7 @@ def transaction(book: Book, a: Transaction) -> list[dict]:
     amount = book.minor(a.amount, account.currency)
     category = a.category and book.category(a.category, "income" if a.type == "income" else "expense")
     on = (a.date or book.today).isoformat()
-    note = book.marked("added", a.note)
+    note = a.note
     body = {"id": str(uuid.uuid4()), "type": a.type, "occurred_on": on, "category_id": category and str(category.id),
             "payee": a.payee, "note": note,
             "entries": [entry(account.id, -amount if a.type == "expense" else amount)]}
@@ -95,7 +95,6 @@ def _move(book: Book, out: tuple, into: tuple, other: str | None, note: str | No
                       "both accounts have the same currency: give one amount")
     received = sent if other is None else book.minor(other, to_currency)
     day = (on or book.today).isoformat()
-    note = book.marked("added", note)
     body = {"id": str(uuid.uuid4()), "type": "transfer", "occurred_on": day, "note": note,
             "entries": [entry(from_id, -sent), entry(to_id, received)]}
     return draft("transaction", body, {
@@ -140,15 +139,14 @@ def account(book: Book, a: Account) -> list[dict]:
         raise Refused(f"there is no currency {currency}")
     held = book.minor(a.balance, currency) if a.balance and Decimal(a.balance) else 0
     opening = -held if a.kind in LIABILITIES else held
-    made, note, on = uuid.uuid4(), book.marked("added", None), book.today.isoformat()
-    shows = {"name": a.name, "kind": a.kind, "currency": currency, "balance": book.money(opening, currency), "note": note}
-    steps = [draft("account", {"id": str(made), "name": a.name, "kind": a.kind, "currency": currency, "note": note}, shows)]
+    made, on = uuid.uuid4(), book.today.isoformat()
+    shows = {"name": a.name, "kind": a.kind, "currency": currency, "balance": book.money(opening, currency)}
+    steps = [draft("account", {"id": str(made), "name": a.name, "kind": a.kind, "currency": currency}, shows)]
     if opening:
-        # Saved as its own step, not by the account route, so it carries the note too.
-        body = {"id": str(opening_balance_id(made)), "type": "opening_balance", "occurred_on": on, "note": note,
+        body = {"id": str(opening_balance_id(made)), "type": "opening_balance", "occurred_on": on,
                 "entries": [entry(made, opening)]}
         steps.append(draft("transaction", body, {"type": "opening_balance", "date": on, "account": a.name,
-                                                 "amount": book.money(opening, currency), "note": note}))
+                                                 "amount": book.money(opening, currency)}))
     return steps
 
 
@@ -157,9 +155,8 @@ def person(book: Book, a: Person) -> list[dict]:
     currency = a.currency or book.currency
     if currency not in book.units:
         raise Refused(f"there is no currency {currency}")
-    note = book.marked("added", None)
-    body = {"id": book.new_person_id(a.name, currency), "name": a.name, "currency": currency, "note": note}
-    return [draft("contact", body, {"name": a.name, "currency": currency, "note": note})]
+    body = {"id": book.new_person_id(a.name, currency), "name": a.name, "currency": currency}
+    return [draft("contact", body, {"name": a.name, "currency": currency})]
 
 
 TOOLS = {

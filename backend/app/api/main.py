@@ -17,7 +17,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES
 
 from app.api import errors
 from app.api.deps import get_public_db
-from app.api.routes.v1 import (accounts, admin, ai, books, budgets, calendar, categories, contacts, dashboard, installments, me,
+from app.api.routes.v1 import (accounts, admin, ai, assistant, books, budgets, calendar, categories, contacts, dashboard, installments, me,
                                members, recurring, reference, restore, sign_in, transactions, upcoming)
 from app.core import updates, users
 from app.core.settings import settings
@@ -136,7 +136,7 @@ def instance(db: Session = Depends(get_public_db)) -> Instance:
     return Instance(server_version=SERVER_VERSION, api_version=API_VERSION, account_purge=purge, usage_stats=counting, **row)
 
 
-for module in (sign_in, admin, ai, restore, me, reference, books, members, accounts, contacts, categories, budgets,
+for module in (sign_in, admin, ai, assistant, restore, me, reference, books, members, accounts, contacts, categories, budgets,
                recurring, transactions, installments, dashboard, upcoming, calendar):
     v1.include_router(module.router)
 app.include_router(v1)

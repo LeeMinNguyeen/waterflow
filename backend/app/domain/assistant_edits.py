@@ -108,7 +108,7 @@ def transaction(book: Book, a: TransactionEdit) -> list[dict]:
         category_id, category = found.id, found.name
     on = (a.new_date or t.occurred_on).isoformat()
     payee = t.payee if a.new_payee is None else a.new_payee
-    note = book.marked("edited", a.new_note, t.note)
+    note = t.note if a.new_note is None else a.new_note or None
     body = {"version": t.version, "type": t.type, "occurred_on": on,
             "occurred_time": t.occurred_time.isoformat(),
             "posted_on": t.posted_on and t.posted_on.isoformat(),
@@ -125,9 +125,9 @@ def _renamed(kind: str, book: Book, row, a, among: str) -> list[dict]:
         raise Refused("say what to change")
     if a.new_name and a.new_name != row.name:
         book.name_is_free(a.new_name, among, but=row.id)
-    note = book.marked("edited", a.new_note, row.note)
+    note = row.note if a.new_note is None else a.new_note
     body = {"version": row.version, "name": a.new_name or row.name, "note": note}
-    shows = {"was": {"name": row.name, "note": row.note or ""}, "now": {"name": body["name"], "note": note}}
+    shows = {"was": {"name": row.name, "note": row.note or ""}, "now": {"name": body["name"], "note": note or ""}}
     return [draft(kind, body, shows, edit_of=str(row.id))]
 
 

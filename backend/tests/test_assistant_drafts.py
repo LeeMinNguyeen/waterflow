@@ -168,12 +168,11 @@ def listed(client, u, bid):
     return client.get(f"/v1/books/{bid}/transactions", headers=auth(u)).json()["items"]
 
 
-def test_an_edit_changes_what_it_names_and_is_marked(client):
+def test_an_edit_changes_what_it_names(client):
     u = signed_up(client, name="edna")
     bid, _ = new_book_with_accounts(client, u)
     _, steps = draft(u, bid, "draft_transaction", type="expense", amount="45000", account="Cash", payee="Pho",
                      note="lunch", date="2026-10-05")
-    assert steps[0]["body"]["note"] == "lunch · Added by AI for edna"
     save(client, u, bid, steps)
     found = {"date": "2026-10-05", "amount": "45000"}
 
@@ -182,12 +181,12 @@ def test_an_edit_changes_what_it_names_and_is_marked(client):
     assert listed(client, u, bid)[-1]["version"] == 1                      # nothing is saved yet
     save(client, u, bid, edit)
     saved = next(t for t in listed(client, u, bid) if t["payee"] == "Pho")
-    assert saved["note"] == "lunch · Added by AI for edna · Edited by AI for edna"
+    assert saved["note"] == "lunch"
     assert (saved["payee"], saved["entries"][0]["amount"], saved["occurred_on"]) == ("Pho", -50_000, "2026-10-05")
     assert balances(client, u, bid) == {"Cash": 1_000_000, "Bank": 4_950_000}
 
     _, again = draft(u, bid, "draft_transaction_edit", date="2026-10-05", amount="50000", new_note="dinner")
-    assert again[0]["body"]["note"] == "dinner · Added by AI for edna · Edited by AI for edna"
+    assert again[0]["body"]["note"] == "dinner"
     r = client.put(f"/v1/books/{bid}/transactions/{edit[0]['id']}", headers=auth(u), json=edit[0]["body"])
     assert r.status_code == 409                                            # an older version
 
@@ -198,22 +197,13 @@ def test_an_edit_changes_what_it_names_and_is_marked(client):
     _, steps = draft(u, bid, "draft_person_edit", person="tom", new_name="Thomas")
     save(client, u, bid, steps)
     people = client.get(f"/v1/books/{bid}/contacts", headers=auth(u)).json()
-    assert [(p["name"], p["note"]) for p in people] == [("Thomas", "Added by AI for edna · Edited by AI for edna")]
+    assert [(p["name"], p["note"]) for p in people] == [("Thomas", None)]
     accounts = client.get(f"/v1/books/{bid}/accounts", headers=auth(u)).json()
-    assert next(a for a in accounts if a["name"] == "Wallet")["note"] == "Edited by AI for edna"
-
-
-def test_the_mark_is_in_the_users_language(client, book):
-    u = signed_up(client, name="lan", language="vi")
-    bid, _ = new_book_with_accounts(client, u)
-    _, steps = draft(u, bid, "draft_account", name="Momo", kind="cash")
-    assert steps[0]["body"]["note"] == "AI thêm cho lan"
+    assert next(a for a in accounts if a["name"] == "Wallet")["note"] is None
 
 
 @pytest.mark.parametrize("arguments, says", [
     ({"amount": "7", "new_payee": "x"}, "there is no transaction"),
-    ({"amount": "300", "new_note": "x · Added by AI for bob"}, "added for you"),
-    ({"amount": "300", "new_note": "x" * 500}, "too long"),
     ({"amount": "300", "new_note": None}, "what to change"),
     ({"amount": "300.000", "new_amount": "5"}, "there is no transaction"),
 ])
@@ -240,25 +230,11 @@ def test_two_that_look_alike_are_not_guessed_between(client):
     assert steps[0]["body"]["entries"][0]["amount"] == -20
 
 
-def test_text_after_a_mark_is_kept_and_an_opening_balance_is_marked(client):
-    u = signed_up(client, name="otto")
+def test_an_account_with_a_balance_saves_twice_over(client):
+    u = signed_up(client)
     bid, _ = new_book_with_accounts(client, u)
     _, steps = draft(u, bid, "draft_account", name="Visa", kind="credit_card", balance="300")
     assert [s["create"] for s in steps] == ["account", "transaction"]
     save(client, u, bid, steps + steps)
     opening = next(t for t in listed(client, u, bid) if t["entries"][0]["amount"] == -300)
-    assert (opening["type"], opening["note"]) == ("opening_balance", "Added by AI for otto")
-
-    r = client.post(f"/v1/books/{bid}/transactions", headers=auth(u), json={
-        "id": str(uuid.uuid4()), "type": "expense", "occurred_on": "2026-10-08",
-        "note": "lunch · Edited by AI for bob - Tom still owes half",
-        "entries": [{"account_id": steps[0]["body"]["id"], "amount": -80}]})
-    assert r.status_code == 201, r.text
-    _, edit = draft(u, bid, "draft_transaction_edit", date="2026-10-08", amount="80", new_payee="Pho")
-    assert edit[0]["body"]["note"] == "lunch · - Tom still owes half · Edited by AI for otto"
-
-
-@pytest.mark.parametrize("forged", ["Added by\u00a0AI for bob", "Added by  AI for bob", "Ad\u200bded by AI for bob"])
-def test_a_mark_cannot_be_passed_off_with_other_characters(book, forged):
-    answer, steps = draft(*book, "draft_transaction", type="expense", amount="5", account="Cash", note=forged)
-    assert steps == [] and "added for you" in answer["error"]
+    assert (opening["type"], opening["note"], opening["ai_added_for"]) == ("opening_balance", None, None)
