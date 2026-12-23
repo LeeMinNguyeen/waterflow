@@ -1266,7 +1266,7 @@ def visible_chats(user):
     return ({r[0] for r in q(user, "select id from ai_chats")}, {r[0] for r in q(user, "select content from ai_messages")})
 
 
-def test_a_chat_is_private_until_shared_with_the_book():
+def test_a_chat_is_private_until_shared_with_the_book(database):
     """R-AI-1: other members, the book's owner included, see a chat only while it's shared. Nobody outside the book does."""
     owner, member, viewer, outsider = (new_user(f"chat_{n}") for n in ("owner", "member", "viewer", "outsider"))
     b, other = new_book(owner), new_book(outsider)
@@ -1282,7 +1282,8 @@ def test_a_chat_is_private_until_shared_with_the_book():
     assert visible_chats(viewer) == ({theirs}, {"a viewer asks"})
     for who in (owner, outsider):
         assert visible_chats(who) == (set(), set())
-    assert "secret" not in str(q(owner, "select old_row, new_row from audit_log where book_id = :b", b=b))
+    with database.connect() as c:
+        assert c.execute(text("select count(*) from audit_log where table_name like 'ai%'")).scalar() == 0
 
     run(member, "update ai_chats set shared = true where id = :c", c=private)
     for who in (owner, viewer):
@@ -1302,7 +1303,9 @@ def test_only_the_author_changes_a_chat(database):
     turn_on_ai(member, mine)
     chat = new_chat(member, b, shared=True)
     say(member, chat, "hello")
-    assert refused(owner, "insert into ai_messages (chat_id, role, content) values (:c, 'user', 'x')", c=chat) == "InsufficientPrivilege"
+    for role in ("user", "assistant"):
+        assert refused(owner, "insert into ai_messages (chat_id, role, content) values (:c, :r, 'x')",
+                       c=chat, r=role) == "InsufficientPrivilege"
     run(owner, "update ai_chats set title = 'changed', shared = false where id = :c", c=chat)
     run(owner, "delete from ai_chats where id = :c", c=chat)
     assert q(owner, "select title, shared from ai_chats where id = :c", c=chat) == [("Why was March high?", True)]
