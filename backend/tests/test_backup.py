@@ -62,7 +62,7 @@ def source():
         ("select set_config('app.user_id', :u, true)", {"u": u}),
         ("insert into users (id, username) values (:u, 'backup_user')", {"u": u}),
         ("insert into books (id, created_by, name, base_currency, timezone) values (:b, :u, 'Home', 'USD', 'UTC')", {"b": b, "u": u}),
-        ("insert into accounts (id, book_id, name, kind, currency) values (:a, :b, 'Checking', 'checking', 'USD')", {"a": a, "b": b}),
+        ("insert into accounts (id, book_id, name, kind, currency, ai_added_for) values (:a, :b, 'Checking', 'checking', 'USD', :u)", {"a": a, "b": b, "u": u}),
         ("insert into transactions (id, book_id, type, occurred_on) values (:t, :b, 'opening_balance', '2026-10-01')", {"t": t, "b": b}),
         ("insert into entries (book_id, transaction_id, account_id, amount) values (:b, :t, :a, 100000)", {"b": b, "t": t, "a": a}),
         autocommit=False)
@@ -150,6 +150,8 @@ def test_backup_restores_everything(source, target, tmp_path):
     assert before["rows"]["users"] == before["rows"]["transactions"] == before["rows"]["entries"] == 1
     for part in before:
         assert after[part] == before[part], part
+    marked = "select ai_added_for from accounts"
+    assert sql(target, marked) == sql(source, marked) != [(None,)]
     # The list of applied migrations came back: the server won't run them again.
     assert sql(target, "select version from waterflow.migrations order by 1") == \
         sql(source, "select version from waterflow.migrations order by 1")

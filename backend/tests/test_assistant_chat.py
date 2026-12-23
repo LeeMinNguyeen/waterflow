@@ -354,6 +354,33 @@ def test_a_draft_whose_account_changed_currency_is_not_saved(book):
     assert (r.status_code, r.json()) == (409, {"detail": "conflict"})
 
 
+def test_the_mark_keeps_its_name_after_the_user_leaves(book):
+    editor = book.member()
+    chat = str(uuid.uuid4())
+    Fake.script = [call("draft_lending", what="i_lent", person="Tom", amount="500", account="Cash"), say("ok")]
+    _, events = book.ask(user=editor, chat=chat)
+    assert book.save(next(e for e in events if e["type"] == "draft")["id"], editor, chat).status_code == 204
+    person, = book.get("/contacts").json()
+    name = person["ai_added_for"]
+    assert name and person["ai_edited_for"] is None
+    assert book.client.delete(f"{book.path}/members/{editor}", headers=auth(book.user)).status_code == 204
+    assert book.get("/contacts").json()[0]["ai_added_for"] == name
+    assert any(a["ai_added_for"] == name for a in book.get("/accounts").json())
+    archive = zipfile.ZipFile(io.BytesIO(book.client.get("/v1/me/export", headers=auth(book.user)).content))
+    assert name in archive.read("people.csv").decode("utf-8-sig")
+
+    book.put("/assistant/auto-save", {"on": True})
+    Fake.script = [call("accounts"), call("draft_transaction", **SPEND), say("ok")]
+    _, events = book.ask()
+    assert next(e for e in events if e["type"] == "draft")["saved"] is False    # the former member's text is still there
+
+
+def test_a_value_json_cannot_hold_does_not_lose_the_answer(book):
+    Fake.script = [call("accounts", limit=float("nan")), say("ok")]
+    _, events = book.ask()
+    assert events[-1]["type"] == "done" and book.messages()[-1]["tools"] == [{"name": "accounts", "arguments": {}}]
+
+
 def test_auto_save_is_off_until_allowed_and_never_covers_edits(book):
     assert drafted(book)["saved"] is False
     assert book.put("/assistant/auto-save", {"on": True}).status_code == 204

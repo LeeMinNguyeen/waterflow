@@ -74,10 +74,7 @@ def _may_auto_save(turn: Turn, read: bool) -> bool:
             return False
         if not read:
             return True
-        return not db.execute(text(
-            "select exists (select 1 from book_member_list where book_id = :b and user_id <> current_app_user())"
-            " or exists (select 1 from transactions where book_id = :b and (created_by <> current_app_user()"
-            " or modified_by <> current_app_user()))"), {"b": turn.book_id}).scalar()
+        return not db.execute(text("select ai_others_wrote(:b)"), {"b": turn.book_id}).scalar()
 
 
 def _draft(turn: Turn, message_id: UUID, name: str, arguments: str, read: bool, emit) -> str:
@@ -109,7 +106,7 @@ def _used(name: str, arguments: str) -> dict:
     """A tool call as kept with the answer, for the app to say what was read."""
     try:
         given = json.loads(arguments or "{}")
-        json.dumps(given, ensure_ascii=False).encode()
+        json.dumps(given, ensure_ascii=False, allow_nan=False).encode()
     except (ValueError, RecursionError):
         given = {}
     if not isinstance(given, dict) or "\\u0000" in json.dumps(given):

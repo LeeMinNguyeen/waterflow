@@ -26,7 +26,7 @@ begin
   if current_setting('waterflow.ai_save', true) = 'on' then
     if tg_op = 'INSERT' then
       new.ai_added_for := public.current_app_user();
-    elsif new is distinct from old then
+    elsif new is distinct from old and not (old.ai_added_for is not null and old.created_at = now()) then
       new.ai_edited_for := public.current_app_user();
     end if;
   end if;
@@ -42,6 +42,33 @@ drop trigger if exists zz_ai_mark on accounts;
 create trigger zz_ai_mark before insert or update on accounts for each row execute function mark_ai();
 drop trigger if exists zz_ai_mark on contacts;
 create trigger zz_ai_mark before insert or update on contacts for each row execute function mark_ai();
+
+-- Keeps the name on a mark after its user leaves the book.
+create or replace view book_people with (security_barrier = true) as
+with seen as (
+  select book_id, user_id from book_members
+  union select book_id, invited_by from book_members where invited_by is not null
+  union select book_id, created_by from transactions where created_by is not null
+  union select book_id, modified_by from transactions where modified_by is not null
+  union select book_id, changed_by from transaction_history where changed_by is not null
+  union select book_id, ai_added_for from accounts where ai_added_for is not null
+  union select book_id, ai_edited_for from accounts where ai_edited_for is not null
+  union select book_id, ai_added_for from contacts where ai_added_for is not null
+  union select book_id, ai_edited_for from contacts where ai_edited_for is not null
+), labelled as (
+  select s.book_id, s.user_id, u.username, u.display_name, u.deleted_at,
+         rank() over (partition by s.book_id, u.deleted_at is null order by u.deleted_at, u.id) as n,
+         count(*) over (partition by s.book_id, u.deleted_at is null) as of_kind
+    from seen s join users u on u.id = s.user_id
+   where s.book_id = any ((select my_readable_books())::uuid[])
+)
+select book_id, user_id,
+       case when deleted_at is null then username
+            when of_kind = 1 then 'Deleted user'
+            else 'Deleted user ' || n end as name,
+       display_name,
+       deleted_at is not null as deleted
+  from labelled;
 
 create or replace function restore_transaction(p_book uuid, p_txn uuid) returns void
 language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
@@ -186,3 +213,14 @@ begin
 end $$;
 revoke execute on function ai_questions_used(), ai_count_question() from public;
 grant execute on function ai_questions_used(), ai_count_question() to app_user;
+
+-- Someone else's words may be in the book: they're a member, or once wrote in it.
+create or replace function ai_others_wrote(p_book uuid) returns boolean
+language sql stable security definer set search_path = pg_catalog, public, pg_temp as $$
+  select can_read_book(p_book) and (
+    exists (select 1 from book_members where book_id = p_book and user_id <> current_app_user())
+    or exists (select 1 from audit_log where book_id = p_book and actor_id <> current_app_user()
+                  and table_name <> 'book_members'))
+$$;
+revoke execute on function ai_others_wrote(uuid) from public;
+grant execute on function ai_others_wrote(uuid) to app_user;
