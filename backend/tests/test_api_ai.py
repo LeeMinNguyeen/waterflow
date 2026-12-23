@@ -300,7 +300,7 @@ def test_a_long_line_in_small_pieces_is_not_copied_on_each_read():
     from app.core.ai_provider import _lines
 
     class Pieces:
-        left = 200_000
+        left = 400_000
 
         def isclosed(self):
             return False
@@ -310,7 +310,7 @@ def test_a_long_line_in_small_pieces_is_not_copied_on_each_read():
             return b"x" if self.left >= 0 else b""
 
     started = time.process_time()
-    assert [len(line) for line in _lines(Pieces())] == [200_000]
+    assert [len(line) for line in _lines(Pieces())] == [400_000]
     assert time.process_time() - started < 1
 
 

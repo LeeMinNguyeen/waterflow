@@ -28,8 +28,8 @@ class ProviderError(Exception):
 class _Response(http.client.HTTPResponse):
     continues = 0
 
+    # http.client skips any number of 100 Continue replies, using a whole core while they keep coming.
     def _read_status(self):
-        """http.client skips any number of 100 Continue replies, using a whole core while they keep coming."""
         status = super()._read_status()
         if status[1] == http.client.CONTINUE:
             self.continues += 1
