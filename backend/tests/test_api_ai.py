@@ -29,6 +29,16 @@ class Fake(BaseHTTPRequestHandler):
         if Fake.mode == "silent":
             time.sleep(1)
             return
+        if Fake.mode == "continue":
+            try:
+                for _ in range(20):
+                    self.wfile.write(b"HTTP/1.1 100 Continue\r\n\r\n")
+                    time.sleep(0.1)
+            except OSError:
+                pass
+            return
+        if Fake.mode == "continues":
+            self.wfile.write(b"HTTP/1.1 100 Continue\r\n\r\n" * 50)
         status = {"refused": 401, "broken": 500, "moved": 302, "no_model": 404, "busy": 429, "no_credit": 402,
                   "no_quota": 429}.get(Fake.mode, 200)
         self.send_response(status)
@@ -257,7 +267,7 @@ def test_a_name_is_checked_by_what_it_resolves_to(monkeypatch):
     ("tools", None), ("words", "ai_no_tools"), ("plain", "ai_no_stream"), ("refused", "ai_key_refused"),
     ("no_model", "ai_model_missing"), ("busy", "ai_busy"), ("no_credit", "ai_no_credit"),
     ("no_quota", "ai_no_credit"), ("broken", "ai_model_failed"), ("moved", "ai_model_failed"), ("cut", "ai_model_failed"),
-    ("deep", "ai_model_failed"), ("cut_sized", "ai_model_failed"), ("no_newline", None)])
+    ("deep", "ai_model_failed"), ("cut_sized", "ai_model_failed"), ("no_newline", None), ("continues", "ai_model_failed")])
 def test_the_test_button(client, admin, fake, mode, problem):
     Fake.mode = mode
     p = add(client, admin, fake)
@@ -276,7 +286,7 @@ def test_the_test_uses_the_servers_key_only_at_its_own_provider(client, admin, f
     assert [seen[1] for seen in Fake.seen] == ["Bearer sk-server", None]
 
 
-@pytest.mark.parametrize("mode", ["silent", "drip"])
+@pytest.mark.parametrize("mode", ["silent", "drip", "continue"])
 def test_the_whole_answer_has_a_deadline(fake, mode):
     from app.core.ai_provider import ProviderError, stream_chat
     Fake.mode = mode
@@ -284,6 +294,24 @@ def test_the_whole_answer_has_a_deadline(fake, mode):
     with pytest.raises(ProviderError, match="ai_too_slow"):
         list(stream_chat(fake, None, {}, seconds=0.5))
     assert time.monotonic() - started < 1.5
+
+
+def test_a_long_line_in_small_pieces_is_not_copied_on_each_read():
+    from app.core.ai_provider import _lines
+
+    class Pieces:
+        left = 200_000
+
+        def isclosed(self):
+            return False
+
+        def read1(self, size):
+            self.left -= 1
+            return b"x" if self.left >= 0 else b""
+
+    started = time.process_time()
+    assert [len(line) for line in _lines(Pieces())] == [200_000]
+    assert time.process_time() - started < 1
 
 
 def test_nothing_listening_is_unreachable():
