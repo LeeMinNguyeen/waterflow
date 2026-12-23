@@ -4,6 +4,7 @@ import CircularProgress from '@mui/material/CircularProgress'
 import { useEffect, type ReactNode } from 'react'
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useParams } from 'react-router'
 import { useSession } from './auth/useSession'
+import { Crashed } from './components/Crashed'
 import { useErrorText } from './components/errors'
 import { IdleSignOut } from './components/IdleSignOut'
 import { Shell } from './components/Shell'
@@ -110,7 +111,7 @@ function PublicOnly({ page }: { page: 'sign-in' | 'join' | 'reset' }) {
   return { 'sign-in': <SignIn />, join: <Join />, reset: <Reset /> }[page]
 }
 
-const router = createBrowserRouter([
+const routes = [
   { path: '/sign-in', element: <PublicOnly page="sign-in" /> },
   { path: '/join', element: <PublicOnly page="join" /> },
   { path: '/reset', element: <PublicOnly page="reset" /> },
@@ -131,7 +132,9 @@ const router = createBrowserRouter([
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
-])
+]
+
+const router = createBrowserRouter([{ errorElement: <Crashed />, children: routes }])
 
 export default function App() {
   return <RouterProvider router={router} />

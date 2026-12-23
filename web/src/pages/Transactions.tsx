@@ -37,6 +37,8 @@ import { useAccounts, useCategories, useCurrencies, useTransactions, useTxnSumma
 
 const FILTERS = ['account_id', 'category_id', 'type', 'from', 'to', 'q', 'min', 'max', 'currency'] as const
 type Filter = (typeof FILTERS)[number]
+const isDate = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value)
 // What a day's total adds up: money that came in or went out, not money moved between your own accounts.
 const COUNTED = new Set(['expense', 'income', 'refund'])
 
@@ -53,6 +55,8 @@ export function Transactions({ book }: { book: Book }) {
   const codesAsked = (filters.currency ?? '').split(',').filter((c) => /^[A-Z]{3}$/.test(c)).join(',')
   if (codesAsked) filters.currency = codesAsked
   else delete filters.currency
+  if (filters.from && !isDate(filters.from)) delete filters.from
+  if (filters.to && !isDate(filters.to)) delete filters.to
   const [search, setSearch] = useState(filters.q ?? '')
   const [menu, setMenu] = useState<{ el: HTMLElement; which: 'account' | 'category' | 'type' | 'dates' | 'amount' } | null>(null)
   // Clear starts the date fields afresh: a half-typed date isn't in the address, so clearing it wouldn't reach them.
