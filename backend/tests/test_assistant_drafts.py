@@ -69,8 +69,9 @@ def test_drafting_saves_nothing_and_each_draft_saves_as_it_is(client, book):
     ("draft_transfer", {"amount": "5", "from_account": "Cash", "to_account": "Cash"}, "two different"),
     ("draft_transfer", {"amount": "5", "from_account": "Cash", "to_account": "Bank", "received": "6"}, "one amount"),
     ("draft_lending", {"what": "they_repaid_me", "person": "Nobody", "amount": "5", "account": "Cash"}, "nobody"),
-    ("draft_account", {"name": "Bank", "kind": "cash"}, "already exists"),
-    ("draft_person", {"name": "Cash"}, "already exists"),
+    ("draft_account", {"name": "Bank", "kind": "cash"}, "already one"),
+    ("draft_account", {"name": "BANK", "kind": "cash"}, "already one"),
+    ("draft_transaction", {"type": "expense", "amount": "5", "account": "Cash", "payee": "a\u202eb"}, "control"),
     ("draft_person", {"name": "Chi", "currency": "ZZZ"}, "no currency"),
     ("add_transaction", {}, "no such tool"),
 ])
@@ -108,3 +109,47 @@ def test_only_someone_who_can_write_the_book_gets_a_draft(client, database, book
 def test_the_definitions_name_every_tool():
     from app.domain.assistant_drafts import TOOLS, definitions
     assert [d["function"]["name"] for d in definitions()] == list(TOOLS)
+
+
+def test_two_drafts_for_one_new_person_both_save(client, book):
+    u, bid = book
+    _, lunch = draft(u, bid, "draft_lending", what="i_lent", person="Dung", amount="70000", account="Cash")
+    _, taxi = draft(u, bid, "draft_lending", what="i_lent", person="dung", amount="30000", account="Cash")
+    save(client, u, bid, lunch + taxi)
+    assert balances(client, u, bid)["Dung"] == 100_000
+    r = client.get(f"/v1/books/{bid}/contacts", headers=auth(u)).json()
+    person = next(c for c in r if c["name"] == "Dung")
+    client.patch(f"/v1/books/{bid}/contacts/{person['id']}", headers=auth(u),
+                 json={"version": person["version"], "name": "Dung B"})
+    _, again = draft(u, bid, "draft_lending", what="i_lent", person="Dung", amount="1", account="Cash")
+    assert again[0]["body"]["id"] != person["id"]
+
+
+def test_the_card_shows_what_will_be_saved(client, book):
+    u, bid = book
+    food = next(c for c in client.get(f"/v1/books/{bid}/categories", headers=auth(u)).json() if c["name"] == "Food")
+    r = client.post(f"/v1/books/{bid}/categories", headers=auth(u), json={
+        "id": str(uuid.uuid4()), "name": "Coffee", "kind": "expense", "parent_id": food["id"], "color": "#2563EB"})
+    assert r.status_code == 201, r.text
+    before = balances(client, u, bid)["Cash"]
+    _, steps = draft(u, bid, "draft_transaction", type="refund", amount="9", account="Cash", category="coffee")
+    assert steps[0]["shows"]["category"] == "Food > Coffee"
+    save(client, u, bid, steps)
+    assert balances(client, u, bid)["Cash"] == before + 9
+
+
+@pytest.mark.parametrize("what, cash, theirs", [
+    ("i_lent", -260_000, 1000), ("i_borrowed", 260_000, -1000),
+    ("they_repaid_me", 260_000, -1000), ("i_repaid_them", -260_000, 1000),
+])
+def test_lending_to_someone_in_another_currency(client, what, cash, theirs):
+    u = signed_up(client)
+    bid, _ = new_book_with_accounts(client, u)
+    _, who = draft(u, bid, "draft_person", name="Sam", currency="USD")
+    save(client, u, bid, who)
+    before = balances(client, u, bid)["Cash"]
+    _, steps = draft(u, bid, "draft_lending", what=what, person="Sam", amount="260000", account="Cash",
+                     in_their_currency="10")
+    save(client, u, bid, steps)
+    after = balances(client, u, bid)
+    assert (after["Cash"] - before, after["Sam"]) == (cash, theirs)

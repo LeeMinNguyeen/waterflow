@@ -5,6 +5,7 @@ makes saving it twice harmless. The model names accounts, categories and people;
 read runs read only as the signed-in user. Amounts arrive as written, "12.50", and become whole minor units here."""
 import json
 import logging
+import unicodedata
 import uuid
 from datetime import date
 from decimal import Decimal
@@ -12,7 +13,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -28,8 +29,24 @@ NAMES_LISTED = 30
 LIABILITIES = ("credit_card", "loan", "other_liability")
 
 Day = Annotated[date, Field(ge=date(1900, 1, 1), le=date(2200, 1, 1))]
-Words = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
-Longer = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+PEOPLE = uuid.UUID("0c5b7a9e-3f21-4d6b-9a18-7e4f2c6d1b83")
+# Controls and direction overrides: the database refuses NUL, and an override makes a confirmation read as another.
+HIDDEN = {*map(chr, range(9)), *map(chr, range(11, 32)), *map(chr, range(127, 160)), *map(chr, range(0x202A, 0x202F)),
+          *map(chr, range(0x2066, 0x206A))}
+
+
+def _plain(value: str) -> str:
+    if HIDDEN.intersection(value):
+        raise ValueError("has control characters")
+    return value
+
+
+def _same(name: str) -> str:
+    return unicodedata.normalize("NFC", name).casefold()
+
+
+Words = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100), AfterValidator(_plain)]
+Longer = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500), AfterValidator(_plain)]
 Amount = Annotated[str, Field(pattern=r"^[0-9]{1,16}(\.[0-9]{1,4})?$",
                               description="Digits, with '.' before decimals, no thousands separators: 45000 or 12.50")]
 
@@ -116,31 +133,40 @@ class Book:
                          " and kind <> 'person' order by name")
         return _one(rows, name, "account")
 
-    def category(self, name: str, kind: str) -> UUID:
+    def category(self, name: str, kind: str):
         rows = self.rows("select c.id, case when p.id is null then c.name else p.name || ' > ' || c.name end as name,"
                          " c.name as short from categories c left join categories p on p.id = c.parent_id"
                          " where c.book_id = :b and c.kind = :k and c.archived_at is null order by 2", k=kind)
-        return _one(rows, name, f"{kind} category").id
+        return _one(rows, name, f"{kind} category")
 
     def person(self, name: str):
         rows = self.rows("select c.id, c.name, a.currency from contacts c join accounts a on a.id = c.id"
-                         " where c.book_id = :b and c.archived_at is null and lower(c.name) = lower(:n)", n=name)
-        rows = [r for r in rows if r.name == name] or rows
+                         " where c.book_id = :b and c.archived_at is null")
+        rows = [r for r in rows if r.name == name] or [r for r in rows if _same(r.name) == _same(name)]
         if len(rows) > 1:
-            raise Refused("several people have that name")
+            raise Refused(f"several people match, say which: {', '.join(r.name for r in rows)}")
         return rows[0] if rows else None
 
-    def name_is_free(self, name: str) -> None:
-        # Accounts and people share names: a person has an account of the same name.
-        if self.rows("select 1 from accounts where book_id = :b and name = :n"
-                     " union all select 1 from contacts where book_id = :b and name = :n", n=name):
-            raise Refused(f"an account or person called {name!r} already exists")
+    def name_is_free(self, name: str, among: str) -> None:
+        """among: 'accounts' or 'contacts'; a person and an account may share a name."""
+        sql = {"accounts": "select name from accounts where book_id = :b and kind <> 'person'",
+               "contacts": "select name from contacts where book_id = :b"}[among]
+        if any(_same(r.name) == _same(name) for r in self.rows(sql)):
+            raise Refused(f"there is already one called {name!r}")
+
+    def new_person_id(self, name: str, currency: str) -> str:
+        """The same for every draft of one new person, so their drafts save in any order; the currency is in it
+        because a second create with an id keeps the first's currency."""
+        made = uuid.uuid5(PEOPLE, f"{self.id}:{currency}:{_same(name)}")
+        if self.rows("select 1 from contacts where book_id = :b and id = :i", i=made):     # renamed or archived since
+            made = uuid.uuid4()
+        return str(made)
 
 
 def _one(rows: list, name: str, what: str):
-    wanted = name.casefold()
-    found = ([r for r in rows if r.name == name] or [r for r in rows if r.name.casefold() == wanted]
-             or [r for r in rows if getattr(r, "short", r.name).casefold() == wanted])
+    wanted = _same(name)
+    found = ([r for r in rows if r.name == name] or [r for r in rows if _same(r.name) == wanted]
+             or [r for r in rows if _same(getattr(r, "short", r.name)) == wanted])
     if len(found) == 1:
         return found[0]
     listed = ", ".join(r.name for r in (found or rows)[:NAMES_LISTED])
@@ -161,11 +187,11 @@ def transaction(book: Book, a: Transaction) -> list[dict]:
     amount = book.minor(a.amount, account.currency)
     category = a.category and book.category(a.category, "income" if a.type == "income" else "expense")
     on = (a.date or book.today).isoformat()
-    body = {"id": str(uuid.uuid4()), "type": a.type, "occurred_on": on, "category_id": category and str(category),
+    body = {"id": str(uuid.uuid4()), "type": a.type, "occurred_on": on, "category_id": category and str(category.id),
             "payee": a.payee, "note": a.note,
             "entries": [_entry(account.id, -amount if a.type == "expense" else amount)]}
     return [_draft("transaction", body, {"type": a.type, "date": on, "amount": book.money(amount, account.currency),
-                                         "account": account.name, "category": a.category, "payee": a.payee,
+                                         "account": account.name, "category": category and category.name, "payee": a.payee,
                                          "note": a.note})]
 
 
@@ -212,11 +238,12 @@ def lending(book: Book, a: Lending) -> list[dict]:
         if a.in_their_currency is None:
             raise Refused(f"say how much that is in {currency}")
         move = _move(book, (*theirs, book.minor(a.in_their_currency, currency)), mine, a.amount, a.note, a.date)
+    move["shows"] |= {"lending": a.what, "person": name}
     return [*steps, move]
 
 
 def account(book: Book, a: Account) -> list[dict]:
-    book.name_is_free(a.name)
+    book.name_is_free(a.name, "accounts")
     currency = a.currency or book.currency
     if currency not in book.units:
         raise Refused(f"there is no currency {currency}")
@@ -229,11 +256,11 @@ def account(book: Book, a: Account) -> list[dict]:
 
 
 def person(book: Book, a: Person) -> list[dict]:
-    book.name_is_free(a.name)
+    book.name_is_free(a.name, "contacts")
     currency = a.currency or book.currency
     if currency not in book.units:
         raise Refused(f"there is no currency {currency}")
-    return [_draft("contact", {"id": str(uuid.uuid4()), "name": a.name, "currency": currency},
+    return [_draft("contact", {"id": book.new_person_id(a.name, currency), "name": a.name, "currency": currency},
                    {"name": a.name, "currency": currency})]
 
 
