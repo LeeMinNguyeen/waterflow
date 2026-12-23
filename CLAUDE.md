@@ -87,6 +87,15 @@ another, never stacked.
 - After three review-and-fix rounds, stop and report instead of fixing again. `ultra` only when the project owner
   asks.
 
+## How code is written
+
+Efficiency comes before readability: less code, fewer steps and faster code, with fewer comments and helpers that
+exist only for readers. The project owner still reviews the code and asks about what is unclear.
+
+Exception: sign-in, AI keys, money calculations and database changes stay easy to read.
+
+This covers how code is written. Every rule on tests, security and review stays as it is.
+
 ## Code comments
 
 As few as possible. Claude Code adds far too many by default, in every language, and keeps doing it after being
