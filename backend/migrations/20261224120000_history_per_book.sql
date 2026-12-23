@@ -12,6 +12,14 @@ begin
   if new.version = 1 then
     new.version := 1 + coalesce((select max(version) from transaction_history
                                   where book_id = new.book_id and transaction_id = new.id), 0);
+  -- Otherwise it's a restore. A deletion newer than the history's was never saved there, so what the history holds
+  -- is an older transaction with this id.
+  elsif exists (select 1 from audit_log a
+                 where a.book_id = new.book_id and a.table_name = 'transactions' and a.action = 'DELETE'
+                   and a.row_id = new.id::text
+                   and a.at > (select max(changed_at) from transaction_history
+                                where book_id = new.book_id and transaction_id = new.id and action = 'deleted')) then
+    raise exception 'not_found: the last deleted transaction with this id has no saved version';
   end if;
   return new;
 end $$;

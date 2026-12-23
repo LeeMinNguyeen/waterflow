@@ -554,6 +554,12 @@ def test_the_migration_renumbers_a_transaction_that_shared_an_earlier_ones_numbe
     record(100)
     assert client.delete(f"{base}/{tid}?version=1", headers=auth(u)).status_code == 204
     record(700)
+    healthy = str(uuid.uuid4())
+    assert client.post(base, headers=auth(u), json={
+        "id": healthy, "type": "expense", "occurred_on": "2026-10-05",
+        "entries": [{"account_id": accounts["Cash"], "amount": -5}]}).status_code == 201
+    assert client.delete(f"{base}/{healthy}?version=1", headers=auth(u)).status_code == 204
+    assert client.post(f"{base}/{healthy}/restore", headers=auth(u)).status_code in (200, 204)
     migration = (Path(__file__).parents[1] / "migrations/20261224120000_history_per_book.sql").read_text()
     with database.connect() as c:
         c.execute(text("alter table transactions disable trigger transactions_version,"
@@ -565,6 +571,21 @@ def test_the_migration_renumbers_a_transaction_that_shared_an_earlier_ones_numbe
         c.exec_driver_sql(migration)
         c.exec_driver_sql(migration)
     assert client.get(f"{base}/{tid}", headers=auth(u)).json()["version"] == 2
+    assert client.get(f"{base}/{healthy}", headers=auth(u)).json()["version"] == 2
     assert client.delete(f"{base}/{tid}?version=2", headers=auth(u)).status_code == 204
     assert client.post(f"{base}/{tid}/restore", headers=auth(u)).status_code in (200, 204)
     assert client.get(f"{base}/{tid}", headers=auth(u)).json()["entries"][0]["amount"] == -700
+
+
+def test_a_restore_never_brings_back_an_older_transaction_with_the_same_id(client, database):
+    u = signed_up(client)
+    bid, accounts = new_book_with_accounts(client, u)
+    tid, base = str(uuid.uuid4()), f"/v1/books/{bid}/transactions"
+    for amount, version in ((100, 1), (700, 2)):
+        assert client.post(base, headers=auth(u), json={
+            "id": tid, "type": "expense", "occurred_on": "2026-10-05",
+            "entries": [{"account_id": accounts["Cash"], "amount": -amount}]}).status_code == 201
+        assert client.delete(f"{base}/{tid}?version={version}", headers=auth(u)).status_code == 204
+    with database.connect() as c:          # as it was left when the second one's history was dropped
+        c.execute(text("delete from transaction_history where transaction_id = :t and version = 2"), {"t": tid})
+    assert client.post(f"{base}/{tid}/restore", headers=auth(u)).status_code == 404
