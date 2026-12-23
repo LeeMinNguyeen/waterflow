@@ -232,7 +232,6 @@ def transactions(db: Session, book_id: UUID, money: Money, a: Transactions) -> d
             params["categories"] = ids
             where.append("t.category_id = any (:categories)")
     # One row a transaction: the entry that left (or its only one), the other of a transfer, and the asked account's.
-    # One row a transaction: the entry that left (or its only one), the other of a transfer, and the asked account's.
     # Grouped, not joined to itself: the planner can't size these CTEs, and a nested loop over them takes minutes.
     matching = valued(" and ".join(where)) + """, m as (
   select id, type, occurred_on, occurred_time, created_at, counted_on, category_id, payee, note,

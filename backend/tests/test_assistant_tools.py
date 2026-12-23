@@ -207,6 +207,7 @@ def test_listing_an_account_with_many_rows_stays_quick(client, database):
                        " select md5(:b || i)::uuid, cast(:a as uuid), cast(:b as uuid), -1"
                        " from generate_series(1, 20000) i"), {"b": bid, "a": cash})
         c.execute(text("set session_replication_role = origin"))
+        c.execute(text("analyze transactions, entries"))
     started = time.monotonic()
     got = run(u, bid, "transactions", account="Cash")
     assert got["matching"] == 20_000 and time.monotonic() - started < 5
