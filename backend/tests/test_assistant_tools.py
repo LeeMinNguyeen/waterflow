@@ -1,4 +1,5 @@
 import json
+import time
 import uuid
 from datetime import date, timedelta
 
@@ -179,3 +180,33 @@ def test_a_slow_read_is_stopped(made, monkeypatch):
     monkeypatch.setattr(assistant_tools, "TIME_LIMIT", "100ms")
     monkeypatch.setitem(assistant_tools.TOOLS, "people", (assistant_tools.Nothing, slow, ""))
     assert run(u, bid, "people") == {"error": "the query failed"}
+
+
+def test_the_asked_accounts_side_without_a_rate_is_said(client):
+    u = signed_up(client)
+    bid = _book(client, u, currency="USD")
+    usd = _account(client, u, bid, name="Current")
+    gbp = _account(client, u, bid, currency="GBP", name="Pounds")
+    _move(client, u, bid, "transfer", [(usd, -10_000), (gbp, 9_000)])
+    [into] = run(u, bid, "transactions", account="Pounds")["totals_of_all_matching"]
+    [out] = run(u, bid, "transactions", account="Current")["totals_of_all_matching"]
+    assert (into["into_the_account"], into["left_out_for_lack_of_a_rate"]) == ("0.00 USD", 1)
+    assert (out["out_of_the_account"], out["left_out_for_lack_of_a_rate"]) == ("100.00 USD", 0)
+
+
+def test_listing_an_account_with_many_rows_stays_quick(client, database):
+    u = signed_up(client)
+    bid = _book(client, u)
+    cash = _account(client, u, bid, name="Cash")
+    with database.connect() as c:
+        c.execute(text("set session_replication_role = replica"))        # without the per-row triggers
+        c.execute(text("insert into transactions (id, book_id, type, occurred_on, created_by)"
+                       " select md5(:b || i)::uuid, cast(:b as uuid), 'expense', date '2026-10-01', :u"
+                       " from generate_series(1, 20000) i"), {"b": bid, "u": u})
+        c.execute(text("insert into entries (transaction_id, account_id, book_id, amount)"
+                       " select md5(:b || i)::uuid, cast(:a as uuid), cast(:b as uuid), -1"
+                       " from generate_series(1, 20000) i"), {"b": bid, "a": cash})
+        c.execute(text("set session_replication_role = origin"))
+    started = time.monotonic()
+    got = run(u, bid, "transactions", account="Cash")
+    assert got["matching"] == 20_000 and time.monotonic() - started < 5

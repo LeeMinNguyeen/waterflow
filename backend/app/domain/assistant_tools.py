@@ -232,15 +232,22 @@ def transactions(db: Session, book_id: UUID, money: Money, a: Transactions) -> d
             params["categories"] = ids
             where.append("t.category_id = any (:categories)")
     # One row a transaction: the entry that left (or its only one), the other of a transfer, and the asked account's.
-    matching = valued(" and ".join(where)) + """, n as (
-  select v.*, row_number() over (partition by id order by amount) as place from v
-), m as (
-  select o.*, i.account_id as to_account_id, i.amount as to_amount, i.currency as to_currency,
-         f.amount as own_amount, f.currency as own_currency, f.base_amount as own_base
-    from n o
-    left join n i on i.id = o.id and i.place = 2
-    left join v f on f.id = o.id and f.account_id = cast(:account as uuid)
-   where o.place = 1
+    # One row a transaction: the entry that left (or its only one), the other of a transfer, and the asked account's.
+    # Grouped, not joined to itself: the planner can't size these CTEs, and a nested loop over them takes minutes.
+    matching = valued(" and ".join(where)) + """, m as (
+  select id, type, occurred_on, occurred_time, created_at, counted_on, category_id, payee, note,
+         (array_agg(account_id order by amount))[1] as account_id,
+         (array_agg(account_id order by amount))[2] as to_account_id,
+         (array_agg(amount order by amount))[1] as amount,
+         (array_agg(amount order by amount))[2] as to_amount,
+         (array_agg(currency order by amount))[1] as currency,
+         (array_agg(currency order by amount))[2] as to_currency,
+         (array_agg(base_amount order by amount))[1] as base_amount,
+         max(amount) filter (where account_id = cast(:account as uuid)) as own_amount,
+         max(currency) filter (where account_id = cast(:account as uuid)) as own_currency,
+         max(base_amount) filter (where account_id = cast(:account as uuid)) as own_base
+    from v
+   group by id, type, occurred_on, occurred_time, created_at, counted_on, category_id, payee, note
 )"""
     sums = _rows(db, matching + """
         select type, count(*) as number,
@@ -248,7 +255,8 @@ def transactions(db: Session, book_id: UUID, money: Money, a: Transactions) -> d
                                  else abs(base_amount) end), 0)::bigint as total,
                coalesce(sum(own_base) filter (where own_base > 0), 0)::bigint as money_in,
                coalesce(-sum(own_base) filter (where own_base < 0), 0)::bigint as money_out,
-               count(*) filter (where base_amount is null) as not_converted
+               count(*) filter (where case when type = 'transfer' and cast(:account as uuid) is not null
+                                           then own_base is null else base_amount is null end) as not_converted
           from m group by type order by type""", **params)
     order = "abs(m.base_amount) desc nulls last, " if a.order == "largest" else ""
     rows = _rows(db, matching + f"""
