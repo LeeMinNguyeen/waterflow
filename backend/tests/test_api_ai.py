@@ -16,6 +16,9 @@ def secret(monkeypatch):
     monkeypatch.setenv("AI_SECRET", "test secret")
 
 
+SIZED = b'data: {"choices": []}\n\n'
+
+
 class Fake(BaseHTTPRequestHandler):
     mode = "tools"
     seen: list = []
@@ -30,6 +33,12 @@ class Fake(BaseHTTPRequestHandler):
         self.send_response(status)
         if status == 302:
             self.send_header("Location", "http://127.0.0.1:1/elsewhere")
+        if Fake.mode == "cut_sized":
+            self.send_header("Content-Length", str(len(SIZED)))
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(SIZED)
+            return
         self.send_header("Content-Type", "application/json" if Fake.mode == "plain" else "text/event-stream")
         self.end_headers()
         delta = {"content": "pong"} if Fake.mode == "words" else {"tool_calls": [{"function": {"name": "ping"}}]}
@@ -41,7 +50,9 @@ class Fake(BaseHTTPRequestHandler):
                 self.wfile.flush()
                 time.sleep(0.1)
         self.wfile.write(f"data: {json.dumps({'error': None, 'choices': [{'delta': delta}]})}\n\n".encode())
-        if Fake.mode != "cut":
+        if Fake.mode == "no_newline":
+            self.wfile.write(b"data: [DONE]")
+        elif Fake.mode not in ("cut", "cut_sized"):
             self.wfile.write(b"data: [DONE]\n\n")
 
     def log_message(self, *args):
@@ -236,7 +247,7 @@ def test_a_name_is_checked_by_what_it_resolves_to(monkeypatch):
 @pytest.mark.parametrize("mode,problem", [
     ("tools", None), ("words", "ai_no_tools"), ("plain", "ai_no_stream"), ("refused", "ai_key_refused"),
     ("broken", "ai_model_failed"), ("moved", "ai_model_failed"), ("cut", "ai_model_failed"),
-    ("deep", "ai_model_failed")])
+    ("deep", "ai_model_failed"), ("cut_sized", "ai_model_failed"), ("no_newline", None)])
 def test_the_test_button(client, admin, fake, mode, problem):
     Fake.mode = mode
     p = add(client, admin, fake)

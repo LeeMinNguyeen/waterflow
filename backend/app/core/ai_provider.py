@@ -50,16 +50,17 @@ def clean_address(url: str) -> str:
 
 def _lines(response: http.client.HTTPResponse, wait) -> Iterator[bytes]:
     buffer, size = b"", 0
-    while True:
+    while not response.isclosed():
         wait()
         data = response.read1(65536)
         if not data:
-            return
+            break
         size += len(data)
         if size > MAX_ANSWER:
             raise ProviderError("ai_model_failed")
         *lines, buffer = (buffer + data).split(b"\n")
         yield from lines
+    yield buffer
 
 
 def stream_chat(base_url: str, key: str | None, payload: dict, seconds: float = 300) -> Iterator[dict]:
