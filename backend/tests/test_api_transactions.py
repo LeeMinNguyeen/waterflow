@@ -443,3 +443,46 @@ def test_who_saved_each_transaction_is_named_everywhere_it_shows(client, databas
             c.execute(text("update users set username = null, display_name = null, deleted_at = now() - cast(:ago as interval)"
                            " where username = :n"), {"n": names[k], "ago": ago})
     assert named() == ("Deleted user 1", "Deleted user 2", me, "Deleted user 2", "Deleted user 2", "Deleted user 2")
+
+
+def test_an_id_used_in_another_book_still_gets_its_own_history(client):
+    first, second = signed_up(client), signed_up(client)
+    books = {u: new_book_with_accounts(client, u) for u in (first, second)}
+    tid = str(uuid.uuid4())
+
+    def path(u, tail=""):
+        return f"/v1/books/{books[u][0]}/transactions{tail}"
+
+    def add(u, amount):
+        r = client.post(path(u), headers=auth(u), json={
+            "id": tid, "type": "expense", "occurred_on": "2026-10-05",
+            "entries": [{"account_id": books[u][1]["Cash"], "amount": -amount}]})
+        assert r.status_code == 201, r.text
+
+    def edit(u, note, version):
+        t = client.get(path(u, f"/{tid}"), headers=auth(u)).json()
+        r = client.put(path(u, f"/{tid}"), headers=auth(u), json={
+            "type": "expense", "occurred_on": "2026-10-05", "note": note, "version": version,
+            "entries": t["entries"]})
+        assert r.status_code == 200, r.text
+
+    def delete(u, version):
+        assert client.delete(path(u, f"/{tid}?version={version}"), headers=auth(u)).status_code == 204
+
+    def history(u):
+        r = client.get(path(u, f"/{tid}/history"), headers=auth(u))
+        return [(h["version"], h["action"]) for h in r.json()] if r.status_code == 200 else r.status_code
+
+    add(first, 100)
+    edit(first, "theirs", 1)
+    delete(first, 2)
+
+    add(second, 700)
+    edit(second, "mine", 1)
+    assert history(second) == [(1, "created"), (2, "edited")]
+    delete(second, 2)
+    assert [t["id"] for t in client.get(path(second, "/deleted"), headers=auth(second)).json()] == [tid]
+    assert client.post(path(second, f"/{tid}/restore"), headers=auth(second)).status_code in (200, 204)
+    assert client.get(path(second, f"/{tid}"), headers=auth(second)).json()["note"] == "mine"
+    assert history(second) == [(1, "created"), (2, "edited"), (2, "deleted"), (3, "restored")]
+    assert history(first) == [(1, "created"), (2, "edited"), (2, "deleted")]
