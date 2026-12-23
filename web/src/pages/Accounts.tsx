@@ -29,6 +29,7 @@ import { Fragment, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { useErrorText } from '../components/errors'
+import { useAiMark } from '../lib/aiMark'
 import { send, type Account, type AccountKind, type Book } from '../lib/api'
 import { groupByKind, type AccountGroup } from '../lib/accounts'
 import { currencyLabel } from '../lib/labels'
@@ -42,6 +43,7 @@ import { Stat } from '../components/Stat'
 // lead to its transactions.
 export function Accounts({ book }: { book: Book }) {
   const { t } = useTranslation()
+  const aiMark = useAiMark()
   const errorText = useErrorText()
   const qc = useQueryClient()
   const [showArchived, setShowArchived] = useState(false)
@@ -115,7 +117,7 @@ export function Accounts({ book }: { book: Book }) {
         {a.converted_balance == null ? t('dash.noRate') : <>≈ <Money amount={a.converted_balance} currency={book.base_currency} kind="balance" quiet /></>}
       </Typography>
     )
-  const meta = (a: Account) => [t(`accounts.kinds.${a.kind}`), a.last4 && `•••• ${a.last4}`, !a.in_net_worth && t('accounts.notInNetWorth')]
+  const meta = (a: Account) => [t(`accounts.kinds.${a.kind}`), a.last4 && `•••• ${a.last4}`, !a.in_net_worth && t('accounts.notInNetWorth'), aiMark(a)]
     .filter(Boolean).join(' · ')
   const dim = (a: Account) => (a.in_net_worth && !a.archived_at ? 1 : 0.55)
 

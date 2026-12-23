@@ -889,5 +889,9 @@
       "layout_phone": "Bố cục điện thoại",
       "layout_desktop": "Bố cục máy tính"
     }
+  },
+  "assistant": {
+    "addedByAi": "AI thêm cho {{name}}",
+    "editedByAi": "AI sửa cho {{name}}"
   }
 }
