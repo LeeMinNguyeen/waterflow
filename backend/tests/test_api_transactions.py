@@ -505,3 +505,66 @@ def test_the_migration_gives_an_affected_transaction_its_history_back(client, da
     assert [(h["version"], h["action"], h["entries"][0]["amount"]) for h in history] == [(1, "created", -700)]
     assert client.delete(f"{path}/{tid}?version=1", headers=auth(u)).status_code == 204
     assert client.post(f"{path}/{tid}/restore", headers=auth(u)).status_code in (200, 204)
+
+
+def test_an_id_used_again_after_deletion_keeps_its_own_history(client):
+    """As Pay does: a loan's installment fee has a fixed id, so deleting it and paying again sends the same one."""
+    u = signed_up(client)
+    bid, _ = new_book_with_accounts(client, u)
+    base, loan = f"/v1/books/{bid}", str(uuid.uuid4())
+    assert client.post(f"{base}/accounts", headers=auth(u), json={
+        "id": loan, "name": "Phone", "kind": "loan", "opening_balance": -12_000_000, "opened_on": "2026-10-01",
+        "installment": 1_000_000, "payment_due_day": 15, "installment_fee": 240_000}).status_code == 201
+
+    def offered():
+        return client.get(f"{base}/accounts/{loan}/bill", headers=auth(u)).json()["fee_transaction_id"]
+
+    def record(tid, amount):
+        r = client.post(f"{base}/transactions", headers=auth(u), json={
+            "id": tid, "type": "expense", "occurred_on": "2026-10-20",
+            "entries": [{"account_id": loan, "amount": -amount}]})
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    tid = offered()
+    path = f"{base}/transactions/{tid}"
+    record(tid, 240_000)
+    assert client.delete(f"{path}?version=1", headers=auth(u)).status_code == 204
+    assert offered() == tid
+    again = record(tid, 100_000)
+    assert again["version"] == 2
+    assert client.delete(f"{path}?version=2", headers=auth(u)).status_code == 204
+    assert client.post(f"{path}/restore", headers=auth(u)).status_code in (200, 204)
+    assert client.get(path, headers=auth(u)).json()["entries"][0]["amount"] == -100_000
+    history = client.get(f"{path}/history", headers=auth(u)).json()
+    assert [(h["version"], h["action"]) for h in history] == [
+        (1, "created"), (1, "deleted"), (2, "created"), (2, "deleted"), (3, "restored")]
+
+
+def test_the_migration_renumbers_a_transaction_that_shared_an_earlier_ones_numbers(client, database):
+    u = signed_up(client)
+    bid, accounts = new_book_with_accounts(client, u)
+    tid, base = str(uuid.uuid4()), f"/v1/books/{bid}/transactions"
+
+    def record(amount):
+        assert client.post(base, headers=auth(u), json={
+            "id": tid, "type": "expense", "occurred_on": "2026-10-05",
+            "entries": [{"account_id": accounts["Cash"], "amount": -amount}]}).status_code == 201
+
+    record(100)
+    assert client.delete(f"{base}/{tid}?version=1", headers=auth(u)).status_code == 204
+    record(700)
+    migration = (Path(__file__).parents[1] / "migrations/20261224120000_history_per_book.sql").read_text()
+    with database.connect() as c:
+        c.execute(text("alter table transactions disable trigger transactions_version,"
+                       " disable trigger transactions_history"))
+        c.execute(text("update transactions set version = 1 where id = :t"), {"t": tid})
+        c.execute(text("alter table transactions enable trigger transactions_version,"
+                       " enable trigger transactions_history"))
+        c.execute(text("delete from transaction_history where transaction_id = :t and version = 2"), {"t": tid})
+        c.exec_driver_sql(migration)
+        c.exec_driver_sql(migration)
+    assert client.get(f"{base}/{tid}", headers=auth(u)).json()["version"] == 2
+    assert client.delete(f"{base}/{tid}?version=2", headers=auth(u)).status_code == 204
+    assert client.post(f"{base}/{tid}/restore", headers=auth(u)).status_code in (200, 204)
+    assert client.get(f"{base}/{tid}", headers=auth(u)).json()["entries"][0]["amount"] == -700
