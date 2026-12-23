@@ -17,6 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from app.api.models import CurrencyCode
+from app.api.routes.v1.accounts import opening_balance_id
 from app.api.routes.v1.books import get_book
 from app.core.db import user_session
 from app.domain import assistant_edits
@@ -139,12 +140,16 @@ def account(book: Book, a: Account) -> list[dict]:
         raise Refused(f"there is no currency {currency}")
     held = book.minor(a.balance, currency) if a.balance and Decimal(a.balance) else 0
     opening = -held if a.kind in LIABILITIES else held
-    body = {"id": str(uuid.uuid4()), "name": a.name, "kind": a.kind, "currency": currency,
-            "opening_balance": opening or None, "opened_on": book.today.isoformat(),
-            "note": book.marked("added", None)}
-    return [draft("account", body, {"name": a.name, "kind": a.kind, "currency": currency,
-                                     "balance": book.money(opening, currency),
-                                     "note": body["note"]})]
+    made, note, on = uuid.uuid4(), book.marked("added", None), book.today.isoformat()
+    shows = {"name": a.name, "kind": a.kind, "currency": currency, "balance": book.money(opening, currency), "note": note}
+    steps = [draft("account", {"id": str(made), "name": a.name, "kind": a.kind, "currency": currency, "note": note}, shows)]
+    if opening:
+        # Saved as its own step, not by the account route, so it carries the note too.
+        body = {"id": str(opening_balance_id(made)), "type": "opening_balance", "occurred_on": on, "note": note,
+                "entries": [entry(made, opening)]}
+        steps.append(draft("transaction", body, {"type": "opening_balance", "date": on, "account": a.name,
+                                                 "amount": book.money(opening, currency), "note": note}))
+    return steps
 
 
 def person(book: Book, a: Person) -> list[dict]:

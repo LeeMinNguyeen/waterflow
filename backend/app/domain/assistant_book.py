@@ -1,4 +1,5 @@
 """What the drafting tools share: argument types, the book's names, money as written and the AI note."""
+import re
 import unicodedata
 import uuid
 from datetime import date
@@ -19,9 +20,28 @@ MARKS = {"en": {"added": "Added by AI for ", "edited": "Edited by AI for "},
          "vi": {"added": "AI thêm cho ", "edited": "AI sửa cho "}}
 ALL_MARKS = tuple(m for by_language in MARKS.values() for m in by_language.values())
 EDIT_MARKS = tuple(by_language["edited"] for by_language in MARKS.values())
-NAMES_LISTED = 30
-LIABILITIES = ("credit_card", "loan", "other_liability")
+# A mark and its username, then whatever a person typed after it.
+MARKED = re.compile(f"({'|'.join(map(re.escape, ALL_MARKS))})([a-z0-9][a-z0-9_.]{{2,29}})(.*)", re.DOTALL)
 
+
+def _looks(value: str) -> str:
+    """As it reads: no invisible characters, one kind of space."""
+    value = unicodedata.normalize("NFKC", value)
+    return " ".join("".join(c for c in value if unicodedata.category(c) != "Cf").split()).casefold()
+
+
+def _split(note: str) -> tuple[list[str], list[tuple[str, str]]]:
+    """A note as the person's own parts and its marks, (mark, mark with username)."""
+    own, marks = [], []
+    for part in note.split(SEPARATOR) if note else []:
+        found = MARKED.fullmatch(part)
+        if found:
+            marks.append((found[1], found[1] + found[2]))
+            part = found[3].strip()
+        if part:
+            own.append(part)
+    return own, marks
+NAMES_LISTED = 30
 Day = Annotated[date, Field(ge=date(1900, 1, 1), le=date(2200, 1, 1))]
 PEOPLE = uuid.UUID("0c5b7a9e-3f21-4d6b-9a18-7e4f2c6d1b83")
 # Controls and direction overrides: the database refuses NUL, and an override makes a confirmation read as another.
@@ -65,12 +85,13 @@ class Book:
 
     def marked(self, what: str, written: str | None, kept: str | None = None) -> str:
         """written: the model's note, None to keep the record's own (kept). what: 'added' or 'edited'."""
-        if written and any(mark.casefold() in written.casefold() for mark in ALL_MARKS):
+        if written and any(_looks(mark) in _looks(written) for mark in ALL_MARKS):
             raise Refused("leave the AI mark out of the note: it is added for you")
-        before = (kept or "").split(SEPARATOR) if kept else []
-        marks = [p for p in before if p.startswith(ALL_MARKS) and not p.startswith(EDIT_MARKS)]
-        own = [p for p in before if not p.startswith(ALL_MARKS)] if written is None else [written]
-        note = SEPARATOR.join([p for p in own if p] + marks + [self.marks[what] + self.username])
+        own, marks = _split(kept or "")
+        if written is not None:
+            own = [written] if written else []
+        kept_marks = [whole for mark, whole in marks if mark not in EDIT_MARKS]
+        note = SEPARATOR.join(own + kept_marks + [self.marks[what] + self.username])
         if len(note) > NOTE_LIMIT:
             raise Refused("the note is too long to add the AI mark: it needs to be shorter")
         return note

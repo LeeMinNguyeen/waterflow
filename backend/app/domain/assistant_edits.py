@@ -36,12 +36,12 @@ class PersonEdit(Arguments):
 
 FIND = """
 select t.id, t.type::text as type, t.occurred_on, t.occurred_time, t.posted_on, t.counted_on, t.category_id, t.payee,
-       t.note, t.version, c.name as category,
+       t.note, t.version, case when up.id is null then c.name else up.name || ' > ' || c.name end as category,
        exists (select 1 from installment_plans p where p.transaction_id = t.id) as installments,
        (select jsonb_agg(jsonb_build_object('account_id', e.account_id, 'amount', e.amount, 'account', a.name,
                                             'currency', a.currency) order by e.amount)
           from entries e join accounts a on a.id = e.account_id where e.transaction_id = t.id) as entries
-  from transactions t left join categories c on c.id = t.category_id
+  from transactions t left join categories c on c.id = t.category_id left join categories up on up.id = c.parent_id
  where t.book_id = :b and t.occurred_on = :d and t.type in ('expense', 'income', 'refund', 'transfer')
    and exists (select 1 from entries e join accounts a on a.id = e.account_id join currencies u on u.code = a.currency
                 where e.transaction_id = t.id and u.minor_unit >= :decimals

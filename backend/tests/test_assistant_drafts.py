@@ -49,6 +49,7 @@ def test_drafting_saves_nothing_and_each_draft_saves_as_it_is(client, book):
     _, card = draft(u, bid, "draft_account", name="Visa", kind="credit_card", balance="300000")
     _, lent = draft(u, bid, "draft_lending", what="i_lent", person="An", amount="70000", account="Cash")
     assert [s["create"] for s in lent] == ["contact", "transaction"]
+    assert [s["create"] for s in card] == ["account", "transaction"]
     assert balances(client, u, bid) == before
 
     for steps in (spent, paid, moved, card, lent, lent):              # a draft sent twice is saved once
@@ -237,3 +238,27 @@ def test_two_that_look_alike_are_not_guessed_between(client):
     assert steps == [] and "several transactions match" in answer["error"]
     _, steps = draft(u, bid, "draft_transaction_edit", account="bank", **which)
     assert steps[0]["body"]["entries"][0]["amount"] == -20
+
+
+def test_text_after_a_mark_is_kept_and_an_opening_balance_is_marked(client):
+    u = signed_up(client, name="otto")
+    bid, _ = new_book_with_accounts(client, u)
+    _, steps = draft(u, bid, "draft_account", name="Visa", kind="credit_card", balance="300")
+    assert [s["create"] for s in steps] == ["account", "transaction"]
+    save(client, u, bid, steps + steps)
+    opening = next(t for t in listed(client, u, bid) if t["entries"][0]["amount"] == -300)
+    assert (opening["type"], opening["note"]) == ("opening_balance", "Added by AI for otto")
+
+    r = client.post(f"/v1/books/{bid}/transactions", headers=auth(u), json={
+        "id": str(uuid.uuid4()), "type": "expense", "occurred_on": "2026-10-08",
+        "note": "lunch · Edited by AI for bob - Tom still owes half",
+        "entries": [{"account_id": steps[0]["body"]["id"], "amount": -80}]})
+    assert r.status_code == 201, r.text
+    _, edit = draft(u, bid, "draft_transaction_edit", date="2026-10-08", amount="80", new_payee="Pho")
+    assert edit[0]["body"]["note"] == "lunch · - Tom still owes half · Edited by AI for otto"
+
+
+@pytest.mark.parametrize("forged", ["Added by\u00a0AI for bob", "Added by  AI for bob", "Ad\u200bded by AI for bob"])
+def test_a_mark_cannot_be_passed_off_with_other_characters(book, forged):
+    answer, steps = draft(*book, "draft_transaction", type="expense", amount="5", account="Cash", note=forged)
+    assert steps == [] and "added for you" in answer["error"]
