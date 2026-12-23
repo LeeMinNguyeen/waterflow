@@ -1,11 +1,13 @@
 """The database's side of AI apps reading books: who may approve, the codes and tokens, and what ends them."""
 import hashlib
+import threading
 import uuid
 
 import pytest
 from sqlalchemy import text
 
 from test_schema import new_book, new_user, q, refused, run, share
+from test_schema import session as session_of
 
 RESOURCE = "https://money.example.com/v1/mcp"
 BACK = "https://app.example.com/callback"
@@ -157,7 +159,7 @@ def test_a_refresh_token_works_once(database):
     assert session(first) is None and session(a2) == user
     assert not refresh_with(client, refresh, "a3", "r3")           # asked twice: refused, still connected
     assert session(a2) == user
-    owner_sql(database, "update mcp_connections set refreshed_at = now() - interval '2 minutes' where id = :i",
+    owner_sql(database, "update mcp_used_refresh set used_at = now() - interval '2 minutes' where connection_id = :i",
               i=connection)
     assert not refresh_with(client, refresh, "a3", "r3")           # replayed later: someone else has it
     assert session(a2) is None and connections(database, user) == 0
@@ -229,3 +231,69 @@ def test_the_purge_removes_what_is_left_over(database):
     owner_sql(database, "select purge_mcp()")
     assert connections(database, user) == 0
     assert owner_sql(database, "select count(*) from mcp_clients where id in (:a, :b)", a=client, b=unused) == [(0,)]
+
+
+@pytest.mark.parametrize("missing", ["client", "redirect", "challenge"])
+def test_a_missing_value_is_refused(missing):
+    user, (book,) = setup("null")
+    client = register()
+    approve(user, client, [book], code := uuid.uuid4().hex)
+    given = {"client": client, "redirect": BACK, "challenge": "challenge"} | {missing: None}
+    assert not call(None, "select mcp_exchange_code(:code, :c, :r, :ch, null, :a, :f)", code=h(code),
+                    c=given["client"], r=given["redirect"], ch=given["challenge"], a=h(code + "a"), f=h(code + "r"))
+
+
+def test_a_token_needs_its_server_named():
+    *_, access, _ = connected("noresource")
+    assert session(access, None) is None
+
+
+def test_an_old_refresh_token_ends_the_connection_after_later_rotations(database):
+    user, _, client, connection, _, first = connected("twotimes")
+    second, third = uuid.uuid4().hex, uuid.uuid4().hex
+    assert refresh_with(client, first, uuid.uuid4().hex, second)
+    assert refresh_with(client, second, uuid.uuid4().hex, third)
+    owner_sql(database, "update mcp_used_refresh set used_at = now() - interval '1 hour' where connection_id = :i",
+              i=connection)
+    assert not refresh_with(client, first, "a4", "r4")
+    assert connections(database, user) == 0
+
+
+def test_a_password_change_ends_connections(database):
+    user, *_ = connected("password")
+    owner_sql(database, "insert into local_credentials (user_id, password_hash) values (:u, 'a')"
+                        " on conflict (user_id) do nothing", u=user)
+    owner_sql(database, "update local_credentials set password_hash = 'b' where user_id = :u", u=user)
+    assert connections(database, user) == 0
+
+
+@pytest.mark.parametrize("revoke", ["book", "reset", "disable"])
+def test_a_revocation_during_an_approval_waits_and_wins(database, revoke):
+    user, (book,) = setup(f"race_{revoke}")
+    client = register()
+    if revoke == "reset":
+        owner_sql(database, "insert into password_resets (token_sha256, user_id, expires_at)"
+                            " values (:t, :u, now() + interval '1 day')", t=h(str(user)), u=user)
+    done = threading.Event()
+
+    def revoking():
+        if revoke == "book":
+            run(user, "select set_book_mcp(:b, false, false)", b=book)
+        elif revoke == "reset":
+            owner_sql(database, "update password_resets set used_at = now() where user_id = :u", u=user)
+        else:
+            owner_sql(database, "update users set disabled_at = now() where id = :u", u=user)
+        done.set()
+
+    other = threading.Thread(target=revoking)
+    with session_of(user) as s:
+        s.execute(text(APPROVE), dict(c=client, r=BACK, res=RESOURCE, code=h(uuid.uuid4().hex), ch="x", books=[book]))
+        other.start()
+        assert not done.wait(0.5)
+    other.join(10)
+    assert done.is_set()
+    assert owner_sql(database, "select count(*) from mcp_connection_books where user_id = :u", u=user) == [(0,)]
+
+
+def test_an_app_cannot_register_an_empty_address():
+    assert refused(uuid.uuid4(), "select mcp_register_client('x', array['https://a.example/cb', null])") == "CheckViolation"
