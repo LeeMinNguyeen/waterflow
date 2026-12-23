@@ -48,8 +48,7 @@ export function DraftCard({ bookId, chatId, draft, canSave, onChanged }: {
 
   const made = draft.records.filter((r) => r.type === 'transaction')
   const gone = (made.length ? made : draft.records).every((r) => r.gone)
-  // Accounts can only be closed, not deleted, so a draft that made one has no Undo.
-  const undoable = canSave && draft.auto && !gone && draft.records.every((r) => r.type !== 'account')
+  const undoable = canSave && draft.auto && !gone
 
   async function act(fn: () => Promise<unknown>) {
     setBusy(true)

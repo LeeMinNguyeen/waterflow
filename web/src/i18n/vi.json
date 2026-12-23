@@ -907,7 +907,7 @@
     "disclaimer": "AI có thể mắc lỗi. Đừng xem câu trả lời là lời khuyên tài chính.",
     "used": "Đã dùng {{used}}/{{limit}} câu hỏi tháng này bằng khoá của máy chủ",
     "autoSave": "Lưu bản ghi mới không cần hỏi",
-    "autoSaveHint": "Chỉ áp dụng cho bạn, trong sổ này. Sửa bản ghi có sẵn luôn hỏi trước, và trong sổ dùng chung có thể hỏi lại.",
+    "autoSaveHint": "Chỉ áp dụng cho bạn, trong sổ này. Tài khoản mới và việc sửa bản ghi có sẵn luôn hỏi trước, và trong sổ dùng chung có thể hỏi lại.",
     "answering": "Đang trả lời",
     "save": "Lưu",
     "saved": "Đã lưu",

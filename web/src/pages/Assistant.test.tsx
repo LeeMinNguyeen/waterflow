@@ -147,13 +147,11 @@ describe('Assistant', () => {
     expect(api.writes()).toHaveLength(1)
   })
 
-  it('offers no Undo on a new account, and says when a record was removed', async () => {
-    const account = draft({ id: 'd2', saved_at: 'x', auto: true, steps: [{ name: 'MoMo', kind: 'ewallet', currency: 'VND', balance: '0 VND' }], records: [{ type: 'account', id: 'a1', gone: false }] })
+  it('says when an automatically saved record was removed', async () => {
     const removed = draft({ saved_at: 'x', auto: true, records: [{ type: 'transaction', id: 't1', gone: true }] })
-    fakeApi(routes({ [`GET ${base}/chats/c1`]: reply([account, removed]) }))
+    fakeApi(routes({ [`GET ${base}/chats/c1`]: reply([removed]) }))
     await renderApp(<Assistant book={book} />, { route: '/?chat=c1' })
     expect(await screen.findByText('Saved, removed since')).toBeInTheDocument()
-    expect(screen.getByText('Saved without asking')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
   })
 
