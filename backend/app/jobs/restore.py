@@ -280,10 +280,12 @@ def _apply(url: str, path: str, purged: Path | None, purge_log: str, sign_out: b
     if sign_out:
         _sign_everyone_out(url)
     if purged and purged.exists():
-        have = set(Path(purge_log).read_text().split("\n")) if os.path.exists(purge_log) else set()
+        kept = Path(purge_log).read_text() if os.path.exists(purge_log) else ""
+        have = set(kept.split("\n"))
         lines = [x for x in dict.fromkeys(map(_purged_line, purged.read_text(errors="replace").split("\n"))) if x and x not in have]
         if lines:
-            users.append_own(Path(purge_log), "\n".join(lines) + "\n")
+            unfinished = "\n" if kept and not kept.endswith("\n") else ""      # a list edited by hand
+            users.append_own(Path(purge_log), unfinished + "\n".join(lines) + "\n")
     _repurge(url, purge_log)
 
 

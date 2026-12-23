@@ -311,6 +311,17 @@ def test_a_restore_adds_only_the_purged_accounts_the_server_lacks(live, tmp_path
     assert (backups / "purged_accounts.jsonl").read_text() == known + "\n" + new + "\n"
 
 
+def test_a_restore_keeps_a_list_without_a_final_newline_readable(live, tmp_path):
+    from app.jobs import restore as web_restore
+    name, dump = live
+    known = json.dumps({"user_id": str(uuid.uuid4()), "purged_at": "2026-10-20T00:00:00Z"})
+    new = json.dumps({"user_id": str(uuid.uuid4()), "purged_at": "2026-10-21T00:00:00Z"})
+    backups = requested(tmp_path, dump.read_bytes(), new + "\n")
+    (backups / "purged_accounts.jsonl").write_text(known)
+    assert web_restore.restore_if_requested(libpq_url(name), str(backups)) == "done"
+    assert (backups / "purged_accounts.jsonl").read_text() == known + "\n" + new + "\n"
+
+
 def test_a_request_that_is_a_link_is_not_followed(live, tmp_path):
     """The API leaves the request in a folder it can write: a link there in place of a backup is refused, and what it
     points at is never read or touched."""
