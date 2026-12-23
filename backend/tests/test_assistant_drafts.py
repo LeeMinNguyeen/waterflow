@@ -122,7 +122,10 @@ def test_two_drafts_for_one_new_person_both_save(client, book):
     client.patch(f"/v1/books/{bid}/contacts/{person['id']}", headers=auth(u),
                  json={"version": person["version"], "name": "Dung B"})
     _, again = draft(u, bid, "draft_lending", what="i_lent", person="Dung", amount="1", account="Cash")
-    assert again[0]["body"]["id"] != person["id"]
+    _, more = draft(u, bid, "draft_lending", what="i_lent", person="Dung", amount="2", account="Cash")
+    assert again[0]["body"]["id"] == more[0]["body"]["id"] != person["id"]
+    save(client, u, bid, again + more)
+    assert (balances(client, u, bid)["Dung"], balances(client, u, bid)["Dung B"]) == (3, 100_000)
 
 
 def test_the_card_shows_what_will_be_saved(client, book):

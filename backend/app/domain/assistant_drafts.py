@@ -157,9 +157,10 @@ class Book:
     def new_person_id(self, name: str, currency: str) -> str:
         """The same for every draft of one new person, so their drafts save in any order; the currency is in it
         because a second create with an id keeps the first's currency."""
-        made = uuid.uuid5(PEOPLE, f"{self.id}:{currency}:{_same(name)}")
-        if self.rows("select 1 from contacts where book_id = :b and id = :i", i=made):     # renamed or archived since
-            made = uuid.uuid4()
+        key = f"{self.id}:{currency}:{_same(name)}"
+        made, n = uuid.uuid5(PEOPLE, key), 0
+        while self.rows("select 1 from contacts where book_id = :b and id = :i", i=made):  # a renamed person's
+            made, n = uuid.uuid5(PEOPLE, f"{key}:{n}"), n + 1
         return str(made)
 
 
