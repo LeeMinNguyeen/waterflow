@@ -433,3 +433,51 @@ def test_monthly_interest_rounds_half_up_in_whole_units():
     assert monthly_interest(60_000, 1) == 1                         # 0.5 rounds up
     assert monthly_interest(10_000_000, 1_200) == 100_000
     assert monthly_interest(9_007_199_254_740_993, 1_200) == 90_071_992_547_410   # exact past 2**53
+
+
+def test_the_overview_reads_all_the_bills_at_once(client):
+    from datetime import date, timedelta
+
+    from sqlalchemy import event
+
+    from app.core import db
+
+    u = signed_up(client)
+    bid = _book(client, u)
+    old = (date.today() - timedelta(days=70)).isoformat()
+    cash = _account(client, u, bid)
+    cards = [_account(client, u, bid, "credit_card", opening_balance=-owed, opened_on=old, **days)
+             for owed, days in ((300_000, {"statement_day": 5, "payment_due_day": 20}),
+                                (500_000, {"statement_day": 25, "payment_due_day": 10}),
+                                (700_000, {}))]
+    loan = _account(client, u, bid, "loan", opening_balance=-2_000_000, opened_on=old, installment=500_000,
+                    payment_due_day=15, installment_fee=1_000, interest_rate_bp=1_200)
+    spent = _expense(client, u, bid, cards[0], 120_000, old)
+    r = client.post(f"/v1/books/{bid}/installments", headers=auth(u), json={
+        "id": str(uuid.uuid4()), "transaction_id": spent["id"], "months": 6, "fee": 600, "fee_split": True})
+    assert r.status_code == 201, r.text
+    paid = client.post(f"/v1/books/{bid}/transactions", headers=auth(u), json={
+        "id": str(uuid.uuid4()), "type": "transfer", "occurred_on": date.today().isoformat(),
+        "entries": [{"account_id": cash, "amount": -1_000}, {"account_id": cards[1], "amount": 1_000}]})
+    assert paid.status_code == 201, paid.text
+
+    statements = []
+
+    def count(*args):
+        statements.append(args[2])
+
+    event.listen(db.engine, "before_cursor_execute", count)
+    try:
+        answer = client.get(f"/v1/books/{bid}/dashboard", headers=auth(u))
+    finally:
+        event.remove(db.engine, "before_cursor_execute", count)
+    assert answer.status_code == 200, answer.text
+    assert len(statements) <= 15, statements
+
+    one_by_one = [b for a in (*cards, loan)
+                  for b in client.get(f"/v1/books/{bid}/accounts/{a}/bills", headers=auth(u)).json()]
+    shown = sorted((i["account_id"], i["due_on"], i["amount"]) for i in answer.json()["upcoming"] if i["kind"] != "recurring")
+    until = (date.today() + timedelta(days=14)).isoformat()
+    assert shown == sorted((a, b["due_on"], b["remaining"]) for a in (*cards, loan)
+                           for b in client.get(f"/v1/books/{bid}/accounts/{a}/bills", headers=auth(u)).json()
+                           if not b["statement_open"] and b["remaining"] > 0 and b["due_on"] <= until)
