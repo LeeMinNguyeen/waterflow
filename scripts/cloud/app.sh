@@ -1,5 +1,5 @@
 #!/bin/bash
-# app.sh start|stop|reset   The server from this checkout on port 8000, daily jobs off.      A fresh database
+# app.sh start|stop|reset   The server from this checkout on port 8000, daily jobs off. A fresh database
 #                           gets the made-up data of waterflow-docs/testdata/seed.py when that repo is present, with
 #                           the clock 15 days back; otherwise a test admin and an empty book. The admin's password is
 #                           in $STATE/admin.password. WF_FAKETIME=-3d picks another offset, WF_FAKETIME= real time.
@@ -27,7 +27,9 @@ stop() {
 
 start() {
   stop
-  "$REPO/scripts/cloud/setup.sh" >"$STATE/setup.log" 2>&1 || { cat "$STATE/setup.log" >&2; exit 1; }
+  local log; log=$(mktemp)
+  "$REPO/scripts/cloud/setup.sh" >"$log" 2>&1 || { cat "$log" >&2; exit 1; }
+  rm -f "$log"
   if curl -fs "$URL/v1/instance" >/dev/null 2>&1; then echo "app.sh: port 8000 is already in use" >&2; exit 1; fi
   # restarted so that WF_FAKETIME, set or unset, applies to it
   "$REPO/scripts/cloud/pg.sh" stop "$DEV_PORT"

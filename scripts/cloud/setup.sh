@@ -20,7 +20,7 @@ if [ "$(id -u)" = 0 ] && ! id "$WF_USER" >/dev/null 2>&1; then
 fi
 mkdir -p "$WF_HOME/home" "$WF_HOME/data"
 install -d -m 700 "$STATE"
-[ "$(id -u)" != 0 ] || chown "$WF_USER:$WF_USER" "$WF_HOME/home" "$WF_HOME/data"
+[ "$(id -u)" != 0 ] || { chown root:root "$STATE"; chown "$WF_USER:$WF_USER" "$WF_HOME/home" "$WF_HOME/data"; }
 as_dev test -r "$REPO/backend/requirements.txt" ||
   { echo "setup.sh: $WF_USER can't read $REPO: clone it outside private folders such as /root" >&2; exit 1; }
 
