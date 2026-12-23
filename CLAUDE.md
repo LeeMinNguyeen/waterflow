@@ -40,6 +40,16 @@ docker compose down -v                  # stop and DELETE the local database, se
 
 Faster loops: `backend/CLAUDE.md` (pytest, uvicorn --reload) and `web/CLAUDE.md` (Vite, proxied to the API).
 
+Claude Code cloud sessions set themselves up (`.claude/hooks/session-start.sh`, no Docker):
+
+```bash
+scripts/cloud/setup.sh                  # what the hook runs: Python 3.14, PostgreSQL 17, web/dist
+scripts/cloud/test.sh                   # the backend suite on four throwaway clusters (or any pytest arguments)
+scripts/cloud/app.sh start              # http://127.0.0.1:8000 with a test admin; stop with app.sh stop
+node scripts/cloud/browser-check.mjs    # sign-in and screenshots: 1280 and 390, light and dark, en and vi
+scripts/cloud/llm.sh start              # optional local model for AI provider checks
+```
+
 ## Rules
 
 - **Operators run this, not us.** Anything that needs a manual step, an account somewhere, or reading our docs

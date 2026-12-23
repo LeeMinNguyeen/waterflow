@@ -1,0 +1,49 @@
+#!/bin/bash
+# app.sh start|stop   The server from this checkout on http://127.0.0.1:8000, daily jobs off, with a test admin
+#                     whose password is generated on first start ($STATE/admin.password).
+#                     WF_FAKETIME=-15d moves the clock of the app and its database (stop first).
+set -euo pipefail
+. "$(dirname "$0")/env.sh"
+URL=http://127.0.0.1:8000
+
+stop() {
+  if [ -f "$STATE/app.pid" ]; then
+    local pid; pid=$(cat "$STATE/app.pid")
+    # the pid is a process group of its own; check it is still ours before signalling it
+    if grep -qa app.launch "/proc/$pid/cmdline" 2>/dev/null; then
+      kill -TERM -- "-$pid" 2>/dev/null || true
+      for _ in $(seq 50); do kill -0 -- "-$pid" 2>/dev/null || break; sleep 0.2; done
+    fi
+    rm -f "$STATE/app.pid"
+  fi
+}
+
+start() {
+  stop
+  "$REPO/scripts/cloud/setup.sh" >/dev/null
+  "$REPO/scripts/cloud/pg.sh" start "$DEV_PORT"
+  if curl -fs "$URL/v1/instance" >/dev/null 2>&1; then echo "app.sh: port 8000 is already in use" >&2; exit 1; fi
+  as_dev mkdir -p "$STATE/secrets" "$STATE/backups"
+  local faked; mapfile -t faked < <(faketime_env)
+  cd "$REPO/backend"
+  # the password is ignored (trust auth); the launcher needs one to derive logins that a later branch adds
+  as_dev "${faked[@]}" \
+    ADMIN_DATABASE_URL="postgresql://postgres:unused@127.0.0.1:$DEV_PORT/postgres?sslmode=disable" \
+    SECRETS_DIR="$STATE/secrets" BACKUP_DIR="$STATE/backups" PG_DUMP="$PGBIN/pg_dump" \
+    WEB_DIR="$REPO/web/dist" PORT=8000 RUN_JOBS=off \
+    setsid "$VENV/bin/python" -m app.launch >"$STATE/app.log" 2>&1 </dev/null &
+  echo $! >"$STATE/app.pid"
+  for _ in $(seq 300); do
+    curl -fs "$URL/v1/instance" >/dev/null 2>&1 && break
+    kill -0 "$(cat "$STATE/app.pid")" 2>/dev/null || { tail -n 30 "$STATE/app.log" >&2; exit 1; }
+    sleep 0.2
+  done
+  "$VENV/bin/python" "$REPO/scripts/cloud/test_admin.py" "$URL" "$STATE"
+  echo "app.sh: $URL, sign in as admin with the password in $STATE/admin.password, log in $STATE/app.log"
+}
+
+case ${1:-} in
+  start) start ;;
+  stop) stop ;;
+  *) echo "usage: app.sh start|stop" >&2; exit 2 ;;
+esac
