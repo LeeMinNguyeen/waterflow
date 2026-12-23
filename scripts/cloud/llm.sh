@@ -1,13 +1,13 @@
 #!/bin/bash
 # llm.sh start|stop   A local OpenAI-compatible model on http://127.0.0.1:8090/v1, for checking an AI provider.
-#                     Optional: downloads about 1.1 GB on first start and needs huggingface.co on the network.
+#                     Optional: downloads about 1.1 GB on first start and needs huggingface.co and us.aws.cdn.hf.co allowed.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
 
 BUILD=b13656
 BUILD_SHA256=0e6edff6d2ca850c88bbfe83fa48c22886717be9ea0a80b22c8e6a035e92d42a
 MODEL=qwen2.5-1.5b-instruct-q4_k_m.gguf
-MODEL_BYTES=1117320736
+MODEL_SHA256=6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e
 MODEL_URL=https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/$MODEL
 DIR=$WF_HOME/llm
 
@@ -29,9 +29,11 @@ start() {
     tar xzf "$DIR/llama.tgz" -C "$DIR"
     rm "$DIR/llama.tgz"
   fi
-  if [ "$(stat -c %s "$DIR/$MODEL" 2>/dev/null)" != "$MODEL_BYTES" ]; then
-    curl -fL --retry 3 -o "$DIR/$MODEL" "$MODEL_URL" ||
-      { echo "llm.sh: the model didn't download: allow huggingface.co and its download hosts" >&2; exit 1; }
+  if [ ! -f "$DIR/$MODEL" ]; then
+    curl -fL --retry 3 -o "$DIR/$MODEL.part" "$MODEL_URL" ||
+      { echo "llm.sh: the model didn't download: allow huggingface.co and us.aws.cdn.hf.co" >&2; exit 1; }
+    echo "$MODEL_SHA256  $DIR/$MODEL.part" | sha256sum --check --quiet
+    mv "$DIR/$MODEL.part" "$DIR/$MODEL"
   fi
   LD_LIBRARY_PATH=$(dirname "$server") nohup "$server" -m "$DIR/$MODEL" --jinja --host 127.0.0.1 --port 8090 \
     -c 4096 -t 3 >"$STATE/llm.log" 2>&1 </dev/null &
