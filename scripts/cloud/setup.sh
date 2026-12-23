@@ -27,7 +27,7 @@ done_already() { sha256sum --check --status "$1" 2>/dev/null && [ "$(wc -l <"$1"
 stamp() { local out=$1; shift; sha256sum "$@" >"$out"; }
 
 cd "$REPO"
-if ! done_already "$WF_HOME/pg.sha256" scripts/cloud/pg17.lock; then
+if ! done_already "$WF_HOME/pg.sha256" scripts/cloud/pg17.lock scripts/cloud/setup.sh; then
   rm -rf "$WF_HOME/pg" "$WF_HOME/pg.sha256"
   curl -fsSL -o "$WF_HOME/micromamba" \
     "https://github.com/mamba-org/micromamba-releases/releases/download/$MICROMAMBA_VERSION/micromamba-linux-64"
@@ -36,8 +36,11 @@ if ! done_already "$WF_HOME/pg.sha256" scripts/cloud/pg17.lock; then
   "$WF_HOME/micromamba" create --yes --quiet --root-prefix "$WF_HOME/mamba" --prefix "$WF_HOME/pg" \
     --file scripts/cloud/pg17.lock
   rm -rf "$WF_HOME/mamba"
+  # the system's zones, as in the postgres image: conda's still has old aliases such as Asia/Saigon
+  rm -rf "$WF_HOME/pg/share/zoneinfo"
+  ln -s /usr/share/zoneinfo "$WF_HOME/pg/share/zoneinfo"
   for tool in initdb pg_ctl pg_isready pg_dump pg_restore psql; do ln -sf "$WF_HOME/pg/bin/$tool" "$PGBIN/$tool"; done
-  stamp "$WF_HOME/pg.sha256" scripts/cloud/pg17.lock
+  stamp "$WF_HOME/pg.sha256" scripts/cloud/pg17.lock scripts/cloud/setup.sh
 fi
 
 pyfiles=(backend/requirements.txt backend/requirements-dev.txt scripts/cloud/setup.sh)
