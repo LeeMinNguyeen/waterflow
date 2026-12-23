@@ -1,4 +1,5 @@
 # The high-risk paths: CLAUDE.md, "Risk and review".
+/.claude/                                @LeeMinNguyeen
 /backend/migrations/                    @LeeMinNguyeen
 /backend/app/core/sign_in.py            @LeeMinNguyeen
 /backend/app/core/ai_keys.py            @LeeMinNguyeen

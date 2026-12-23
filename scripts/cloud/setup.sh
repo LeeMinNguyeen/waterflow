@@ -2,6 +2,7 @@
 # Installs the development setup on a cloud session (Ubuntu, x86_64). Safe to run again: finished steps are skipped.
 set -euo pipefail
 umask 022
+. "$(dirname "$0")/clean.sh"
 . "$(dirname "$0")/env.sh"
 
 PYTHON_VERSION=3.14.4
@@ -17,8 +18,9 @@ mkdir -p "$WF_HOME" "$PGBIN"
 if [ "$(id -u)" = 0 ] && ! id "$WF_USER" >/dev/null 2>&1; then
   useradd --system --user-group --no-create-home --home-dir "$WF_HOME/home" "$WF_USER"
 fi
-mkdir -p "$WF_HOME/home" "$WF_HOME/data" "$STATE"
-[ "$(id -u)" != 0 ] || chown "$WF_USER:$WF_USER" "$WF_HOME/home" "$WF_HOME/data" "$STATE"
+mkdir -p "$WF_HOME/home" "$WF_HOME/data"
+install -d -m 700 "$STATE"
+[ "$(id -u)" != 0 ] || chown "$WF_USER:$WF_USER" "$WF_HOME/home" "$WF_HOME/data"
 as_dev test -r "$REPO/backend/requirements.txt" ||
   { echo "setup.sh: $WF_USER can't read $REPO: clone it outside private folders such as /root" >&2; exit 1; }
 
@@ -45,13 +47,13 @@ if ! done_already "$VENV/.stamp" "${pyfiles[@]}"; then
   export UV_PYTHON_INSTALL_DIR="$WF_HOME/python"
   uv python install --quiet "$PYTHON_VERSION"
   uv venv --quiet --seed --python-preference only-managed --python "$PYTHON_VERSION" "$VENV"
-  uv pip install --quiet --python "$VENV/bin/python" -r backend/requirements-dev.txt \
+  uv pip install --quiet --only-binary :all: --python "$VENV/bin/python" -r backend/requirements-dev.txt \
     ruff==0.17.0 pyflakes==4.0.3 vulture==2.16
   stamp "$VENV/.stamp" "${pyfiles[@]}"
 fi
 
 if ! done_already web/node_modules/.wf-stamp web/package.json web/package-lock.json; then
-  (cd web && npm ci --no-audit --no-fund --loglevel=error)
+  (cd web && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error)
   stamp web/node_modules/.wf-stamp web/package.json web/package-lock.json
 fi
 

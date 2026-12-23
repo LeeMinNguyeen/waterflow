@@ -32,7 +32,7 @@ if api("/v1/instance")["setup_needed"]:
         save("admin.password", runpy.run_path(seed)["PASSWORD"])
         env = {**os.environ, **dict(pair.split("=", 1) for pair in sys.argv[5:])}
         with os.fdopen(os.open(state / "seed.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as log:
-            done = subprocess.run([sys.executable, seed, "--server", url, "--setup-code", code, "--psql", psql],
+            done = subprocess.run([sys.executable, "-I", seed, "--server", url, "--setup-code", code, "--psql", psql],
                                   env=env, stdout=log, stderr=subprocess.STDOUT)
         if done.returncode:
             sys.exit(f"the seed script failed, see {state / 'seed.log'}; app.sh reset before trying again")

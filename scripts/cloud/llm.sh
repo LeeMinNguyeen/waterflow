@@ -2,6 +2,7 @@
 # llm.sh start|stop   A local OpenAI-compatible model on http://127.0.0.1:8090/v1, for checking an AI provider.
 #                     Optional: downloads about 1.1 GB on first start and needs huggingface.co and us.aws.cdn.hf.co allowed.
 set -euo pipefail
+. "$(dirname "$0")/clean.sh"
 . "$(dirname "$0")/env.sh"
 
 BUILD=b13656
@@ -35,8 +36,9 @@ start() {
     echo "$MODEL_SHA256  $DIR/$MODEL.part" | sha256sum --check --quiet
     mv "$DIR/$MODEL.part" "$DIR/$MODEL"
   fi
-  LD_LIBRARY_PATH=$(dirname "$server") nohup "$server" -m "$DIR/$MODEL" --jinja --host 127.0.0.1 --port 8090 \
-    -c 4096 -t 3 >"$STATE/llm.log" 2>&1 </dev/null &
+  chmod -R a+rX "$DIR"
+  setsid "${DEV[@]}" LD_LIBRARY_PATH="$(dirname "$server")" "$server" -m "$DIR/$MODEL" --jinja --host 127.0.0.1 \
+    --port 8090 -c 4096 -t 3 >"$STATE/llm.log" 2>&1 </dev/null &
   echo $! >"$STATE/llm.pid"
   for _ in $(seq 240); do
     curl -fs http://127.0.0.1:8090/health >/dev/null 2>&1 && break
