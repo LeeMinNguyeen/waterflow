@@ -8,6 +8,7 @@ import Dialog from '@mui/material/Dialog'
 import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
 import Drawer from '@mui/material/Drawer'
+import FormControlLabel from '@mui/material/FormControlLabel'
 import IconButton from '@mui/material/IconButton'
 import List from '@mui/material/List'
 import ListItemButton from '@mui/material/ListItemButton'
@@ -15,6 +16,7 @@ import ListItemText from '@mui/material/ListItemText'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import Stack from '@mui/material/Stack'
+import Switch from '@mui/material/Switch'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import useMediaQuery from '@mui/material/useMediaQuery'
@@ -24,11 +26,13 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import { DialogFooter } from '../components/DialogFooter'
+import { DraftCard } from '../components/DraftCard'
 import { useErrorText } from '../components/errors'
 import { PageHeader } from '../components/Page'
 import { currentLanguage } from '../i18n'
 import { api, ApiError, send, stream, type AssistantChat, type AssistantMessage, type AssistantStatus, type AssistantTool, type Book } from '../lib/api'
 import { readLabel } from '../lib/assistantTools'
+import { useInvalidateBook } from '../lib/queries'
 import { newId } from '../lib/uuid'
 
 type Live = { chat: string; fresh: boolean; question: string; text: string; tools: AssistantTool[] }
@@ -38,6 +42,7 @@ export function Assistant({ book }: { book: Book }) {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const qc = useQueryClient()
+  const invalidateBook = useInvalidateBook()
   const theme = useTheme()
   const wide = useMediaQuery(theme.breakpoints.up('md'))
   const [params, setParams] = useSearchParams()
@@ -71,6 +76,7 @@ export function Assistant({ book }: { book: Book }) {
   if (shown && last?.role === 'user' && last.content === shown.question) messages = messages.slice(0, -1)
   const s = status.data
   const canAsk = !!s?.on && !!s.key && (!current || current.mine)
+  const canEdit = book.role !== 'viewer'
 
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: 'end' })
@@ -82,6 +88,7 @@ export function Assistant({ book }: { book: Book }) {
     setParams(id ? { chat: id } : {})
   }
   const refresh = () => qc.invalidateQueries({ queryKey: key })
+  const changed = () => Promise.all([refresh(), invalidateBook(book.id)])
 
   async function ask(e?: FormEvent) {
     e?.preventDefault()
@@ -92,10 +99,12 @@ export function Assistant({ book }: { book: Book }) {
     setError(null)
     setLive({ chat: id, fresh: !chatId, question: content, text: '', tools: [] })
     let accepted = false
+    let saved = false
     try {
       await stream(`${url}/chats/${id}/messages`, { content }, (event) => {
         if (event.type === 'text') setLive((l) => l && { ...l, text: l.text + event.text })
         if (event.type === 'tool') setLive((l) => l && { ...l, tools: [...l.tools, event] })
+        if (event.type === 'draft') saved ||= event.saved
       }, () => {
         accepted = true
         if (!chatId) setParams({ chat: id }, { replace: true })
@@ -106,7 +115,7 @@ export function Assistant({ book }: { book: Book }) {
     }
     if (accepted) await qc.fetchQuery({ ...chatQuery(id), staleTime: 0 }).catch(setError)
     setLive(null)
-    await refresh()
+    await (saved ? changed() : refresh())
   }
 
   async function act(fn: () => Promise<unknown>) {
@@ -169,6 +178,13 @@ export function Assistant({ book }: { book: Book }) {
               )}
             </Stack>
           )}
+          {s?.on && canEdit && (
+            <Box>
+              <FormControlLabel label={t('assistant.autoSave')} control={
+                <Switch size="small" checked={s.auto_save} onChange={(e) => act(() => send('PUT', `${url}/auto-save`, { on: e.target.checked }))} />} />
+              <Typography variant="caption" color="textSecondary" component="div">{t('assistant.autoSaveHint')}</Typography>
+            </Box>
+          )}
           {s && !s.on && <Alert severity="info">{t('errors.ai_off')}</Alert>}
           {s?.on && !s.key && <Alert severity="info">{t('errors.ai_no_key')}</Alert>}
           {chat.error ? <Alert severity="error">{errorText(chat.error)}</Alert> : null}
@@ -178,6 +194,7 @@ export function Assistant({ book }: { book: Book }) {
               <Stack key={m.id} spacing={1}>
                 {m.role === 'user' ? question(m.content) : answer(m.content, reads(m.tools), (
                   <>
+                    {m.drafts.map((d) => <DraftCard key={d.id} bookId={book.id} chatId={chatId!} draft={d} canSave={canEdit && !!current?.mine} onChanged={changed} />)}
                     {m.error && <Alert severity="error">{errorText(new ApiError(0, m.error))}</Alert>}
                   </>
                 ))}

@@ -906,10 +906,38 @@
     "deleteConfirm": "Xoá “{{title}}”? Không thể hoàn tác.",
     "disclaimer": "AI có thể mắc lỗi. Đừng xem câu trả lời là lời khuyên tài chính.",
     "used": "Đã dùng {{used}}/{{limit}} câu hỏi tháng này bằng khoá của máy chủ",
+    "autoSave": "Lưu bản ghi mới không cần hỏi",
+    "autoSaveHint": "Chỉ áp dụng cho bạn, trong sổ này. Sửa bản ghi có sẵn luôn hỏi trước, và trong sổ dùng chung có thể hỏi lại.",
     "answering": "Đang trả lời",
     "save": "Lưu",
+    "saved": "Đã lưu",
+    "savedAuto": "Đã lưu không hỏi",
+    "removed": "Đã lưu, sau đó bị xoá",
+    "change": "Sửa: {{what}}",
+    "newAccount": "Tài khoản mới: {{name}}",
+    "newPerson": "Người mới: {{name}}",
     "addedByAi": "AI thêm cho {{name}}",
     "editedByAi": "AI sửa cho {{name}}",
+    "lending": {
+      "i_lent": "Bạn cho {{person}} vay",
+      "i_borrowed": "Bạn vay của {{person}}",
+      "they_repaid_me": "{{person}} trả bạn",
+      "i_repaid_them": "Bạn trả {{person}}"
+    },
+    "field": {
+      "amount": "Số tiền",
+      "amount_received": "Nhận được",
+      "date": "Ngày",
+      "account": "Tài khoản",
+      "to_account": "Đến",
+      "category": "Danh mục",
+      "payee": "Người nhận",
+      "note": "Ghi chú",
+      "name": "Tên",
+      "kind": "Loại",
+      "currency": "Tiền tệ",
+      "balance": "Số dư"
+    },
     "read": {
       "totals": "Tổng thu chi",
       "spending": "Chi theo danh mục",
@@ -919,6 +947,7 @@
       "budgets": "Ngân sách",
       "upcoming": "Sắp tới",
       "people": "Mọi người"
-    }
+    },
+    "kept": "{{name}} còn giao dịch khác nên được giữ lại."
   }
 }

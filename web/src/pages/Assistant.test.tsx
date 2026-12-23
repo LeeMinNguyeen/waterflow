@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Book } from '../lib/api'
@@ -12,12 +12,16 @@ const book = { id: 'b', name: 'Home', role: 'owner', base_currency: 'VND', timez
 const base = '/v1/books/b/assistant'
 const status = { on: true, key: 'server', questions_used: 3, monthly_limit: 100, auto_save: false }
 const chat = { id: 'c1', title: 'March spending', shared: false, mine: true, created_at: '2026-12-01T00:00:00Z', last_message_at: '2026-12-01T00:00:00Z' }
-const reply = (tools: unknown[] = []) => ({
+const reply = (drafts: unknown[] = [], tools: unknown[] = []) => ({
   ...chat,
   messages: [
     { id: 'm1', role: 'user', content: 'Add my lunch', tools: [], error: null, created_at: '2026-12-01T00:00:00Z', drafts: [] },
-    { id: 'm2', role: 'assistant', content: 'Here it is.', tools, error: null, created_at: '2026-12-01T00:00:01Z', drafts: [] },
+    { id: 'm2', role: 'assistant', content: 'Here it is.', tools, error: null, created_at: '2026-12-01T00:00:01Z', drafts },
   ],
+})
+const lunch = { type: 'expense', date: '2026-10-05', amount: '45,000 VND', account: 'Cash', payee: 'Kem' }
+const draft = (over: object = {}) => ({
+  id: 'd1', saved_at: null, auto: false, steps: [lunch], records: [{ type: 'transaction', id: 't1', gone: false }], ...over,
 })
 const sse = (...events: object[]) => new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''))
 
@@ -52,7 +56,7 @@ describe('Assistant', () => {
   })
 
   it('asks a question in a new chat, shows the answer as it comes, then the kept one', async () => {
-    const kept = { ...reply([{ name: 'spending', arguments: { from: '2026-03-01', to: '2026-03-31', by: 'category' } }]), id: 'c9' }
+    const kept = { ...reply([], [{ name: 'spending', arguments: { from: '2026-03-01', to: '2026-03-31', by: 'category' } }]), id: 'c9' }
     const api = fakeApi(routes({
       [`GET ${base}/chats`]: [],
       [`GET ${base}/chats/c9`]: kept,
@@ -66,6 +70,107 @@ describe('Assistant', () => {
     expect(screen.getByText('Here it is.')).toBeInTheDocument()
     expect(screen.getByTestId('where')).toHaveTextContent('chat=c9')
     expect(api.writes().map((c) => c.body)).toEqual([{ content: 'Why was March so high?' }])
+  })
+
+  it('shows a draft and saves it only on Save', async () => {
+    const api = fakeApi(routes({ [`GET ${base}/chats/c1`]: reply([draft()]), [`POST ${base}/chats/c1/drafts/d1/save`]: undefined }))
+    const user = userEvent.setup()
+    await renderApp(<Assistant book={book} />, { route: '/?chat=c1' })
+    const card = await screen.findByRole('group', { name: 'Expense 45,000 VND' })
+    expect(within(card).getByText('Kem')).toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: 'Undo' })).toBeNull()
+    expect(api.writes()).toEqual([])
+    await user.click(within(card).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes().map((c) => c.path)).toEqual([`${base}/chats/c1/drafts/d1/save`]))
+  })
+
+  it("writes a draft's amounts and dates the reader's way", async () => {
+    fakeApi(routes({ [`GET ${base}/chats/c1`]: reply([draft({ steps: [{ ...lunch, amount: '1,234,000.50 USD' }] })]) }))
+    await renderApp(<Assistant book={book} />, { route: '/?chat=c1', lang: 'vi' })
+    const card = await screen.findByRole('group', { name: 'Chi tiêu 1.234.000,50 USD' })
+    expect(within(card).getByText('5 thg 10, 2026')).toBeInTheDocument()
+  })
+
+  it('shows what an edit changes', async () => {
+    const edit = draft({ steps: [{ was: lunch, now: { ...lunch, payee: 'Banh' } }] })
+    fakeApi(routes({ [`GET ${base}/chats/c1`]: reply([edit]) }))
+    await renderApp(<Assistant book={book} />, { route: '/?chat=c1' })
+    const card = await screen.findByRole('group', { name: 'Change: Expense 45,000 VND' })
+    expect(within(card).getByText('Kem → Banh')).toBeInTheDocument()
+  })
+
+  it('undoes an automatically saved record by deleting what it made, newest first', async () => {
+    const lent = draft({
+      saved_at: '2026-12-01T00:00:00Z', auto: true,
+      steps: [{ name: 'Lan', currency: 'VND' }, { ...lunch, type: 'transfer', lending: 'i_lent', person: 'Lan', to_account: 'Lan' }],
+      records: [{ type: 'contact', id: 'p1', gone: false }, { type: 'transaction', id: 't1', gone: false }],
+    })
+    const api = fakeApi(routes({
+      [`GET ${base}/chats/c1`]: reply([lent]),
+      'DELETE /v1/books/b/transactions/t1': undefined,
+      'GET /v1/books/b/transactions': { items: [], next: null },
+      'DELETE /v1/books/b/contacts/p1': { deleted: true, archived: false },
+    }))
+    const user = userEvent.setup()
+    await renderApp(<Assistant book={book} />, { route: '/?chat=c1' })
+    await user.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(api.writes().map((c) => c.url)).toEqual(
+      ['/v1/books/b/transactions/t1?version=1', '/v1/books/b/contacts/p1?version=1']))
+  })
+
+  it('keeps a person who has other transactions when undoing, and says so', async () => {
+    const lent = draft({
+      saved_at: 'x', auto: true, steps: [{ name: 'Lan', currency: 'VND' }, { ...lunch, lending: 'i_lent', person: 'Lan' }],
+      records: [{ type: 'contact', id: 'p1', gone: false }, { type: 'transaction', id: 't1', gone: false }],
+    })
+    const api = fakeApi(routes({
+      [`GET ${base}/chats/c1`]: reply([lent]),
+      'DELETE /v1/books/b/transactions/t1': undefined,
+      'GET /v1/books/b/transactions': { items: [{ id: 't2' }], next: null },
+    }))
+    const user = userEvent.setup()
+    await renderApp(<Assistant book={book} />, { route: '/?chat=c1' })
+    await user.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect(await screen.findByText('Lan has other transactions, so they were kept.')).toBeInTheDocument()
+    expect(api.writes().map((c) => c.path)).toEqual(['/v1/books/b/transactions/t1'])
+  })
+
+  it('leaves the box empty once the server took the question, even if the answer is lost', async () => {
+    const api = fakeApi(routes({
+      [`POST ${base}/chats/c1/messages`]: () => new Response(new ReadableStream({ start: (c) => c.error(new TypeError('lost')) })),
+    }))
+    const user = userEvent.setup()
+    await renderApp(<Assistant book={book} />, { route: '/?chat=c1' })
+    await user.type(await box(), 'Again{Enter}')
+    expect(await screen.findByText(/reach the server/)).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Ask about this book' })).toHaveValue('')
+    expect(api.writes()).toHaveLength(1)
+  })
+
+  it('offers no Undo on a new account, and says when a record was removed', async () => {
+    const account = draft({ id: 'd2', saved_at: 'x', auto: true, steps: [{ name: 'MoMo', kind: 'ewallet', currency: 'VND', balance: '0 VND' }], records: [{ type: 'account', id: 'a1', gone: false }] })
+    const removed = draft({ saved_at: 'x', auto: true, records: [{ type: 'transaction', id: 't1', gone: true }] })
+    fakeApi(routes({ [`GET ${base}/chats/c1`]: reply([account, removed]) }))
+    await renderApp(<Assistant book={book} />, { route: '/?chat=c1' })
+    expect(await screen.findByText('Saved, removed since')).toBeInTheDocument()
+    expect(screen.getByText('Saved without asking')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+  })
+
+  it('turns saving without asking on for this user', async () => {
+    const api = fakeApi(routes({ [`PUT ${base}/auto-save`]: undefined }))
+    const user = userEvent.setup()
+    await renderApp(<Assistant book={book} />)
+    await user.click(await screen.findByRole('switch', { name: 'Save new records without asking' }))
+    await waitFor(() => expect(api.writes().map((c) => c.body)).toEqual([{ on: true }]))
+  })
+
+  it('lets a viewer ask but not save', async () => {
+    fakeApi(routes({ [`GET ${base}/chats/c1`]: reply([draft()]) }))
+    await renderApp(<Assistant book={{ ...book, role: 'viewer' }} />, { route: '/?chat=c1' })
+    await screen.findByRole('group', { name: 'Expense 45,000 VND' })
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+    expect(screen.queryByRole('switch')).toBeNull()
   })
 
   it('says why nothing can be asked', async () => {
@@ -90,5 +195,12 @@ describe('Assistant', () => {
     await renderApp(<Assistant book={book} />, { route: '/?chat=c1' })
     await screen.findByText(/example\.invalid/)
     expect(document.querySelector('img, a[href*="invalid"]')).toBeNull()
+  })
+
+  it('hides the amounts on a draft when amounts are hidden', async () => {
+    localStorage.setItem('waterflow.hideAmounts', '1')
+    fakeApi(routes({ [`GET ${base}/chats/c1`]: reply([draft()]) }))
+    await renderApp(<Assistant book={book} />, { route: '/?chat=c1' })
+    expect(await screen.findByRole('group', { name: 'Expense •••• VND' })).toBeInTheDocument()
   })
 })
