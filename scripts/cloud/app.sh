@@ -21,10 +21,10 @@ stop() {
 start() {
   stop
   "$REPO/scripts/cloud/setup.sh" >"$STATE/setup.log" 2>&1 || { cat "$STATE/setup.log" >&2; exit 1; }
+  if curl -fs "$URL/v1/instance" >/dev/null 2>&1; then echo "app.sh: port 8000 is already in use" >&2; exit 1; fi
   # restarted so that WF_FAKETIME, set or unset, applies to it
   "$REPO/scripts/cloud/pg.sh" stop "$DEV_PORT"
   "$REPO/scripts/cloud/pg.sh" start "$DEV_PORT"
-  if curl -fs "$URL/v1/instance" >/dev/null 2>&1; then echo "app.sh: port 8000 is already in use" >&2; exit 1; fi
   as_dev mkdir -p "$STATE/secrets" "$STATE/backups"
   local faked; mapfile -t faked < <(faketime_env)
   cd "$REPO/backend"
@@ -33,11 +33,12 @@ start() {
     ADMIN_DATABASE_URL="postgresql://postgres:unused@127.0.0.1:$DEV_PORT/postgres?sslmode=disable" \
     SECRETS_DIR="$STATE/secrets" BACKUP_DIR="$STATE/backups" PG_DUMP="$PGBIN/pg_dump" \
     WEB_DIR="$REPO/web/dist" PORT=8000 RUN_JOBS=off \
-    setsid "$VENV/bin/python" -m app.launch >"$STATE/app.log" 2>&1 </dev/null &
-  echo $! >"$STATE/app.pid"
+    setsid sh -c 'echo $$ >"$0"; exec "$@"' "$STATE/app.pid" "$VENV/bin/python" -m app.launch \
+    >"$STATE/app.log" 2>&1 </dev/null &
+  local job=$!
   for _ in $(seq 300); do
     curl -fs "$URL/v1/instance" >/dev/null 2>&1 && break
-    kill -0 "$(cat "$STATE/app.pid")" 2>/dev/null || { tail -n 30 "$STATE/app.log" >&2; exit 1; }
+    kill -0 "$job" 2>/dev/null || { tail -n 30 "$STATE/app.log" >&2; exit 1; }
     sleep 0.2
   done
   "$VENV/bin/python" "$REPO/scripts/cloud/test_admin.py" "$URL" "$STATE"
