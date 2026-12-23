@@ -1,0 +1,231 @@
+"""The database's side of AI apps reading books: who may approve, the codes and tokens, and what ends them."""
+import hashlib
+import uuid
+
+import pytest
+from sqlalchemy import text
+
+from test_schema import new_book, new_user, q, refused, run, share
+
+RESOURCE = "https://money.example.com/v1/mcp"
+BACK = "https://app.example.com/callback"
+
+
+def h(value: str) -> bytes:
+    return hashlib.sha256(value.encode()).digest()
+
+
+def owner_sql(database, sql, **params):
+    with database.connect() as c:
+        result = c.execute(text(sql), params)
+        return result.all() if result.returns_rows else None
+
+
+def call(user, sql, **params):
+    return q(user or uuid.uuid4(), sql, **params)[0][0]
+
+
+@pytest.fixture(autouse=True)
+def on(database):
+    owner_sql(database, "update instance_settings set mcp_on = true")
+    yield
+    owner_sql(database, "update instance_settings set mcp_on = false")
+
+
+def setup(name, books=1):
+    user = new_user(f"mcp_{name}_{uuid.uuid4().hex[:6]}")
+    made = [new_book(user) for _ in range(books)]
+    for book in made:
+        run(user, "select set_book_mcp(:b, true, true)", b=book)
+    return user, made
+
+
+def register(uris=(BACK,)):
+    return call(None, "select mcp_register_client('Some app', :u)", u=list(uris))
+
+
+APPROVE = "select mcp_approve(:c, :r, :res, :code, :ch, :books)"
+
+
+def approve(user, client, books, code):
+    return call(user, APPROVE, c=client, r=BACK, res=RESOURCE, code=h(code), ch="challenge", books=books)
+
+
+def exchange(client, code, access, refresh, challenge="challenge", redirect=BACK, resource=RESOURCE):
+    return call(None, "select mcp_exchange_code(:code, :c, :r, :ch, :res, :a, :f)", code=h(code), c=client, r=redirect,
+                ch=challenge, res=resource, a=h(access), f=h(refresh))
+
+
+def connected(name):
+    user, (book,) = setup(name)
+    client = register()
+    code, access, refresh = (uuid.uuid4().hex for _ in range(3))
+    connection = approve(user, client, [book], code)
+    assert exchange(client, code, access, refresh)
+    return user, book, client, connection, access, refresh
+
+
+def session(access, resource=RESOURCE):
+    rows = q(uuid.uuid4(), "select user_id from mcp_session(:a, :r)", a=h(access), r=resource)
+    return rows[0][0] if rows else None
+
+
+def refresh_with(client, old, access, new):
+    return call(None, "select mcp_refresh(:c, :o, null, :a, :n)", c=client, o=h(old), a=h(access), n=h(new))
+
+
+def connections(database, user):
+    return owner_sql(database, "select count(*) from mcp_connections where user_id = :u", u=user)[0][0]
+
+
+def test_nothing_works_while_the_server_has_it_off(database):
+    user, book, client, _, access, refresh = connected("off")
+    owner_sql(database, "update instance_settings set mcp_on = false")
+    assert session(access) is None
+    assert not refresh_with(client, refresh, "a2", "r2")
+    assert refused(user, "select mcp_register_client('x', array['https://a.example/cb'])") == "RaiseException"
+    assert refused(user, APPROVE, c=client, r=BACK, res=RESOURCE, code=h("c"), ch="x", books=[book]) == "RaiseException"
+    owner_sql(database, "update instance_settings set mcp_on = true")
+    assert session(access) == user
+
+
+def test_only_the_admin_switches_it_and_only_an_owner_allows_a_book(database):
+    user, (book,) = setup("switch")
+    other = new_user(f"mcp_editor_{uuid.uuid4().hex[:6]}")
+    share(user, book, other, "editor")
+    owner_sql(database, "update users set is_admin = false where id = :u", u=other)
+    assert refused(other, "select admin_set_mcp(true)") == "RaiseException"
+    assert refused(other, "select set_book_mcp(:b, false, false)", b=book) == "RaiseException"
+    run(user, "select set_book_mcp(:b, false, false)", b=book)
+    assert refused(user, "select set_book_mcp(:b, true, false)", b=book) == "RaiseException"
+
+
+def test_a_book_is_granted_only_to_its_member_and_only_when_allowed():
+    user, (book,) = setup("grant")
+    stranger, _ = setup("stranger", books=0)
+    client = register()
+    args = dict(c=client, r=BACK, res=RESOURCE, ch="x", books=[book])
+    assert refused(stranger, APPROVE, code=h(uuid.uuid4().hex), **args) == "RaiseException"
+    run(user, "select set_book_mcp(:b, false, false)", b=book)
+    assert refused(user, APPROVE, code=h(uuid.uuid4().hex), **args) == "RaiseException"
+    assert refused(user, APPROVE, code=h(uuid.uuid4().hex), **args | {"books": []}) == "RaiseException"
+    assert refused(user, APPROVE, code=h(uuid.uuid4().hex), **args | {"r": "https://evil.example/cb"}) == "RaiseException"
+
+
+@pytest.mark.parametrize("wrong", [{"challenge": "other"}, {"redirect": "https://other.example/cb"},
+                                   {"resource": "https://other.example/v1/mcp"}])
+def test_a_code_needs_its_challenge_return_address_and_server(wrong):
+    user, (book,) = setup("code")
+    client = register()
+    approve(user, client, [book], code := uuid.uuid4().hex)
+    assert not exchange(client, code, "a", "r", **wrong)
+    assert not exchange(register(), code, "a", "r")
+
+
+def test_an_expired_code_is_refused(database):
+    user, (book,) = setup("late")
+    client = register()
+    connection = approve(user, client, [book], code := uuid.uuid4().hex)
+    owner_sql(database, "update mcp_connections set code_expires_at = now() - interval '1 second' where id = :i",
+              i=connection)
+    assert not exchange(client, code, "a", "r")
+
+
+def test_a_code_used_twice_ends_the_connection(database):
+    user, (book,) = setup("twice")
+    client = register()
+    code, access, refresh = (uuid.uuid4().hex for _ in range(3))
+    approve(user, client, [book], code)
+    assert exchange(client, code, access, refresh)
+    assert session(access) == user
+    assert not exchange(client, code, "a2", "r2")
+    assert session(access) is None and connections(database, user) == 0
+
+
+def test_a_token_is_for_one_server_and_one_hour(database):
+    user, _, _, connection, access, _ = connected("token")
+    assert session(access) == user
+    assert session(access, "https://other.example/v1/mcp") is None
+    owner_sql(database, "update mcp_connections set access_expires_at = now() where id = :i", i=connection)
+    assert session(access) is None
+
+
+def test_a_refresh_token_works_once(database):
+    user, _, client, connection, first, refresh = connected("rotate")
+    a2, r2 = uuid.uuid4().hex, uuid.uuid4().hex
+    assert refresh_with(client, refresh, a2, r2)
+    assert session(first) is None and session(a2) == user
+    assert not refresh_with(client, refresh, "a3", "r3")           # asked twice: refused, still connected
+    assert session(a2) == user
+    owner_sql(database, "update mcp_connections set refreshed_at = now() - interval '2 minutes' where id = :i",
+              i=connection)
+    assert not refresh_with(client, refresh, "a3", "r3")           # replayed later: someone else has it
+    assert session(a2) is None and connections(database, user) == 0
+
+
+def test_90_days_unused_ends_a_connection(database):
+    user, _, client, connection, _, refresh = connected("idle")
+    owner_sql(database, "update mcp_connections set last_used_at = now() - interval '91 days' where id = :i",
+              i=connection)
+    assert not refresh_with(client, refresh, "a2", "r2")
+    assert connections(database, user) == 0
+
+
+@pytest.mark.parametrize("column", ["disabled_at", "deletion_requested_at"])
+def test_a_disabled_or_closed_account_ends_its_connections(database, column):
+    user, *_ = connected("closed")
+    owner_sql(database, f"update users set {column} = now() where id = :u", u=user)
+    owner_sql(database, f"update users set {column} = null where id = :u", u=user)
+    assert connections(database, user) == 0
+
+
+def test_a_password_reset_ends_connections(database):
+    user, *_ = connected("reset")
+    owner_sql(database, "insert into password_resets (token_sha256, user_id, expires_at)"
+                        " values (:t, :u, now() + interval '1 day')", t=h(str(user)), u=user)
+    owner_sql(database, "update password_resets set used_at = now() where user_id = :u", u=user)
+    assert connections(database, user) == 0
+
+
+def test_a_book_stops_being_granted_when_the_owner_turns_it_off_or_the_member_leaves(database):
+    owner, (book,) = setup("leave")
+    member = new_user(f"mcp_member_{uuid.uuid4().hex[:6]}")
+    share(owner, book, member, "viewer")
+    client = register()
+    for who in (owner, member):
+        approve(who, client, [book], uuid.uuid4().hex)
+    granted = lambda who: q(who, "select count(*) from mcp_connection_books")[0][0]
+    assert (granted(owner), granted(member)) == (1, 1)
+    run(owner, "delete from book_members where book_id = :b and user_id = :u", b=book, u=member)
+    assert (granted(owner), granted(member)) == (1, 0)
+    run(owner, "select set_book_mcp(:b, false, false)", b=book)
+    run(owner, "select set_book_mcp(:b, true, true)", b=book)
+    assert granted(owner) == 0
+
+
+def test_connections_are_private_and_their_secrets_unreadable():
+    user, _, _, connection, _, _ = connected("private")
+    other, _ = setup("nosy", books=0)
+    assert q(other, "select count(*) from mcp_connections where id = :i", i=connection) == [(0,)]
+    run(other, "delete from mcp_connections where id = :i", i=connection)
+    assert q(user, "select client_name from mcp_connections where id = :i", i=connection) == [("Some app",)]
+    for column in ("access_sha256", "refresh_sha256", "code_sha256"):
+        assert refused(user, f"select {column} from mcp_connections") == "InsufficientPrivilege"
+    assert refused(user, "select name from mcp_clients") == "InsufficientPrivilege"
+    run(user, "delete from mcp_connections where id = :i", i=connection)
+    assert q(user, "select count(*) from mcp_connections") == [(0,)]
+
+
+def test_the_purge_removes_what_is_left_over(database):
+    user, (book,) = setup("purge")
+    client = register()
+    approve(user, client, [book], uuid.uuid4().hex)
+    owner_sql(database, "update mcp_connections set code_expires_at = now() - interval '1 second' where user_id = :u",
+              u=user)
+    unused = register()
+    owner_sql(database, "update mcp_clients set created_at = now() - interval '8 days' where id in (:a, :b)",
+              a=client, b=unused)
+    assert connections(database, user) == 1
+    owner_sql(database, "select purge_mcp()")
+    assert connections(database, user) == 0
+    assert owner_sql(database, "select count(*) from mcp_clients where id in (:a, :b)", a=client, b=unused) == [(0,)]

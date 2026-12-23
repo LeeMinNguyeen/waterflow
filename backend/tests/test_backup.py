@@ -135,11 +135,12 @@ def snapshot(database):
 
 
 def test_restore_commands_documented():
-    assert len(RESTORE) == 7 and RESTORE[0].startswith("psql") and RESTORE[3].startswith("pg_restore --no-owner")
-    assert "'sessions', 'remembered_devices', 'password_resets', 'calendar_feeds', 'ai_user_keys'" in RESTORE[4]
+    assert len(RESTORE) == 8 and RESTORE[0].startswith("psql") and RESTORE[3].startswith("pg_restore --no-owner")
+    assert "'sessions', 'remembered_devices', 'password_resets', 'calendar_feeds', 'ai_user_keys', 'mcp_connections', 'mcp_clients'" in RESTORE[4]
     assert "update public.invites set revoked_at = now() where used_at is null and revoked_at is null and expires_at > now()" in RESTORE[5]
     assert "update public.instance_settings set signup = 'invite'" in RESTORE[5]
     assert "update public.ai_server set provider_id = null, key_ciphertext = null" in RESTORE[6]
+    assert "update public.instance_settings set mcp_on = false" in RESTORE[7]
 
 
 def test_backup_restores_everything(source, target, tmp_path):
@@ -468,7 +469,13 @@ def test_a_restore_signs_everyone_out(live, tmp_path):
         f"insert into invites (code_sha256, expires_at, used_by, used_at) values (sha256('used'), now() + interval '1 day', {who}, now())",
         "update instance_settings set signup = 'open'",
         f"insert into calendar_feeds (book_id, user_id, token_sha256) select book_id, user_id, sha256('c') from book_members"
-        f" where user_id = {who} limit 1")
+        f" where user_id = {who} limit 1",
+        "insert into mcp_clients (name, redirect_uris) values ('app', array['https://app.example/cb'])",
+        f"insert into mcp_connections (user_id, client_id, client_name, redirect_uri, resource, code_sha256,"
+        f" code_challenge, code_expires_at) select {who}, id, name, redirect_uris[1], 'r', sha256('m'), 'c', now()"
+        " from mcp_clients",
+        "update instance_settings set mcp_on = true",
+        f"update books set mcp_allowed_at = now() where id in (select book_id from book_members where user_id = {who})")
     assert sql(name, "select count(*) from calendar_feeds") == [(1,)]
     signed_in = tmp_path / "with-sessions"
     signed_in.mkdir()
@@ -476,7 +483,10 @@ def test_a_restore_signs_everyone_out(live, tmp_path):
     backups = requested(tmp_path, Path(dump).read_bytes())
     assert web_restore.restore_if_requested(libpq_url(name), str(backups)) == "done"
     assert sql(name, "select (select count(*) from sessions) + (select count(*) from remembered_devices)"
-                     " + (select count(*) from password_resets) + (select count(*) from calendar_feeds)") == [(0,)]
+                     " + (select count(*) from password_resets) + (select count(*) from calendar_feeds)"
+                     " + (select count(*) from mcp_connections) + (select count(*) from mcp_clients)") == [(0,)]
+    assert sql(name, "select mcp_on from instance_settings") == [(False,)]
+    assert sql(name, "select count(*) from books where mcp_allowed_at is not null") == [(0,)]
     assert sql(name, "select code_sha256 = sha256('open'), revoked_at is not null from invites order by 1") == [(False, False), (True, True)]
     assert sql(name, "select signup from instance_settings") == [("invite",)]
 
