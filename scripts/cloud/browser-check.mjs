@@ -12,7 +12,7 @@ const read = (name) => readFileSync(`${state}/${name}`, 'utf8')
 const base = 'http://127.0.0.1:8000'
 const out = process.argv[2] ?? `${state}/screenshots`
 const sub = process.argv[3] ?? ''
-const offset = /^-(\d+)d$/.exec(process.env.WF_FAKETIME ?? '')
+const offset = /^-(\d+)d$/.exec(read('faketime'))
 mkdirSync(out, { recursive: true })
 
 const token = read('admin.token')
@@ -22,7 +22,9 @@ const api = async (path, init = {}) => {
   if (!response.ok) throw new Error(`${path}: ${response.status}`)
   return response.json()
 }
-const book = (await api('/v1/books'))[0]
+const books = await api('/v1/books')
+const book = books.find((b) => b.name === 'Cá nhân') ?? books[0]
+const before = (await api('/v1/me')).profile.language
 const problems = []
 const browser = await chromium.launch()
 
@@ -63,7 +65,7 @@ for (const language of ['en', 'vi']) {
     }
   }
 }
-await api('/v1/me', { method: 'PATCH', body: JSON.stringify({ language: 'en' }) })
+await api('/v1/me', { method: 'PATCH', body: JSON.stringify({ language: before }) })
 await browser.close()
 
 for (const problem of problems) console.log(problem)

@@ -1,10 +1,16 @@
 #!/bin/bash
-# app.sh start|stop   The server from this checkout on http://127.0.0.1:8000, daily jobs off, with a test admin
-#                     whose password is generated on first start ($STATE/admin.password).
-#                     WF_FAKETIME=-15d moves the clock of the app and its database (stop first).
+# app.sh start|stop|reset   The server from this checkout on http://127.0.0.1:8000, daily jobs off. A fresh database
+#                           gets the made-up data of waterflow-docs/testdata/seed.py when that repo is present, with
+#                           the clock 15 days back; otherwise a test admin and an empty book. The admin's password is
+#                           in $STATE/admin.password. WF_FAKETIME=-3d picks another offset, WF_FAKETIME= real time.
+#                           reset deletes the app's database.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
 URL=http://127.0.0.1:8000
+SEED=${WF_DOCS:+$WF_DOCS/testdata/seed.py}
+[ -f "$SEED" ] || SEED=
+[ -z "$SEED" ] || WF_FAKETIME=${WF_FAKETIME--15d}
+export WF_FAKETIME=${WF_FAKETIME-}
 
 stop() {
   if [ -f "$STATE/app.pid" ]; then
@@ -41,12 +47,21 @@ start() {
     kill -0 "$job" 2>/dev/null || { tail -n 30 "$STATE/app.log" >&2; exit 1; }
     sleep 0.2
   done
-  "$VENV/bin/python" "$REPO/scripts/cloud/test_admin.py" "$URL" "$STATE"
+  printf '%s' "$WF_FAKETIME" >"$STATE/faketime"
+  "$VENV/bin/python" "$REPO/scripts/cloud/test_admin.py" "$URL" "$STATE" "$SEED" \
+    "$PGBIN/psql -h 127.0.0.1 -p $DEV_PORT -U postgres -d postgres" "${faked[@]}"
   echo "app.sh: $URL, sign in as admin with the password in $STATE/admin.password, log in $STATE/app.log"
+}
+
+reset() {
+  stop
+  "$REPO/scripts/cloud/pg.sh" stop "$DEV_PORT"
+  rm -rf "$WF_HOME/data/pg$DEV_PORT" "$STATE/secrets" "$STATE/backups" "$STATE"/admin.* "$STATE/seeded"
 }
 
 case ${1:-} in
   start) start ;;
   stop) stop ;;
-  *) echo "usage: app.sh start|stop" >&2; exit 2 ;;
+  reset) reset ;;
+  *) echo "usage: app.sh start|stop|reset" >&2; exit 2 ;;
 esac

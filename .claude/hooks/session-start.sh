@@ -4,7 +4,10 @@ set -euo pipefail
 [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || exit 0
 
 cd "${CLAUDE_PROJECT_DIR:-$(dirname "$0")/../..}"
-scripts/cloud/setup.sh
+log=$(mktemp)
+scripts/cloud/setup.sh >"$log" 2>&1 || { tail -n 40 "$log"; exit 1; }
+grep -E '^(setup\.sh|workspace):' "$log" || true
+rm -f "$log"
 
 if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
   . scripts/cloud/env.sh

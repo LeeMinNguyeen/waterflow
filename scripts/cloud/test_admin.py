@@ -1,14 +1,17 @@
-"""test_admin.py URL STATE: create the test admin and a book on a fresh database, then save a session token."""
+"""test_admin.py URL STATE SEED PSQL [NAME=VALUE...]: fill a fresh database (with the seed script, when SEED names
+one, run with the extra environment given; else a test admin and a book), then save the admin's session token."""
 import json
 import os
 import re
+import runpy
 import secrets
+import subprocess
 import sys
 import urllib.request
 import uuid
 from pathlib import Path
 
-url, state = sys.argv[1], Path(sys.argv[2])
+url, state, seed, psql = sys.argv[1], Path(sys.argv[2]), sys.argv[3], sys.argv[4]
 
 
 def api(path, body=None, token=None):
@@ -24,10 +27,22 @@ def save(name, value):
 
 
 if api("/v1/instance")["setup_needed"]:
-    password = secrets.token_urlsafe(18)
-    save("admin.password", password)
     code = re.findall(r"\b[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}\b", (state / "app.log").read_text())[-1]
-    api("/v1/setup", {"setup_code": code, "username": "admin", "password": password, "timezone": "Asia/Ho_Chi_Minh"})
+    if seed:
+        save("admin.password", runpy.run_path(seed)["PASSWORD"])
+        env = {**os.environ, **dict(pair.split("=", 1) for pair in sys.argv[5:])}
+        with os.fdopen(os.open(state / "seed.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as log:
+            done = subprocess.run([sys.executable, seed, "--server", url, "--setup-code", code, "--psql", psql],
+                                  env=env, stdout=log, stderr=subprocess.STDOUT)
+        if done.returncode:
+            sys.exit(f"the seed script failed, see {state / 'seed.log'}; app.sh reset before trying again")
+        save("seeded", "")
+    else:
+        password = secrets.token_urlsafe(18)
+        save("admin.password", password)
+        api("/v1/setup", {"setup_code": code, "username": "admin", "password": password, "timezone": "Asia/Ho_Chi_Minh"})
+elif seed and not (state / "seeded").exists():
+    print("this database has no seeded test data: app.sh reset, then start, to get it")
 
 token = api("/v1/auth/sign-in", {"username": "admin", "password": (state / "admin.password").read_text()})["token"]
 save("admin.token", token)

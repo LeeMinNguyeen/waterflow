@@ -22,10 +22,6 @@ mkdir -p "$WF_HOME/home" "$WF_HOME/data" "$STATE"
 as_dev test -r "$REPO/backend/requirements.txt" ||
   { echo "setup.sh: $WF_USER can't read $REPO: clone it outside private folders such as /root" >&2; exit 1; }
 
-# $1 stamp file, then the files that decide what the step installs
-done_already() { sha256sum --check --status "$1" 2>/dev/null && [ "$(wc -l <"$1")" = $(($# - 1)) ]; }
-stamp() { local out=$1; shift; sha256sum "$@" >"$out"; }
-
 cd "$REPO"
 if ! done_already "$WF_HOME/pg.sha256" scripts/cloud/pg17.lock scripts/cloud/setup.sh; then
   rm -rf "$WF_HOME/pg" "$WF_HOME/pg.sha256"
@@ -49,7 +45,8 @@ if ! done_already "$VENV/.stamp" "${pyfiles[@]}"; then
   export UV_PYTHON_INSTALL_DIR="$WF_HOME/python"
   uv python install --quiet "$PYTHON_VERSION"
   uv venv --quiet --seed --python-preference only-managed --python "$PYTHON_VERSION" "$VENV"
-  uv pip install --quiet --python "$VENV/bin/python" -r backend/requirements-dev.txt
+  uv pip install --quiet --python "$VENV/bin/python" -r backend/requirements-dev.txt \
+    ruff==0.17.0 pyflakes==4.0.3 vulture==2.16
   stamp "$VENV/.stamp" "${pyfiles[@]}"
 fi
 
@@ -63,5 +60,7 @@ if [ ! -f web/dist/index.html ] || ! done_already web/dist/.wf-stamp "${webfiles
   (cd web && npm run build --silent)
   stamp web/dist/.wf-stamp "${webfiles[@]}"
 fi
+
+scripts/cloud/workspace.sh
 
 echo "setup.sh: ready. $("$VENV/bin/python" --version), $("$PGBIN/pg_dump" --version), node $(node --version)"

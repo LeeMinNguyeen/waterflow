@@ -7,6 +7,13 @@ PGBIN=$WF_HOME/pgbin
 WF_USER=wfdev
 TEST_PORTS="5491 5492 5493 5494"
 DEV_PORT=5499
+# the private repos, where the team keeps them: set one to nothing to do without it
+WF_DOCS=${WF_DOCS-$(dirname "$REPO")/waterflow-docs}
+WF_LANDING=${WF_LANDING-$(dirname "$REPO")/waterflow-landing}
+
+# $1 stamp file, then the files that decide what a step installs
+done_already() { sha256sum --check --status "$1" 2>/dev/null && [ "$(wc -l <"$1")" = $(($# - 1)) ]; }
+stamp() { local out=$1; shift; sha256sum "$@" >"$out"; }
 
 # Runs a command as the unprivileged user with a clean environment: PostgreSQL refuses root, and as root the
 # server splits into the Docker image's two users.

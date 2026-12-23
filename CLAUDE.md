@@ -45,10 +45,13 @@ Claude Code cloud sessions set themselves up (`.claude/hooks/session-start.sh`, 
 ```bash
 scripts/cloud/setup.sh                  # what the hook runs: Python 3.14, PostgreSQL 17, web/dist
 scripts/cloud/test.sh                   # the backend suite on four throwaway clusters (or any pytest arguments)
-scripts/cloud/app.sh start              # http://127.0.0.1:8000 with a test admin; stop with app.sh stop
+scripts/cloud/app.sh start              # http://127.0.0.1:8000 with test data; app.sh stop, app.sh reset
 node scripts/cloud/browser-check.mjs    # sign-in and screenshots: 1280 and 390, light and dark, en and vi
 scripts/cloud/llm.sh start              # optional local model for AI provider checks
 ```
+
+The workspace rules, the agents and the seeded test data come from the private waterflow-docs. After adding it (and
+waterflow-landing) to a session, run `scripts/cloud/setup.sh` and read `../CLAUDE.md`.
 
 ## Rules
 
