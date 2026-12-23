@@ -46,11 +46,18 @@ class Chat(BaseModel):
     last_message_at: datetime
 
 
+class Record(BaseModel):
+    type: str                       # transaction, account or contact
+    id: UUID
+    gone: bool                      # an auto-saved record since deleted or archived
+
+
 class Draft(BaseModel):
     id: UUID
     saved_at: datetime | None
     auto: bool                      # saved without asking
     steps: list[dict]               # what each step would save, as shown to the user
+    records: list[Record]           # the record each step makes or changes
 
 
 class Message(BaseModel):
@@ -69,6 +76,13 @@ class ChatWithMessages(Chat):
 
 CHAT = ("select id, title, shared, user_id = current_app_user() as mine, created_at, last_message_at from ai_chats"
         " where book_id = :b")
+
+
+LIVE = """
+select 'transaction', id from transactions where book_id = :b and id = any (cast(:i as uuid[]))
+ union all select 'account', id from accounts where book_id = :b and id = any (cast(:i as uuid[])) and archived_at is null
+ union all select 'contact', id from contacts where book_id = :b and id = any (cast(:i as uuid[])) and archived_at is null
+"""
 
 
 def _status(db: Session, book_id: UUID) -> Status:
@@ -136,15 +150,21 @@ def chats(book_id: UUID, db: Session = Depends(get_db)) -> list[Chat]:
 
 @router.get("/chats/{chat_id}")
 def chat(book_id: UUID, chat_id: UUID, db: Session = Depends(get_db)) -> ChatWithMessages:
-    found = _chat(db, book_id, chat_id)
+    one = _chat(db, book_id, chat_id)
     drafts: dict[UUID, list[Draft]] = {}
-    for r in db.execute(text("select id, message_id, saved_at, auto, steps from ai_drafts where chat_id = :c"
-                             " order by seq"), {"c": chat_id}):
+    found = db.execute(text("select id, message_id, saved_at, auto, steps from ai_drafts where chat_id = :c"
+                            " order by seq"), {"c": chat_id}).all()
+    records = [[(s.get("create") or s["update"], UUID(s["id"] if "update" in s else s["body"]["id"]))
+                for s in r.steps] for r in found]
+    there = {(kind, i) for kind, i in db.execute(text(LIVE), {
+        "b": book_id, "i": [i for r, made in zip(found, records) if r.auto for _, i in made]})}
+    for r, made in zip(found, records):
         drafts.setdefault(r.message_id, []).append(
-            Draft(id=r.id, saved_at=r.saved_at, auto=r.auto, steps=[s["shows"] for s in r.steps]))
+            Draft(id=r.id, saved_at=r.saved_at, auto=r.auto, steps=[s["shows"] for s in r.steps],
+                  records=[Record(type=kind, id=i, gone=r.auto and (kind, i) not in there) for kind, i in made]))
     rows = db.execute(text("select id, role, content, tools, error, created_at from ai_messages where chat_id = :c"
                            " order by seq"), {"c": chat_id}).mappings()
-    return ChatWithMessages(**found.model_dump(), messages=[Message(**r, drafts=drafts.get(r["id"], [])) for r in rows])
+    return ChatWithMessages(**one.model_dump(), messages=[Message(**r, drafts=drafts.get(r["id"], [])) for r in rows])
 
 
 class Rename(BaseModel):

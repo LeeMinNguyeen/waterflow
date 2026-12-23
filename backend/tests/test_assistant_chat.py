@@ -428,3 +428,26 @@ def test_in_a_shared_book_auto_save_stops_once_the_chat_has_read_others_text(boo
     assert next(e for e in events if e["type"] == "draft")["saved"] is True
     assert {t["payee"] for t in book.transactions()} >= {"First", "Third"}
     assert "Second" not in {t["payee"] for t in book.transactions()}
+
+
+def test_a_draft_names_its_records_and_says_when_an_auto_saved_one_is_gone(book):
+    book.put("/assistant/auto-save", {"on": True})
+    drafted(book, payee="Che")
+    saved, = [t for t in book.transactions() if t["payee"] == "Che"]
+    record = {"type": "transaction", "id": saved["id"], "gone": False}
+    assert book.messages()[-1]["drafts"][0]["records"] == [record]
+    r = book.client.delete(f"{book.path}/transactions/{saved['id']}?version=1", headers=auth(book.user))
+    assert r.status_code == 204, r.text
+    assert book.messages()[-1]["drafts"][0]["records"] == [record | {"gone": True}]
+
+
+def test_a_deleted_or_archived_person_counts_as_gone(book):
+    book.put("/assistant/auto-save", {"on": True})
+    Fake.script = [call("draft_person", name="Lan"), say("ok")]
+    book.ask("Add Lan")
+    record, = book.messages()[-1]["drafts"][0]["records"]
+    assert (record["type"], record["gone"]) == ("contact", False)
+    r = book.client.patch(f"{book.path}/contacts/{record['id']}", headers=auth(book.user),
+                          json={"version": 1, "archived": True})
+    assert r.status_code == 200, r.text
+    assert book.messages()[-1]["drafts"][0]["records"] == [record | {"gone": True}]
