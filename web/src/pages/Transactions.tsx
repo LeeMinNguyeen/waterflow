@@ -1,3 +1,4 @@
+import { useAiMark } from '../lib/aiMark'
 import { monthName } from '../lib/countedOn'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import SearchIcon from '@mui/icons-material/Search'
@@ -44,6 +45,7 @@ const COUNTED = new Set(['expense', 'income', 'refund'])
 
 // Filters are kept in the URL, so an account can link to its own list.
 export function Transactions({ book }: { book: Book }) {
+  const aiMark = useAiMark()
   const { t } = useTranslation()
   const errorText = useErrorText()
   const lang = currentLanguage()
@@ -303,6 +305,7 @@ export function Transactions({ book }: { book: Book }) {
                     <Typography variant="body2" color="textSecondary" noWrap>
                       {[txn.occurred_time.slice(0, 5), cat?.name, accountsOf(txn), counts(txn)].filter(Boolean).join(' · ')}
                     </Typography>
+                    {aiMark(txn) && <Typography variant="caption" color="textSecondary" component="div" noWrap>{aiMark(txn)}</Typography>}
                   </Box>
                   <Box sx={{ flexShrink: 0, textAlign: 'right' }}>
                     {amount}
@@ -317,8 +320,8 @@ export function Transactions({ book }: { book: Book }) {
                 <Typography variant="body2" color="textDisabled" sx={{ fontVariantNumeric: 'tabular-nums' }}>{txn.occurred_time.slice(0, 5)}</Typography>
                 <Box sx={{ minWidth: 0 }}>
                   <Typography noWrap>{title(txn)}</Typography>
-                  {(txn.note || txn.counted_on) && (
-                    <Typography variant="body2" color="textSecondary" noWrap>{[txn.note, counts(txn)].filter(Boolean).join(' · ')}</Typography>
+                  {(txn.note || txn.counted_on || aiMark(txn)) && (
+                    <Typography variant="body2" color="textSecondary" noWrap>{[txn.note, counts(txn), aiMark(txn)].filter(Boolean).join(' · ')}</Typography>
                   )}
                 </Box>
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0, color: 'text.secondary' }}>

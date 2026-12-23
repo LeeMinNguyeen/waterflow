@@ -178,7 +178,9 @@ export type InstallmentPlan = {
   left_to_bill: number
 }
 
-export type Account = {
+export type AiMarked = { ai_added_for?: string | null; ai_edited_for?: string | null }
+
+export type Account = AiMarked & {
   id: string
   name: string
   kind: AccountKind
@@ -226,7 +228,7 @@ export const categoryKindFor: Record<TxnType, CategoryKind | null> = {
 }
 
 export type Entry = { account_id: string; amount: number; currency?: string }
-export type Transaction = {
+export type Transaction = AiMarked & {
   id: string
   type: TxnType
   occurred_on: string
@@ -291,7 +293,7 @@ export type Dashboard = {
   upcoming: UpcomingItem[]
 }
 
-export type Contact = {
+export type Contact = AiMarked & {
   id: string
   name: string
   note: string | null

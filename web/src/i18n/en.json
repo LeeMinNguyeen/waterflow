@@ -889,5 +889,9 @@
       "layout_phone": "Phone layout",
       "layout_desktop": "Desktop layout"
     }
+  },
+  "assistant": {
+    "addedByAi": "Added by AI for {{name}}",
+    "editedByAi": "Edited by AI for {{name}}"
   }
 }

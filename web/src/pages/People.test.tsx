@@ -37,6 +37,14 @@ describe('people are accounts (waterflow#85)', () => {
   })
 })
 
+describe('the AI mark', () => {
+  it('says who the Assistant added or edited a person for', async () => {
+    fakeApi({ 'GET /v1/currencies': currencies, 'GET /v1/books/b1/contacts': [{ ...minh, ai_added_for: 'an', ai_edited_for: 'binh' }] })
+    await renderApp(<People book={book} />)
+    expect(await screen.findByText(/Added by AI for an · Edited by AI for binh/)).toBeInTheDocument()
+  })
+})
+
 describe('a person someone else changed first (review #166)', () => {
   it('shows them as they are now, says so, and saves from there', async () => {
     let onServer = minh
