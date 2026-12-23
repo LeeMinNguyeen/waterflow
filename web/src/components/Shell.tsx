@@ -1,5 +1,6 @@
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet'
 import AddIcon from '@mui/icons-material/Add'
+import AssistantIcon from '@mui/icons-material/AutoAwesomeOutlined'
 import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings'
 import CheckIcon from '@mui/icons-material/Check'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
@@ -121,6 +122,7 @@ function Frame({ book, children, onAdd }: { book: Book; children: ReactNode; onA
     { to: `/books/${book.id}/accounts`, label: t('accounts.title'), icon: <AccountBalanceWalletIcon /> },
     { to: `/books/${book.id}/people`, label: t('nav.people'), icon: <PeopleIcon />, phoneMore: true },
     { to: `/books/${book.id}/categories`, label: t('nav.categories'), icon: <CategoryIcon /> },
+    { to: `/books/${book.id}/assistant`, label: t('nav.assistant'), icon: <AssistantIcon />, phoneMore: true },
     { to: `/books/${book.id}/settings`, label: t('book.settings'), icon: <SettingsIcon /> },
     ...(me.data?.profile.is_admin ? [{ to: `/books/${book.id}/admin`, label: t('nav.admin'), icon: <AdminPanelSettingsIcon /> }] : []),
   ]
@@ -236,7 +238,7 @@ function PhoneFrame({ book, pages, canAdd, onAdd, admin, children }: {
         <BookInvites />
         {children}
       </Box>
-      {canAdd && (
+      {canAdd && !pathname.endsWith('/assistant') && (
         <Fab color="primary" aria-label={t('txn.add')} onClick={onAdd}
           sx={{ position: 'fixed', right: 16, bottom: `calc(${bottom} + 16px)`, boxShadow: '0 6px 16px rgba(0,0,0,.18)' }}>
           <AddIcon />

@@ -263,7 +263,8 @@
     "profile": "Hồ sơ và bảo mật",
     "admin": "Quản trị máy chủ",
     "more": "Khác",
-    "people": "Vay mượn"
+    "people": "Vay mượn",
+    "assistant": "Trợ lý"
   },
   "txn": {
     "countNextMonth": "Tính vào tháng sau",
@@ -891,7 +892,33 @@
     }
   },
   "assistant": {
+    "intro": "Hỏi về chi tiêu và tiết kiệm trong sổ này.",
+    "ask": "Hỏi về sổ này",
+    "send": "Gửi",
+    "newChat": "Cuộc trò chuyện mới",
+    "chats": "Trò chuyện",
+    "noChats": "Chưa có cuộc trò chuyện nào.",
+    "shared": "Chia sẻ với cả sổ",
+    "chatActions": "Thao tác với cuộc trò chuyện",
+    "rename": "Đổi tên",
+    "delete": "Xoá cuộc trò chuyện",
+    "title": "Tên",
+    "deleteConfirm": "Xoá “{{title}}”? Không thể hoàn tác.",
+    "disclaimer": "AI có thể mắc lỗi. Đừng xem câu trả lời là lời khuyên tài chính.",
+    "used": "Đã dùng {{used}}/{{limit}} câu hỏi tháng này bằng khoá của máy chủ",
+    "answering": "Đang trả lời",
+    "save": "Lưu",
     "addedByAi": "AI thêm cho {{name}}",
-    "editedByAi": "AI sửa cho {{name}}"
+    "editedByAi": "AI sửa cho {{name}}",
+    "read": {
+      "totals": "Tổng thu chi",
+      "spending": "Chi theo danh mục",
+      "payees": "Chi theo người nhận",
+      "transactions": "Giao dịch",
+      "accounts": "Tài khoản",
+      "budgets": "Ngân sách",
+      "upcoming": "Sắp tới",
+      "people": "Mọi người"
+    }
   }
 }
