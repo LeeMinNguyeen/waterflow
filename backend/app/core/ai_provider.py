@@ -6,12 +6,15 @@ the one that gets the key."""
 import http.client
 import ipaddress
 import json
+import socket
+import threading
 import time
 from collections.abc import Iterator
 from urllib.parse import urlsplit
 
 CONNECT_TIMEOUT = 15
 MAX_ANSWER = 4 * 2**20
+MAX_CONTINUES = 10
 METADATA = {ipaddress.ip_address(a) for a in (
     "100.100.100.200", "168.63.129.16", "192.0.0.192", "fd00:ec2::254", "fd20:ce::254")}
 
@@ -20,6 +23,19 @@ class ProviderError(Exception):
     def __init__(self, code: str):
         super().__init__(code)
         self.code = code
+
+
+class _Response(http.client.HTTPResponse):
+    continues = 0
+
+    # http.client skips any number of 100 Continue replies, using a whole core while they keep coming.
+    def _read_status(self):
+        status = super()._read_status()
+        if status[1] == http.client.CONTINUE:
+            self.continues += 1
+            if self.continues > MAX_CONTINUES:
+                raise ProviderError("ai_model_failed")
+        return status
 
 
 def _allowed(address: str, encrypted: bool) -> bool:
@@ -48,19 +64,28 @@ def clean_address(url: str) -> str:
     return url
 
 
-def _lines(response: http.client.HTTPResponse, wait) -> Iterator[bytes]:
-    buffer, size = b"", 0
+def _lines(response: http.client.HTTPResponse) -> Iterator[bytes]:
+    buffer, size = bytearray(), 0
     while not response.isclosed():
-        wait()
         data = response.read1(65536)
         if not data:
             break
         size += len(data)
         if size > MAX_ANSWER:
             raise ProviderError("ai_model_failed")
-        *lines, buffer = (buffer + data).split(b"\n")
-        yield from lines
+        buffer += data
+        if b"\n" in data:
+            *lines, buffer = buffer.split(b"\n")
+            yield from lines
     yield buffer
+
+
+def _cut(sock: socket.socket, expired: threading.Event) -> None:
+    expired.set()
+    try:
+        socket.socket.shutdown(sock, socket.SHUT_RDWR)     # SSLSocket.shutdown would leave later reads unencrypted
+    except OSError:
+        pass
 
 
 def _problem(status: int, body: bytes) -> str:
@@ -79,33 +104,31 @@ def stream_chat(base_url: str, key: str | None, payload: dict, seconds: float = 
     parts = urlsplit(base_url)
     encrypted = parts.scheme == "https"
     kind = http.client.HTTPSConnection if encrypted else http.client.HTTPConnection
-    deadline = time.monotonic() + seconds
+    expired, timer = threading.Event(), None
     headers = {"Content-Type": "application/json", "Accept": "text/event-stream", "User-Agent": "Waterflow"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
     conn, connected = None, False
     try:
         conn = kind(parts.hostname, parts.port, timeout=min(CONNECT_TIMEOUT, seconds))
+        conn.response_class = _Response
+        started = time.monotonic()
         conn.connect()
         connected = True
         sock = conn.sock              # getresponse() drops conn.sock for a response that closes the connection
         if not _allowed(sock.getpeername()[0], encrypted):
             raise ProviderError("ai_address_invalid")
 
-        def wait() -> None:
-            left = deadline - time.monotonic()
-            if left <= 0:
-                raise TimeoutError
-            sock.settimeout(left)
-
-        wait()
+        # A socket timeout restarts with every byte, so only shutting the socket ends an answer that keeps coming.
+        sock.settimeout(seconds)
+        timer = threading.Timer(seconds - (time.monotonic() - started), _cut, (sock, expired))
+        timer.daemon = True
+        timer.start()
         conn.request("POST", f"{parts.path}/chat/completions", json.dumps(payload | {"stream": True}), headers)
-        wait()
         response = conn.getresponse()
         if response.status != 200:
             body = b""
             while response.status == 429 and len(body) < 65536 and not response.isclosed():
-                wait()
                 data = response.read1(65536)
                 if not data:
                     break
@@ -113,7 +136,7 @@ def stream_chat(base_url: str, key: str | None, payload: dict, seconds: float = 
             raise ProviderError(_problem(response.status, body))
         if "text/event-stream" not in response.headers.get("Content-Type", ""):
             raise ProviderError("ai_no_stream")
-        for line in _lines(response, wait):
+        for line in _lines(response):
             if not line.startswith(b"data:"):
                 continue
             data = line[5:].strip()
@@ -124,13 +147,18 @@ def stream_chat(base_url: str, key: str | None, payload: dict, seconds: float = 
                 raise ProviderError("ai_model_failed")
             yield chunk
         raise ProviderError("ai_model_failed")          # ended without [DONE]: the answer may be cut short
-    except TimeoutError:
-        raise ProviderError("ai_too_slow" if connected else "ai_unreachable") from None
-    except (OSError, http.client.HTTPException):
-        raise ProviderError("ai_unreachable") from None
-    except (ValueError, RecursionError):
+    except (ProviderError, OSError, http.client.HTTPException, ValueError, RecursionError) as error:
+        # A shut socket reads as an ended or broken answer, whatever the deadline interrupted.
+        if expired.is_set() or (connected and isinstance(error, TimeoutError)):
+            raise ProviderError("ai_too_slow") from None
+        if isinstance(error, ProviderError):
+            raise
+        if isinstance(error, (OSError, http.client.HTTPException)):
+            raise ProviderError("ai_unreachable") from None
         raise ProviderError("ai_model_failed") from None
     finally:
+        if timer:
+            timer.cancel()
         if conn:
             conn.close()
 
