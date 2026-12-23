@@ -104,4 +104,5 @@ Exchange Rates with `OXR_APP_ID`).
 - Don't commit `.env`, `.dev/` or any secret.
 - Don't store balances; they are sums of entries.
 - Don't add a setting an operator must fill in; give it a safe default.
-- Don't send raw transactions, notes, account names or people to an AI model (when AI is built).
+- An AI model reads a book only through `app/domain/assistant_tools.py`: read only, the signed-in user's rows, never
+  card or account last digits.
