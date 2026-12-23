@@ -906,10 +906,38 @@
     "deleteConfirm": "Delete “{{title}}”? This can’t be undone.",
     "disclaimer": "AI can make mistakes. Don't treat its answers as financial advice.",
     "used": "{{used}} of {{limit}} questions used this month on the server's key",
+    "autoSave": "Save new records without asking",
+    "autoSaveHint": "Only for you, in this book. Changes to existing records always ask, and in a shared book it may ask again.",
     "answering": "Answering",
     "save": "Save",
+    "saved": "Saved",
+    "savedAuto": "Saved without asking",
+    "removed": "Saved, removed since",
+    "change": "Change: {{what}}",
+    "newAccount": "New account: {{name}}",
+    "newPerson": "New person: {{name}}",
     "addedByAi": "Added by AI for {{name}}",
     "editedByAi": "Edited by AI for {{name}}",
+    "lending": {
+      "i_lent": "You lend to {{person}}",
+      "i_borrowed": "You borrow from {{person}}",
+      "they_repaid_me": "{{person}} repays you",
+      "i_repaid_them": "You repay {{person}}"
+    },
+    "field": {
+      "amount": "Amount",
+      "amount_received": "Received",
+      "date": "Date",
+      "account": "Account",
+      "to_account": "To",
+      "category": "Category",
+      "payee": "Payee",
+      "note": "Note",
+      "name": "Name",
+      "kind": "Type",
+      "currency": "Currency",
+      "balance": "Balance"
+    },
     "read": {
       "totals": "Totals",
       "spending": "Spending by category",
@@ -919,6 +947,7 @@
       "budgets": "Budgets",
       "upcoming": "Upcoming",
       "people": "People"
-    }
+    },
+    "kept": "{{name}} has other transactions, so they were kept."
   }
 }
