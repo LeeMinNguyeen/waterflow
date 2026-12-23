@@ -589,3 +589,30 @@ def test_a_restore_never_brings_back_an_older_transaction_with_the_same_id(clien
     with database.connect() as c:          # as it was left when the second one's history was dropped
         c.execute(text("delete from transaction_history where transaction_id = :t and version = 2"), {"t": tid})
     assert client.post(f"{base}/{tid}/restore", headers=auth(u)).status_code == 404
+
+
+def test_a_restore_is_refused_when_an_older_deletion_is_numbered_higher(client, database):
+    u = signed_up(client)
+    bid, accounts = new_book_with_accounts(client, u)
+    tid, base = str(uuid.uuid4()), f"/v1/books/{bid}/transactions"
+
+    def record(amount):
+        r = client.post(base, headers=auth(u), json={
+            "id": tid, "type": "expense", "occurred_on": "2026-10-05",
+            "entries": [{"account_id": accounts["Cash"], "amount": -amount}]})
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    first = record(100)
+    assert client.put(f"{base}/{tid}", headers=auth(u), json={
+        "type": "expense", "occurred_on": "2026-10-05", "note": "edited", "version": 1,
+        "entries": first["entries"]}).status_code == 200
+    assert client.delete(f"{base}/{tid}?version=2", headers=auth(u)).status_code == 204
+    again = record(700)["version"]
+    assert client.delete(f"{base}/{tid}?version={again}", headers=auth(u)).status_code == 204
+    with database.connect() as c:          # as it was saved when the second one started at version 1 again
+        c.execute(text("delete from transaction_history where transaction_id = :t and version = :v"
+                       " and action = 'created'"), {"t": tid, "v": again})
+        c.execute(text("update transaction_history set version = 1 where transaction_id = :t and version = :v"
+                       " and action = 'deleted'"), {"t": tid, "v": again})
+    assert client.post(f"{base}/{tid}/restore", headers=auth(u)).status_code == 404
