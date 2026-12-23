@@ -182,6 +182,9 @@
     "optional": "Optional",
     "flipSign": "Change sign"
   },
+  "crashed": {
+    "home": "Start page"
+  },
   "errors": {
     "invalid_credentials": "Wrong username or password.",
     "not_signed_in": "Your session has ended. Please sign in again.",
@@ -194,6 +197,18 @@
     "currency_locked": "The currency can't change once the account has transactions.",
     "no_rate": "There's no exchange rate yet to convert the book's currency.",
     "owner_required": "A book needs at least one owner. Make someone else owner first.",
+    "ai_confirm_required": "Tick the box to confirm you understand the warning.",
+    "ai_address_invalid": "This address can't be used. Use https, or http for a server on your own network.",
+    "ai_unavailable": "This server can't store AI keys. Ask the admin to check its secrets folder.",
+    "ai_unreachable": "The server can't reach the AI provider.",
+    "ai_key_refused": "The AI provider refused the key.",
+    "ai_model_missing": "The AI provider doesn't have this model, or its address is wrong.",
+    "ai_busy": "The AI provider is getting too many questions right now. Try again in a minute.",
+    "ai_no_credit": "The account at the AI provider has no credit left, or reached its spending limit.",
+    "ai_too_slow": "The AI took too long to answer.",
+    "ai_model_failed": "The AI provider had a problem. Try again.",
+    "ai_no_stream": "This provider doesn't send answers piece by piece (streaming), which the Assistant needs.",
+    "ai_no_tools": "This model answered but can't use tools, so it can't read your book. Choose another model.",
     "amount": "The amount isn't in the right format.",
     "unexpected_error": "Something went wrong. Please try again.",
     "has_subcategories": "This category still has sub-categories. Move or delete them first.",
@@ -744,7 +759,7 @@
   },
   "restore": {
     "title": "Restore a backup",
-    "intro": "Replace everything on this server with a backup: the file downloaded from Backups, on this server or another, or a .dump file from the backups folder. The server first backs up what's here, then restarts, and everyone signs in again with the passwords from the backup's day. Unused invites stop working, and sign-up goes back to invite-only: make new invites, and open sign-up again if you want it open.",
+    "intro": "Replace everything on this server with a backup: the file downloaded from Backups, on this server or another, or a .dump file from the backups folder. The server first backs up what's here, then restarts, and everyone signs in again with the passwords from the backup's day. Unused invites stop working, and sign-up goes back to invite-only: make new invites, and open sign-up again if you want it open. Saved AI keys are deleted: enter them again.",
     "file": "Backup file",
     "choose": "Choose…",
     "password": "Your password",

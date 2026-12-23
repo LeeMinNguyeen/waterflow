@@ -1,0 +1,156 @@
+"""The OpenAI-compatible provider: which addresses may be called, and the streaming chat request.
+
+A model on the operator's own network is allowed, plain HTTP too. Link-local and cloud metadata addresses never are,
+and plain HTTP never to a public address. Redirects aren't followed and proxies aren't used, so the address checked is
+the one that gets the key."""
+import http.client
+import ipaddress
+import json
+import time
+from collections.abc import Iterator
+from urllib.parse import urlsplit
+
+CONNECT_TIMEOUT = 15
+MAX_ANSWER = 4 * 2**20
+METADATA = {ipaddress.ip_address(a) for a in (
+    "100.100.100.200", "168.63.129.16", "192.0.0.192", "fd00:ec2::254", "fd20:ce::254")}
+
+
+class ProviderError(Exception):
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def _allowed(address: str, encrypted: bool) -> bool:
+    ip = ipaddress.ip_address(address.split("%", 1)[0])
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    if ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip in METADATA:
+        return False
+    return encrypted or not ip.is_global
+
+
+def clean_address(url: str) -> str:
+    """The address as stored, without a trailing slash. ValueError for one that may not be called; a host name is
+    checked again, by the address it resolves to, on each call."""
+    url = url.strip().rstrip("/")
+    parts = urlsplit(url)
+    if (parts.scheme not in ("http", "https") or not parts.hostname or "@" in parts.netloc or "?" in url or "#" in url
+            or any(c.isspace() or not c.isprintable() for c in url) or not url.isascii()):
+        raise ValueError("not a provider address")
+    _ = parts.port           # raises for one that isn't a port
+    try:
+        ipaddress.ip_address(parts.hostname.split("%", 1)[0])
+    except ValueError:
+        return url
+    if not _allowed(parts.hostname, parts.scheme == "https"):
+        raise ValueError("this address may not be called")
+    return url
+
+
+def _lines(response: http.client.HTTPResponse, wait) -> Iterator[bytes]:
+    buffer, size = b"", 0
+    while not response.isclosed():
+        wait()
+        data = response.read1(65536)
+        if not data:
+            break
+        size += len(data)
+        if size > MAX_ANSWER:
+            raise ProviderError("ai_model_failed")
+        *lines, buffer = (buffer + data).split(b"\n")
+        yield from lines
+    yield buffer
+
+
+def _problem(status: int, body: bytes) -> str:
+    if status in (401, 403):
+        return "ai_key_refused"
+    if status == 404:
+        return "ai_model_missing"
+    if status == 402 or (status == 429 and b"insufficient_quota" in body):      # OpenAI's 429 for an empty balance
+        return "ai_no_credit"
+    return "ai_busy" if status == 429 else "ai_model_failed"
+
+
+def stream_chat(base_url: str, key: str | None, payload: dict, seconds: float = 300) -> Iterator[dict]:
+    """The chunks of one streamed chat completion, within `seconds`: a local model can take minutes to load before
+    its first byte. ProviderError with a code for the user."""
+    parts = urlsplit(base_url)
+    encrypted = parts.scheme == "https"
+    kind = http.client.HTTPSConnection if encrypted else http.client.HTTPConnection
+    deadline = time.monotonic() + seconds
+    headers = {"Content-Type": "application/json", "Accept": "text/event-stream", "User-Agent": "Waterflow"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    conn, connected = None, False
+    try:
+        conn = kind(parts.hostname, parts.port, timeout=min(CONNECT_TIMEOUT, seconds))
+        conn.connect()
+        connected = True
+        sock = conn.sock              # getresponse() drops conn.sock for a response that closes the connection
+        if not _allowed(sock.getpeername()[0], encrypted):
+            raise ProviderError("ai_address_invalid")
+
+        def wait() -> None:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError
+            sock.settimeout(left)
+
+        wait()
+        conn.request("POST", f"{parts.path}/chat/completions", json.dumps(payload | {"stream": True}), headers)
+        wait()
+        response = conn.getresponse()
+        if response.status != 200:
+            body = b""
+            while response.status == 429 and len(body) < 65536 and not response.isclosed():
+                wait()
+                data = response.read1(65536)
+                if not data:
+                    break
+                body += data
+            raise ProviderError(_problem(response.status, body))
+        if "text/event-stream" not in response.headers.get("Content-Type", ""):
+            raise ProviderError("ai_no_stream")
+        for line in _lines(response, wait):
+            if not line.startswith(b"data:"):
+                continue
+            data = line[5:].strip()
+            if data == b"[DONE]":
+                return
+            chunk = json.loads(data)
+            if not isinstance(chunk, dict) or chunk.get("error"):
+                raise ProviderError("ai_model_failed")
+            yield chunk
+        raise ProviderError("ai_model_failed")          # ended without [DONE]: the answer may be cut short
+    except TimeoutError:
+        raise ProviderError("ai_too_slow" if connected else "ai_unreachable") from None
+    except (OSError, http.client.HTTPException):
+        raise ProviderError("ai_unreachable") from None
+    except (ValueError, RecursionError):
+        raise ProviderError("ai_model_failed") from None
+    finally:
+        if conn:
+            conn.close()
+
+
+def check(base_url: str, model: str, key: str | None) -> str | None:
+    """None when the model streams and calls a tool, else the problem's code."""
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": "Call the ping tool."}],
+        "tools": [{"type": "function", "function": {
+            "name": "ping", "description": "Answers pong.", "parameters": {"type": "object", "properties": {}}}}],
+    }
+    called = False
+    try:
+        for chunk in stream_chat(base_url, key, payload):
+            for choice in chunk.get("choices") or []:
+                for call in (choice.get("delta") or {}).get("tool_calls") or []:
+                    called = called or (call.get("function") or {}).get("name") == "ping"
+    except ProviderError as e:
+        return e.code
+    except (AttributeError, TypeError):
+        return "ai_model_failed"
+    return None if called else "ai_no_tools"

@@ -182,6 +182,9 @@
     "optional": "Không bắt buộc",
     "flipSign": "Đổi dấu"
   },
+  "crashed": {
+    "home": "Trang đầu"
+  },
   "errors": {
     "invalid_credentials": "Sai tên người dùng hoặc mật khẩu.",
     "not_signed_in": "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.",
@@ -194,6 +197,18 @@
     "currency_locked": "Không đổi được tiền tệ khi tài khoản đã có giao dịch.",
     "no_rate": "Chưa có tỷ giá để đổi tiền tệ của sổ.",
     "owner_required": "Sổ cần ít nhất một chủ sổ. Hãy cho người khác làm chủ sổ trước.",
+    "ai_confirm_required": "Hãy đánh dấu vào ô để xác nhận bạn đã hiểu cảnh báo.",
+    "ai_address_invalid": "Không dùng được địa chỉ này. Hãy dùng https, hoặc http cho máy chủ trong mạng của bạn.",
+    "ai_unavailable": "Máy chủ này không lưu được khóa AI. Hãy nhờ quản trị viên kiểm tra thư mục secrets.",
+    "ai_unreachable": "Máy chủ không kết nối được với nhà cung cấp AI.",
+    "ai_key_refused": "Nhà cung cấp AI từ chối khóa này.",
+    "ai_model_missing": "Nhà cung cấp AI không có mô hình này, hoặc địa chỉ bị sai.",
+    "ai_busy": "Nhà cung cấp AI đang nhận quá nhiều câu hỏi. Hãy thử lại sau một phút.",
+    "ai_no_credit": "Tài khoản tại nhà cung cấp AI đã hết tiền, hoặc đã chạm hạn mức chi tiêu.",
+    "ai_too_slow": "AI trả lời quá lâu.",
+    "ai_model_failed": "Nhà cung cấp AI gặp sự cố. Hãy thử lại.",
+    "ai_no_stream": "Nhà cung cấp này không gửi câu trả lời theo từng phần (streaming), điều mà Trợ lý cần.",
+    "ai_no_tools": "Mô hình này có trả lời nhưng không dùng được công cụ, nên không đọc được sổ của bạn. Hãy chọn mô hình khác.",
     "amount": "Số tiền chưa đúng định dạng.",
     "unexpected_error": "Đã có lỗi. Hãy thử lại.",
     "has_subcategories": "Danh mục này còn danh mục con. Hãy chuyển hoặc xóa chúng trước.",
@@ -744,7 +759,7 @@
   },
   "restore": {
     "title": "Khôi phục bản sao lưu",
-    "intro": "Thay toàn bộ dữ liệu trên máy chủ này bằng một bản sao lưu: tệp tải về từ mục Bản sao lưu, của máy chủ này hoặc máy chủ khác, hoặc tệp .dump trong thư mục sao lưu. Máy chủ sẽ sao lưu dữ liệu hiện có trước, rồi khởi động lại, và mọi người đăng nhập lại bằng mật khẩu của ngày sao lưu. Các lời mời chưa dùng sẽ hết hiệu lực và việc đăng ký trở về chỉ theo lời mời: hãy tạo lời mời mới, và mở lại đăng ký nếu bạn muốn.",
+    "intro": "Thay toàn bộ dữ liệu trên máy chủ này bằng một bản sao lưu: tệp tải về từ mục Bản sao lưu, của máy chủ này hoặc máy chủ khác, hoặc tệp .dump trong thư mục sao lưu. Máy chủ sẽ sao lưu dữ liệu hiện có trước, rồi khởi động lại, và mọi người đăng nhập lại bằng mật khẩu của ngày sao lưu. Các lời mời chưa dùng sẽ hết hiệu lực và việc đăng ký trở về chỉ theo lời mời: hãy tạo lời mời mới, và mở lại đăng ký nếu bạn muốn. Các khóa AI đã lưu sẽ bị xóa: hãy nhập lại.",
     "file": "Tệp sao lưu",
     "choose": "Chọn…",
     "password": "Mật khẩu của bạn",

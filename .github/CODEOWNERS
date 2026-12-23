@@ -1,6 +1,9 @@
 # The high-risk paths: CLAUDE.md, "Risk and review".
 /backend/migrations/                    @LeeMinNguyeen
 /backend/app/core/sign_in.py            @LeeMinNguyeen
+/backend/app/core/ai_keys.py            @LeeMinNguyeen
+/backend/app/core/ai_provider.py        @LeeMinNguyeen
+/backend/app/api/routes/v1/ai.py        @LeeMinNguyeen
 /backend/app/core/auth.py               @LeeMinNguyeen
 /backend/app/core/db.py                 @LeeMinNguyeen
 /backend/app/core/updates.py            @LeeMinNguyeen
@@ -8,7 +11,11 @@
 /backend/app/api/routes/v1/sign_in.py   @LeeMinNguyeen
 /backend/app/api/routes/v1/admin.py     @LeeMinNguyeen
 /backend/app/api/routes/v1/restore.py   @LeeMinNguyeen
+/backend/app/domain/assistant_book.py @LeeMinNguyeen
+/backend/app/domain/assistant_drafts.py @LeeMinNguyeen
+/backend/app/domain/assistant_edits.py @LeeMinNguyeen
 /backend/app/domain/transactions.py     @LeeMinNguyeen
+/backend/app/domain/assistant_tools.py  @LeeMinNguyeen
 /backend/app/jobs/migrate.py            @LeeMinNguyeen
 /backend/app/jobs/backup.py             @LeeMinNguyeen
 /backend/app/jobs/restore.py            @LeeMinNguyeen

@@ -135,10 +135,11 @@ def snapshot(database):
 
 
 def test_restore_commands_documented():
-    assert len(RESTORE) == 6 and RESTORE[0].startswith("psql") and RESTORE[3].startswith("pg_restore --no-owner")
-    assert "'sessions', 'remembered_devices', 'password_resets', 'calendar_feeds'" in RESTORE[4]
+    assert len(RESTORE) == 7 and RESTORE[0].startswith("psql") and RESTORE[3].startswith("pg_restore --no-owner")
+    assert "'sessions', 'remembered_devices', 'password_resets', 'calendar_feeds', 'ai_user_keys'" in RESTORE[4]
     assert "update public.invites set revoked_at = now() where used_at is null and revoked_at is null and expires_at > now()" in RESTORE[5]
     assert "update public.instance_settings set signup = 'invite'" in RESTORE[5]
+    assert "update public.ai_server set provider_id = null, key_ciphertext = null" in RESTORE[6]
 
 
 def test_backup_restores_everything(source, target, tmp_path):
@@ -310,6 +311,17 @@ def test_a_restore_adds_only_the_purged_accounts_the_server_lacks(live, tmp_path
     assert (backups / "purged_accounts.jsonl").read_text() == known + "\n" + new + "\n"
 
 
+def test_a_restore_keeps_a_list_without_a_final_newline_readable(live, tmp_path):
+    from app.jobs import restore as web_restore
+    name, dump = live
+    known = json.dumps({"user_id": str(uuid.uuid4()), "purged_at": "2026-10-20T00:00:00Z"})
+    new = json.dumps({"user_id": str(uuid.uuid4()), "purged_at": "2026-10-21T00:00:00Z"})
+    backups = requested(tmp_path, dump.read_bytes(), new + "\n")
+    (backups / "purged_accounts.jsonl").write_text(known)
+    assert web_restore.restore_if_requested(libpq_url(name), str(backups)) == "done"
+    assert (backups / "purged_accounts.jsonl").read_text() == known + "\n" + new + "\n"
+
+
 def test_a_request_that_is_a_link_is_not_followed(live, tmp_path):
     """The API leaves the request in a folder it can write: a link there in place of a backup is refused, and what it
     points at is never read or touched."""
@@ -465,6 +477,27 @@ def test_a_restore_signs_everyone_out(live, tmp_path):
                      " + (select count(*) from password_resets) + (select count(*) from calendar_feeds)") == [(0,)]
     assert sql(name, "select code_sha256 = sha256('open'), revoked_at is not null from invites order by 1") == [(False, False), (True, True)]
     assert sql(name, "select signup from instance_settings") == [("invite",)]
+
+
+@pytest.mark.parametrize("server_key,left", [("'\\x01'", None), ("null", "local")])
+def test_a_restore_deletes_the_saved_ai_keys(live, tmp_path, server_key, left):
+    """One removed after the backup would work again. The server's provider stays when it needs no key."""
+    from app.jobs import backup, restore as web_restore
+    name, _ = live
+    who = "(select id from users where username = 'backup_user')"
+    sql(name, "insert into ai_providers (name, base_url, model) values ('local', 'http://127.0.0.1:1/v1', 'm')",
+        f"insert into ai_user_keys (user_id, provider_id, key_ciphertext) select {who}, id, '\\x01' from ai_providers",
+        f"update ai_server set provider_id = (select id from ai_providers), key_ciphertext = {server_key},"
+        f" confirmed_at = now(), confirmed_by = {who}, monthly_limit = 7")
+    with_keys = tmp_path / "with-keys"
+    with_keys.mkdir()
+    dump, _, _ = backup.run_backup(libpq_url(name), str(with_keys))
+    backups = requested(tmp_path, Path(dump).read_bytes())
+    assert web_restore.restore_if_requested(libpq_url(name), str(backups)) == "done"
+    assert sql(name, "select count(*) from ai_user_keys") == [(0,)]
+    assert sql(name, "select p.name, s.key_ciphertext, s.confirmed_by is null, s.monthly_limit from ai_server s"
+                     " left join ai_providers p on p.id = s.provider_id") == [(left, None, left is None, 7)]
+    assert sql(name, "select name from ai_providers") == [("local",)]
 
 
 def test_signing_out_skips_tables_an_older_backup_lacks():
