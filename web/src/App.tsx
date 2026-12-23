@@ -1,7 +1,7 @@
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import CircularProgress from '@mui/material/CircularProgress'
-import { useEffect, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useParams } from 'react-router'
 import { useSession } from './auth/useSession'
 import { useErrorText } from './components/errors'
@@ -12,18 +12,22 @@ import { applyAccountLanguage } from './i18n'
 import { useBooks, useInstance, useMe } from './lib/queries'
 import { useUpdating } from './lib/updating'
 import { AccountClosing } from './pages/AccountClosing'
-import { Admin } from './pages/Admin'
-import { Profile } from './pages/Profile'
 import { Accounts } from './pages/Accounts'
 import { People } from './pages/People'
-import { BookSettings } from './pages/BookSettings'
 import { Categories } from './pages/Categories'
 import { CreateBook } from './pages/CreateBook'
 import { Dashboard } from './pages/Dashboard'
-import { Join, Reset, Setup } from './pages/Join'
-import { Recurring } from './pages/Recurring'
-import { SignIn } from './pages/SignIn'
 import { Transactions } from './pages/Transactions'
+
+// Screens opened now and then load when first opened.
+const Admin = lazy(async () => ({ default: (await import('./pages/Admin')).Admin }))
+const BookSettings = lazy(async () => ({ default: (await import('./pages/BookSettings')).BookSettings }))
+const Join = lazy(async () => ({ default: (await import('./pages/Join')).Join }))
+const Profile = lazy(async () => ({ default: (await import('./pages/Profile')).Profile }))
+const Recurring = lazy(async () => ({ default: (await import('./pages/Recurring')).Recurring }))
+const Reset = lazy(async () => ({ default: (await import('./pages/Join')).Reset }))
+const Setup = lazy(async () => ({ default: (await import('./pages/Join')).Setup }))
+const SignIn = lazy(async () => ({ default: (await import('./pages/SignIn')).SignIn }))
 
 function Loading() {
   return (
@@ -96,7 +100,11 @@ function InBook({ page }: { page: Page }) {
     admin: <Admin />,
   }
   const content = pages[page]
-  return <Shell book={book}>{content}</Shell>
+  return (
+    <Shell book={book}>
+      <Suspense fallback={<Loading />}>{content}</Suspense>
+    </Shell>
+  )
 }
 
 // Screens for people not signed in. A server with no admin yet shows only setup.
@@ -106,8 +114,8 @@ function PublicOnly({ page }: { page: 'sign-in' | 'join' | 'reset' }) {
   if (signedIn && page !== 'reset') return <Navigate to="/" replace />
   if (instance.isPending) return <Loading />
   if (!instance.data) return <Failed error={instance.error} />
-  if (instance.data.setup_needed) return <Setup />
-  return { 'sign-in': <SignIn />, join: <Join />, reset: <Reset /> }[page]
+  const screen = instance.data.setup_needed ? <Setup /> : { 'sign-in': <SignIn />, join: <Join />, reset: <Reset /> }[page]
+  return <Suspense fallback={<Loading />}>{screen}</Suspense>
 }
 
 const router = createBrowserRouter([
