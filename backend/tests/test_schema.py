@@ -1244,3 +1244,166 @@ def test_a_book_handed_to_a_closing_member_goes_at_their_purge(database):
         assert c.execute(text("select role from book_members where book_id = :b and user_id = :x"), {"b": b, "x": x}).scalar() == "owner"
         c.execute(text("select purge_account(:x)"), {"x": x})
         assert c.execute(text("select count(*) from books where id = :b"), {"b": b}).scalar() == 0
+
+
+def new_chat(user, book, title="Why was March high?", shared=False):
+    cid = uuid.uuid4()
+    run(user, "insert into ai_chats (id, book_id, title) values (:i, :b, :t)", i=cid, b=book, t=title)
+    if shared:
+        run(user, "update ai_chats set shared = true where id = :i", i=cid)
+    return cid
+
+
+def say(user, chat, content, role="user"):
+    run(user, "insert into ai_messages (chat_id, role, content) values (:c, :r, :m)", c=chat, r=role, m=content)
+
+
+def turn_on_ai(owner, book):
+    run(owner, "select set_book_ai(:b, true, true)", b=book)
+
+
+def visible_chats(user):
+    return ({r[0] for r in q(user, "select id from ai_chats")}, {r[0] for r in q(user, "select content from ai_messages")})
+
+
+def test_a_chat_is_private_until_shared_with_the_book():
+    """R-AI-1: other members, the book's owner included, see a chat only while it's shared. Nobody outside the book does."""
+    owner, member, viewer, outsider = (new_user(f"chat_{n}") for n in ("owner", "member", "viewer", "outsider"))
+    b, other = new_book(owner), new_book(outsider)
+    share(owner, b, member, "editor")
+    share(owner, b, viewer, "viewer")
+    turn_on_ai(owner, b)
+    turn_on_ai(outsider, other)
+    private, theirs = new_chat(member, b), new_chat(viewer, b, "Mine")
+    say(member, private, "my secret question")
+    say(member, private, "its answer", "assistant")
+    say(viewer, theirs, "a viewer asks")
+    assert visible_chats(member) == ({private}, {"my secret question", "its answer"})
+    assert visible_chats(viewer) == ({theirs}, {"a viewer asks"})
+    for who in (owner, outsider):
+        assert visible_chats(who) == (set(), set())
+    assert "secret" not in str(q(owner, "select old_row, new_row from audit_log where book_id = :b", b=b))
+
+    run(member, "update ai_chats set shared = true where id = :c", c=private)
+    for who in (owner, viewer):
+        assert private in visible_chats(who)[0] and "my secret question" in visible_chats(who)[1]
+    assert visible_chats(outsider) == (set(), set())
+
+    run(member, "update ai_chats set shared = false where id = :c", c=private)
+    assert visible_chats(owner) == (set(), set())
+
+
+def test_only_the_author_changes_a_chat(database):
+    """R-AI-2: a shared chat is read-only for everyone else, and what was said is never edited."""
+    owner, member = new_user("author_owner"), new_user("author_member")
+    b, mine = new_book(owner), new_book(member)
+    share(owner, b, member, "editor")
+    turn_on_ai(owner, b)
+    turn_on_ai(member, mine)
+    chat = new_chat(member, b, shared=True)
+    say(member, chat, "hello")
+    assert refused(owner, "insert into ai_messages (chat_id, role, content) values (:c, 'user', 'x')", c=chat) == "InsufficientPrivilege"
+    run(owner, "update ai_chats set title = 'changed', shared = false where id = :c", c=chat)
+    run(owner, "delete from ai_chats where id = :c", c=chat)
+    assert q(owner, "select title, shared from ai_chats where id = :c", c=chat) == [("Why was March high?", True)]
+
+    assert refused(owner, "insert into ai_chats (book_id, user_id, title) values (:b, :u, 'x')", b=b, u=member) == "InsufficientPrivilege"
+    assert refused(owner, "insert into ai_chats (book_id, title) values (:b, 'x')", b=mine) == "InsufficientPrivilege"
+    assert refused(member, "update ai_chats set book_id = :b where id = :c", b=mine, c=chat) == "InsufficientPrivilege"
+    assert refused(member, "update ai_chats set user_id = :u where id = :c", u=owner, c=chat) == "InsufficientPrivilege"
+    assert refused(member, "update ai_messages set content = 'x' where chat_id = :c", c=chat) == "InsufficientPrivilege"
+    assert refused(member, "delete from ai_messages where chat_id = :c", c=chat) == "InsufficientPrivilege"
+
+    run(member, "update ai_chats set title = 'March' where id = :c", c=chat)
+    assert q(member, "select title from ai_chats where id = :c", c=chat) == [("March",)]
+    run(member, "delete from ai_chats where id = :c", c=chat)
+    with database.connect() as c:
+        assert c.execute(text("select count(*) from ai_messages where chat_id = :c"), {"c": chat}).scalar() == 0
+
+
+def test_chats_go_with_the_membership_and_the_account(database):
+    """R-AI-3: leaving a book, closing the account or deleting the book ends its chats, the shared ones included."""
+    owner, removed, closing, invited = (new_user(f"gone_{n}") for n in ("owner", "removed", "closing", "invited"))
+    b = new_book(owner)
+    share(owner, b, removed, "editor")
+    share(owner, b, closing, "editor")
+    run(owner, "insert into book_members (book_id, user_id, role, invited_by)"
+               " values (:b, find_user_by_username('gone_invited'), 'editor', :o)", b=b, o=owner)
+    turn_on_ai(owner, b)
+    owners = new_chat(owner, b, shared=True)
+    for who in (removed, closing):
+        say(who, new_chat(who, b, shared=True), "hello")
+    assert visible_chats(invited) == (set(), set())
+    assert len(visible_chats(owner)[0]) == 3
+
+    run(owner, "delete from book_members where book_id = :b and user_id = :u", b=b, u=removed)
+    assert visible_chats(removed) == (set(), set())
+    assert len(visible_chats(owner)[0]) == 2
+
+    with database.begin() as c:
+        c.execute(text("update users set deletion_requested_at = now() - interval '31 days' where id = :u"), {"u": closing})
+    assert visible_chats(closing) == (set(), set())
+    with database.begin() as c:
+        c.execute(text("select purge_account(:u)"), {"u": closing})
+    assert visible_chats(owner)[0] == {owners}
+
+    run(owner, "delete from books where id = :b", b=b)
+    with database.connect() as c:
+        assert c.execute(text("select count(*) from ai_chats where book_id = :b"), {"b": b}).scalar() == 0
+
+
+def test_only_an_owner_who_confirms_turns_the_assistant_on():
+    """R-AI-4: off by default, on only with the confirmation, and every member sees which it is."""
+    owner, editor, outsider = (new_user(f"switch_{n}") for n in ("owner", "editor", "outsider"))
+    b = new_book(owner)
+    share(owner, b, editor, "editor")
+    state = "select ai_confirmed_at is not null, ai_confirmed_by from books where id = :b"
+    assert q(editor, state, b=b) == [(False, None)]
+    for who in (editor, outsider):
+        with pytest.raises(DBAPIError, match="owner_required"):
+            run(who, "select set_book_ai(:b, true, true)", b=b)
+    for confirmed in (False, None):
+        with pytest.raises(DBAPIError, match="ai_confirm_required"):
+            run(owner, "select set_book_ai(:b, true, :c)", b=b, c=confirmed)
+    assert refused(owner, "update books set ai_confirmed_at = now() where id = :b", b=b) == "InsufficientPrivilege"
+    assert refused(owner, "insert into books (id, created_by, name, base_currency, timezone, ai_confirmed_at)"
+                          " values (gen_random_uuid(), :o, 'x', 'USD', 'UTC', now())", o=owner) == "InsufficientPrivilege"
+    assert q(editor, state, b=b) == [(False, None)]
+
+    turn_on_ai(owner, b)
+    assert q(editor, state, b=b) == [(True, owner)]
+    with pytest.raises(DBAPIError, match="owner_required"):
+        run(editor, "select set_book_ai(:b, false, false)", b=b)
+    run(owner, "select set_book_ai(:b, false, false)", b=b)
+    assert q(editor, state, b=b) == [(False, None)]
+
+
+def test_no_question_is_saved_while_the_assistant_is_off():
+    """R-AI-5: a question is saved before it's sent, so with the switch off nothing can be asked. An answer already under
+    way is still kept, and old chats can be read, renamed and deleted."""
+    u = new_user("off_user")
+    b = new_book(u)
+    assert refused(u, "insert into ai_chats (book_id, title) values (:b, 'x')", b=b) == "InsufficientPrivilege"
+    turn_on_ai(u, b)
+    chat = new_chat(u, b)
+    say(u, chat, "asked in time")
+    run(u, "select set_book_ai(:b, false, false)", b=b)
+    say(u, chat, "answered late", "assistant")
+    assert refused(u, "insert into ai_messages (chat_id, role, content) values (:c, 'user', 'x')", c=chat) == "InsufficientPrivilege"
+    assert visible_chats(u) == ({chat}, {"asked in time", "answered late"})
+    run(u, "update ai_chats set title = 'Old' where id = :c", c=chat)
+    run(u, "delete from ai_chats where id = :c", c=chat)
+    assert visible_chats(u) == (set(), set())
+
+
+def test_a_new_message_moves_its_chat_to_the_top():
+    u = new_user("order_user")
+    b = new_book(u)
+    turn_on_ai(u, b)
+    first, second = new_chat(u, b, "First"), new_chat(u, b, "Second")
+    order = "select title from ai_chats where book_id = :b order by last_message_at desc"
+    assert [r[0] for r in q(u, order, b=b)] == ["Second", "First"]
+    say(u, first, "again")
+    assert [r[0] for r in q(u, order, b=b)] == ["First", "Second"]
+    run(u, "update ai_chats set title = 'Renamed' where id = :c", c=second)
+    assert [r[0] for r in q(u, order, b=b)] == ["First", "Renamed"]
