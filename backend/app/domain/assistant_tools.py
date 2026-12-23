@@ -25,6 +25,7 @@ log = logging.getLogger(__name__)
 
 MAX_TRANSACTIONS = 200
 MAX_GROUPS = 50
+TIME_LIMIT = "10s"
 
 Day = Annotated[date, Field(ge=date(1900, 1, 1), le=date(2200, 1, 1))]
 Words = Annotated[str, Field(min_length=1, max_length=100)]
@@ -53,7 +54,8 @@ class Transactions(Arguments):
     date_from: Day | None = Field(None, alias="from", description="First day, YYYY-MM-DD")
     date_to: Day | None = Field(None, alias="to", description="Last day, YYYY-MM-DD")
     type: Literal["expense", "income", "refund", "transfer"] | None = None
-    category: Words | None = Field(None, description="A category's name; its sub-categories are included")
+    category: Words | None = Field(None, description="'Parent > Child' as other tools name it, a name alone, or 'No category';"
+                                              " sub-categories are included")
     account: Words | None = Field(None, description="An account's name")
     search: Words | None = Field(None, description="Text in the payee or note")
     order: Literal["newest", "largest"] = "newest"
@@ -95,19 +97,50 @@ def _previous(start: date, end: date) -> tuple[date, date]:
     return start - (after - start), start - timedelta(days=1)
 
 
-# Months count as on the Overview: a transaction counted in the next month belongs there (counts_on), and it is at
-# most 31 days after its date, which lets the index on occurred_on narrow the read.
-IN_PERIOD = ("x.book_id = :b and x.occurred_on between cast(:from as date) - 31 and cast(:to as date)"
-             " and x.counts_on between :from and :to")
+# Months count as on the Overview: a transaction counted in the next month belongs there, and it is at most 31 days
+# after its date, which lets the index on occurred_on narrow the read.
+IN_PERIOD = """
+     (cast(:from as date) is null or (t.occurred_on >= cast(:from as date) - 31
+                                      and coalesce(t.counted_on, t.occurred_on) >= cast(:from as date)))
+ and (cast(:to as date) is null or (t.occurred_on <= cast(:to as date)
+                                    and coalesce(t.counted_on, t.occurred_on) <= cast(:to as date)))"""
+
+
+def valued(where: str) -> str:
+    """A CTE `v`: the entries of the matching transactions, each with its amount in the book's currency at its date's
+    rate, as convert_minor has it but with the rate looked up once per currency and day."""
+    return f"""
+with x as materialized (
+  select t.id, t.type::text as type, t.occurred_on, t.occurred_time, t.created_at, t.counted_on, t.category_id,
+         t.payee, t.note, e.account_id, e.amount, a.currency, bk.base_currency
+    from transactions t
+    join books bk on bk.id = t.book_id
+    join entries e on e.transaction_id = t.id
+    join accounts a on a.id = e.account_id
+   where t.book_id = :b and {where}
+), rates as materialized (
+  select d.currency, d.occurred_on,
+         book_rate(:b, d.currency, d.base_currency, d.occurred_on)
+           * power(10::numeric, ct.minor_unit - cf.minor_unit) as factor
+    from (select distinct currency, base_currency, occurred_on from x where currency <> base_currency) d
+    join currencies cf on cf.code = d.currency join currencies ct on ct.code = d.base_currency
+), v as (
+  select x.*, case when x.currency = x.base_currency then x.amount
+                   else round(x.amount * r.factor)::bigint end as base_amount
+    from x left join rates r on r.currency = x.currency and r.occurred_on = x.occurred_on
+)"""
+
+
+SPENT_OR_EARNED = valued(IN_PERIOD + " and t.type in ('expense', 'refund', 'income')")
 
 
 def totals(db: Session, book_id: UUID, money: Money, a: Period) -> dict:
     before = _previous(a.date_from, a.date_to)
-    sql = ("select coalesce(-sum(x.base_amount) filter (where x.type in ('expense', 'refund')), 0)::bigint as spent,"
-           " coalesce(sum(x.base_amount) filter (where x.type = 'income'), 0)::bigint as income,"
-           " coalesce(sum(x.base_amount), 0)::bigint as saved,"
-           " count(*) filter (where x.base_amount is null) as not_converted"
-           " from book_txn_amounts x where " + IN_PERIOD)
+    sql = (SPENT_OR_EARNED +
+           " select coalesce(-sum(base_amount) filter (where type in ('expense', 'refund')), 0)::bigint as spent,"
+           " coalesce(sum(base_amount) filter (where type = 'income'), 0)::bigint as income,"
+           " coalesce(sum(base_amount), 0)::bigint as saved,"
+           " count(*) filter (where base_amount is null) as not_converted from v")
     both = []
     for start, end in ((a.date_from, a.date_to), before):
         row = _rows(db, sql, b=book_id, **{"from": start, "to": end})[0]
@@ -119,24 +152,24 @@ def totals(db: Session, book_id: UUID, money: Money, a: Period) -> dict:
     return {"period": both[0][1], "period_before": both[1][1], "change_in_spending": money(change)}
 
 
+CATEGORY = "case when p.id is null then c.name else p.name || ' > ' || c.name end"
+CATEGORIES = "categories c left join categories p on p.id = c.parent_id"
+
 BY = {
-    "category": ("coalesce(case when p.id is null then c.name else p.name || ' > ' || c.name end, 'No category')",
-                 "left join categories c on c.id = x.category_id left join categories p on p.id = c.parent_id",
-                 "x.category_id, p.id, p.name, c.name"),
-    "payee": ("coalesce(max(btrim(t.payee)), 'No payee')",
-              "join transactions t on t.id = x.transaction_id",
-              "lower(nullif(btrim(t.payee), ''))"),
+    "category": (f"coalesce({CATEGORY}, 'No category')",
+                 "left join categories c on c.id = v.category_id left join categories p on p.id = c.parent_id",
+                 "v.category_id, p.id, p.name, c.name"),
+    "payee": ("coalesce(max(btrim(v.payee)), 'No payee')", "", "lower(nullif(btrim(v.payee), ''))"),
 }
 
 
 def spending(db: Session, book_id: UUID, money: Money, a: Spending) -> dict:
     name, join, group = BY[a.by]
-    rows = _rows(db, f"""
-        with g as (
-          select {name} as name, coalesce(-sum(x.base_amount), 0)::bigint as spent, count(*) as entries,
-                 count(*) filter (where x.base_amount is null) as not_converted
-            from book_txn_amounts x {join}
-           where {IN_PERIOD} and x.type in ('expense', 'refund')
+    rows = _rows(db, SPENT_OR_EARNED + f""", g as (
+          select {name} as name, coalesce(-sum(v.base_amount), 0)::bigint as spent, count(*) as entries,
+                 count(*) filter (where v.base_amount is null) as not_converted
+            from v {join}
+           where v.type in ('expense', 'refund')
            group by {group}
         )
         select name, spent, entries, count(*) over () as groups, (sum(spent) over ())::bigint as total,
@@ -150,57 +183,101 @@ def spending(db: Session, book_id: UUID, money: Money, a: Spending) -> dict:
             "left_out_for_lack_of_a_rate": first["not_converted"]}
 
 
-# amount and currency: of the entry that left for a transfer, else of the transaction's one entry.
-MATCHING = """
-with m as (
-  select t.id, t.occurred_on, t.occurred_time, t.created_at, t.type::text as type, t.counted_on, t.payee, t.note,
-         c.name as category, a.name as account, ta.name as to_account, e.amount, a.currency,
-         convert_minor(t.book_id, e.amount, a.currency, bk.base_currency, t.occurred_on) as base_amount
-    from transactions t
-    join books bk on bk.id = t.book_id
-    join lateral (select * from entries x where x.transaction_id = t.id order by x.amount limit 1) e on true
-    join accounts a on a.id = e.account_id
-    left join lateral (select * from entries x where x.transaction_id = t.id and x.id <> e.id limit 1) o on true
-    left join accounts ta on ta.id = o.account_id
-    left join categories c on c.id = t.category_id
-   where t.book_id = :b
-     and (cast(:from as date) is null or t.occurred_on >= cast(:from as date))
-     and (cast(:to as date) is null or t.occurred_on <= cast(:to as date))
-     and (cast(:type as text) is null or t.type = cast(:type as txn_type))
-     and (cast(:category as text) is null or t.category_id in (
-          select ca.category_id from category_ancestors ca join categories n on n.id = ca.ancestor_id
-           where n.book_id = :b and lower(n.name) = lower(cast(:category as text))))
-     and (cast(:account as text) is null or exists (
-          select 1 from entries x join accounts n on n.id = x.account_id
-           where x.transaction_id = t.id and lower(n.name) = lower(cast(:account as text))))
-     and (cast(:search as text) is null
-          or position(lower(cast(:search as text)) in lower(coalesce(t.payee, '') || ' ' || coalesce(t.note, ''))) > 0)
-)
-"""
+class Unknown(Exception):
+    """A name that matches nothing, or more than one thing: said to the model, so it doesn't read it as "none"."""
+
+
+def _categories(db: Session, book_id: UUID, name: str, kind: str | None) -> list[UUID] | None:
+    """The ids a category's name stands for, sub-categories included; None for "No category"."""
+    rows = _rows(db, f"select c.id, c.name, c.kind::text as kind, {CATEGORY} as path from {CATEGORIES}"
+                     " where c.book_id = :b", b=book_id)
+    wanted = name.strip().casefold()
+    found = [r for r in rows if r["path"].casefold() == wanted] or [r for r in rows if r["name"].casefold() == wanted]
+    if not found and wanted == "no category":
+        return None
+    if kind in ("expense", "income"):
+        found = [r for r in found if r["kind"] == kind] or found
+    if not found:
+        raise Unknown("there is no category of that name")
+    paths = sorted({r["path"] for r in found})
+    if len(paths) > 1:
+        raise Unknown(f"several categories have that name, say which: {', '.join(paths)}")
+    return [r["id"] for r in _rows(db, "select category_id as id from category_ancestors where ancestor_id = any (:ids)",
+                                   ids=[r["id"] for r in found])]
+
+
+def _account(db: Session, book_id: UUID, name: str) -> UUID:
+    rows = _rows(db, "select id, name from accounts where book_id = :b and lower(name) = lower(:n)",
+                 b=book_id, n=name.strip())
+    rows = [r for r in rows if r["name"] == name.strip()] or rows
+    if len(rows) != 1:
+        raise Unknown("there is no account of that name" if not rows else "several accounts have that name")
+    return rows[0]["id"]
 
 
 def transactions(db: Session, book_id: UUID, money: Money, a: Transactions) -> dict:
-    params = {"b": book_id, "from": a.date_from, "to": a.date_to, "type": a.type, "category": a.category,
-              "account": a.account, "search": a.search}
-    sums = _rows(db, MATCHING + """
-        select type, count(*) as number, coalesce(sum(abs(base_amount)), 0)::bigint as total,
+    params = {"b": book_id, "from": a.date_from, "to": a.date_to, "type": a.type, "search": a.search,
+              "account": None, "categories": None}
+    where = [IN_PERIOD, "(cast(:type as text) is null or t.type = cast(:type as txn_type))",
+             "(cast(:search as text) is null or position(lower(cast(:search as text))"
+             " in lower(coalesce(t.payee, '') || ' ' || coalesce(t.note, ''))) > 0)"]
+    if a.account:
+        params["account"] = _account(db, book_id, a.account)
+        where.append("exists (select 1 from entries y where y.transaction_id = t.id and y.account_id = :account)")
+    if a.category:
+        ids = _categories(db, book_id, a.category, a.type)
+        if ids is None:
+            where.append("t.category_id is null and t.type in ('expense', 'refund', 'income')")
+        else:
+            params["categories"] = ids
+            where.append("t.category_id = any (:categories)")
+    # One row a transaction: the entry that left (or its only one), the other of a transfer, and the asked account's.
+    matching = valued(" and ".join(where)) + """, n as (
+  select v.*, row_number() over (partition by id order by amount) as place from v
+), m as (
+  select o.*, i.account_id as to_account_id, i.amount as to_amount, i.currency as to_currency,
+         f.amount as own_amount, f.currency as own_currency, f.base_amount as own_base
+    from n o
+    left join n i on i.id = o.id and i.place = 2
+    left join v f on f.id = o.id and f.account_id = cast(:account as uuid)
+   where o.place = 1
+)"""
+    sums = _rows(db, matching + """
+        select type, count(*) as number,
+               coalesce(sum(case when type in ('adjustment', 'opening_balance') then base_amount
+                                 else abs(base_amount) end), 0)::bigint as total,
+               coalesce(sum(own_base) filter (where own_base > 0), 0)::bigint as money_in,
+               coalesce(-sum(own_base) filter (where own_base < 0), 0)::bigint as money_out,
                count(*) filter (where base_amount is null) as not_converted
           from m group by type order by type""", **params)
-    order = "abs(base_amount) desc nulls last, " if a.order == "largest" else ""
-    rows = _rows(db, MATCHING + f"""
-        select * from m order by {order}occurred_on desc, occurred_time desc, created_at desc, id desc limit :n""",
+    order = "abs(m.base_amount) desc nulls last, " if a.order == "largest" else ""
+    rows = _rows(db, matching + f"""
+        select m.*, ac.name as account, ta.name as to_account, {CATEGORY} as category
+          from m join accounts ac on ac.id = m.account_id
+          left join accounts ta on ta.id = m.to_account_id
+          left join categories c on c.id = m.category_id left join categories p on p.id = c.parent_id
+         order by {order}m.occurred_on desc, m.occurred_time desc, m.created_at desc, m.id desc limit :n""",
         n=a.limit, **params)
     listed = []
     for r in rows:
+        transfer = r["type"] == "transfer"
         item = {"date": r["occurred_on"], "type": r["type"], "amount": money(r["amount"], r["currency"]),
-                "account": r["account"], "to_account": r["to_account"], "category": r["category"],
-                "payee": r["payee"], "note": r["note"],
+                "account": r["account"], "to_account": r["to_account"],
+                "amount_received": money(r["to_amount"], r["to_currency"])
+                                   if transfer and r["to_currency"] != r["currency"] else None,
+                "change_to_the_asked_account": money(r["own_amount"], r["own_currency"]) if transfer else None,
+                "category": r["category"], "payee": r["payee"], "note": r["note"],
                 "counted_in_month": r["counted_on"] and r["counted_on"].strftime("%Y-%m")}
         listed.append({k: v for k, v in item.items() if v is not None})
-    return {"matching": sum(s["number"] for s in sums),
-            "totals_of_all_matching": [{"type": s["type"], "number": s["number"], "total": money(s["total"]),
-                                        "left_out_for_lack_of_a_rate": s["not_converted"]} for s in sums],
-            "transactions": listed}
+    summed = []
+    for s in sums:
+        total = {"type": s["type"], "number": s["number"], "left_out_for_lack_of_a_rate": s["not_converted"]}
+        if s["type"] == "transfer" and a.account:
+            total |= {"into_the_account": money(s["money_in"]), "out_of_the_account": money(s["money_out"])}
+        else:
+            total["total"] = money(s["total"])
+        summed.append(total)
+    return {"matching": sum(s["number"] for s in sums), "totals_of_all_matching": summed, "transactions": listed}
 
 
 def accounts(db: Session, book_id: UUID, money: Money, a: Nothing) -> dict:
@@ -234,7 +311,9 @@ def upcoming(db: Session, book_id: UUID, money: Money, a: Upcoming) -> dict:
         select r.type::text as type, r.amount, ac.currency, coalesce(r.payee, c.name, ac.name) as name, r.every, r.unit,
                r.mode, r.paused_at is not null as paused, r.ends_on
           from recurring r join accounts ac on ac.id = r.account_id left join categories c on c.id = r.category_id
-         where r.book_id = :b order by r.created_at, r.id""", b=book_id)
+          left join accounts ta on ta.id = r.to_account_id
+         where r.book_id = :b and ac.archived_at is null and ta.archived_at is null
+         order by r.created_at, r.id""", b=book_id)
     return {
         "due": [{"name": i.name, "kind": i.kind, "type": i.type, "account": i.account,
                  "amount": money(i.amount, i.currency), "due_on": i.due_on, "overdue": i.overdue} for i in due],
@@ -255,10 +334,11 @@ TOOLS = {
     "totals": (Period, totals, "Spending and income over a period, beside the period just before it."),
     "spending": (Spending, spending, "Spending over a period grouped by category or by payee, the largest first."),
     "transactions": (Transactions, transactions,
-                     "Transactions matching filters, with the totals of all that match, not only those listed."),
+                     "Transactions matching filters, with the totals of all that match, not only those listed."
+                     " Dates select as totals do: by the month a transaction counts in."),
     "accounts": (Nothing, accounts, "Open accounts with their balances, and net worth."),
     "budgets": (Nothing, budgets, "Budgets running now and how much of each is used."),
-    "upcoming": (Upcoming, upcoming, "What is due soon, and every recurring item."),
+    "upcoming": (Upcoming, upcoming, "What is due soon, and the recurring items of open accounts."),
     "people": (Nothing, people, "People who owe the book money or are owed by it."),
 }
 
@@ -286,11 +366,14 @@ def run(user_id: UUID, book_id: UUID, name: str, arguments: str) -> str:
     try:
         with user_session(user_id) as db:
             db.execute(text("set transaction read only"))
+            db.execute(text(f"set local statement_timeout = '{TIME_LIMIT}'"))
             book = db.execute(text("select base_currency, (now() at time zone timezone)::date from books where id = :b"),
                               {"b": book_id}).first()
             if book is None:
                 return json.dumps({"error": "this book can't be read"})
             answer = {"today": book[1], "book_currency": book[0], **tool(db, book_id, Money(db, book[0]), given)}
+    except Unknown as e:
+        return json.dumps({"error": str(e)})
     except DBAPIError:
         log.exception("the %s tool failed", name)
         return json.dumps({"error": "the query failed"})

@@ -104,3 +104,78 @@ def test_the_definitions_name_every_tool_and_no_book():
     assert [d["function"]["name"] for d in sent] == list(assistant_tools.TOOLS)
     assert "book_id" not in json.dumps(sent)
     assert set(sent[0]["function"]["parameters"]["properties"]) == {"from", "to"}
+
+
+def _move(client, u, bid, kind, entries, day=None, **extra):
+    r = client.post(f"/v1/books/{bid}/transactions", headers=auth(u), json={
+        "id": str(uuid.uuid4()), "type": kind, "occurred_on": day or date.today().isoformat(),
+        "entries": [{"account_id": a, "amount": n} for a, n in entries], **extra})
+    assert r.status_code == 201, r.text
+
+
+def test_an_accounts_money_in_and_out_are_kept_apart_across_currencies(client):
+    u = signed_up(client)
+    bid = _book(client, u, currency="USD")
+    usd = _account(client, u, bid, name="Current")
+    eur = _account(client, u, bid, kind="savings", currency="EUR", name="Savings")
+    _move(client, u, bid, "transfer", [(usd, -10_000), (eur, 9_000)], day="2026-10-02")
+    _move(client, u, bid, "transfer", [(eur, -900), (usd, 1_000)], day="2026-10-03")
+    for amount in (-5_000, 5_000):
+        _move(client, u, bid, "adjustment", [(usd, amount)], day="2026-10-04")
+    got = run(u, bid, "transactions", account="savings")
+    [total] = got["totals_of_all_matching"]
+    assert (total["into_the_account"], total["out_of_the_account"]) == ("100.00 USD", "10.00 USD")
+    assert got["transactions"][1]["change_to_the_asked_account"] == "90.00 EUR"
+    assert got["transactions"][1]["amount_received"] == "90.00 EUR"
+    sums = {x["type"]: x for x in run(u, bid, "transactions")["totals_of_all_matching"]}
+    assert sums["adjustment"]["total"] == "0.00 USD" and sums["transfer"]["total"] == "110.00 USD"
+
+
+def test_converted_amounts_equal_the_overviews(client):
+    u = signed_up(client)
+    bid = _book(client, u, currency="USD")
+    eur = _account(client, u, bid, currency="EUR")
+    for amount in (333, 1_001, 7):
+        _expense(client, u, bid, eur, amount)
+    overview = client.get(f"/v1/books/{bid}/dashboard", headers=auth(u)).json()["spent_this_month"]
+    spent = run(u, bid, "totals", **month())["period"]["spent"]
+    assert spent == f"{overview / 100:,.2f} USD"
+    assert run(u, bid, "transactions", **month())["totals_of_all_matching"][0]["total"] == spent
+
+
+def test_every_tool_puts_a_transaction_in_the_month_it_counts_in(client):
+    u = signed_up(client)
+    bid = _book(client, u)
+    cash = _account(client, u, bid)
+    _expense(client, u, bid, cash, 10, day="2026-10-31", counted_on="2026-11-01")
+    _expense(client, u, bid, cash, 3, day="2026-11-05")
+    _expense(client, u, bid, cash, 7, day="2026-11-30", counted_on="2026-12-01")
+    november = {"from": "2026-11-01", "to": "2026-11-30"}
+    assert run(u, bid, "totals", **november)["period"]["spent"] == "13 VND"
+    assert run(u, bid, "transactions", **november)["totals_of_all_matching"][0]["total"] == "13 VND"
+
+
+def test_a_category_name_from_one_tool_works_in_another(client, made):
+    u, bid = made
+    assert run(u, bid, "transactions", category="Food > Cafe")["matching"] == 1
+    assert run(u, bid, "transactions", category="No category")["matching"] == 1
+    assert run(u, bid, "transactions", category="Cafe")["transactions"][0]["category"] == "Food > Cafe"
+    for wrong in ({"category": "Travel"}, {"account": "Nope"}):
+        assert list(run(u, bid, "transactions", **wrong)) == ["error"]
+    travel = add_category(client, u, bid, "Travel")
+    food = add_category(client, u, bid, "Fun")
+    for parent in (travel, food):
+        add_category(client, u, bid, "Other", parent=parent["id"])
+    assert "Fun > Other, Travel > Other" in run(u, bid, "transactions", category="other")["error"]
+
+
+def test_a_slow_read_is_stopped(made, monkeypatch):
+    from app.domain import assistant_tools
+    u, bid = made
+
+    def slow(db, book_id, money, a):
+        db.execute(text("select pg_sleep(1)"))
+        return {}
+    monkeypatch.setattr(assistant_tools, "TIME_LIMIT", "100ms")
+    monkeypatch.setitem(assistant_tools.TOOLS, "people", (assistant_tools.Nothing, slow, ""))
+    assert run(u, bid, "people") == {"error": "the query failed"}
