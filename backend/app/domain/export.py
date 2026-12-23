@@ -245,8 +245,8 @@ def build_export(db: Session) -> bytes:
             "Amount received": second and _money(second["amount"], second["mu"]),
             "Received currency": second and second["currency"],
             "Added by": who(x["added_by"]), "Added at": x["created_at"],
-            "Last edited by": who(x["edited_by"]) if x["version"] > 1 else None,
-            "Last edited at": x["modified_at"] if x["version"] > 1 else None, "Billed from": x["posted_on"],
+            "Last edited by": who(x["edited_by"]) if x["modified_at"] != x["created_at"] else None,
+            "Last edited at": x["modified_at"] if x["modified_at"] != x["created_at"] else None, "Billed from": x["posted_on"],
             "Counts in month": x["counted_in"], "Added by AI for": who(x["ai_added"]),
             "Edited by AI for": who(x["ai_edited"])})
     out("transactions.csv", rows, ["Book", "Date", "Time", "Type", "Category", "Payee", "Note", "Account", "Amount",
