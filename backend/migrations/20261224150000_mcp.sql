@@ -134,7 +134,7 @@ $$;
 
 -- The signed-in user approves an app for some books: a connection that its code turns into tokens.
 create or replace function mcp_approve(p_client uuid, p_redirect_uri text, p_resource text, p_code_sha256 bytea,
-                                       p_code_challenge text, p_books uuid[]) returns uuid
+                                       p_code_challenge text, p_books uuid[], p_session_sha256 bytea) returns uuid
 language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
 declare
   u uuid := current_app_user();
@@ -147,7 +147,9 @@ begin
   end if;
   -- Held to the end, so that whatever revokes waits and then sees this connection.
   perform 1 from users where id = u for share;
-  if u is null or not mcp_user_active(u) then
+  -- A password change or reset that ran first has ended the session.
+  if u is null or not mcp_user_active(u)
+     or not exists (select 1 from sessions where token_sha256 = p_session_sha256 and user_id = u) then
     raise exception 'mcp_request_invalid: sign in first';
   end if;
   select * into c from mcp_clients where id = p_client;
@@ -253,7 +255,7 @@ create or replace function drop_mcp_connections() returns trigger
 language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
 declare u uuid := (to_jsonb(new) ->> case tg_table_name when 'users' then 'id' else 'user_id' end)::uuid;
 begin
-  perform 1 from users where id = u for update;       -- waits for an approval under way
+  perform 1 from users where id = u for no key update;       -- waits for an approval under way
   delete from mcp_connections where user_id = u;
   return null;
 end $$;
@@ -279,7 +281,6 @@ begin
   delete from mcp_connections where (activated_at is null and code_expires_at < now())
                                  or last_used_at < now() - interval '90 days';
   get diagnostics n = row_count;
-  delete from mcp_used_refresh where used_at < now() - interval '90 days';
   delete from mcp_clients c where c.created_at < now() - interval '7 days'
      and not exists (select 1 from mcp_connections x where x.client_id = c.id);
   return n;
@@ -287,11 +288,11 @@ end $$;
 
 revoke execute on function mcp_on(), admin_set_mcp(boolean), set_book_mcp(uuid, boolean, boolean),
   mcp_register_client(text, text[]), mcp_client(uuid), mcp_user_active(uuid),
-  mcp_approve(uuid, text, text, bytea, text, uuid[]),
+  mcp_approve(uuid, text, text, bytea, text, uuid[], bytea),
   mcp_exchange_code(bytea, uuid, text, text, text, bytea, bytea), mcp_refresh(uuid, bytea, text, bytea, bytea),
   mcp_session(bytea, text), drop_mcp_connections(), purge_mcp() from public;
 grant execute on function mcp_on(), admin_set_mcp(boolean), set_book_mcp(uuid, boolean, boolean),
-  mcp_register_client(text, text[]), mcp_client(uuid), mcp_approve(uuid, text, text, bytea, text, uuid[]),
+  mcp_register_client(text, text[]), mcp_client(uuid), mcp_approve(uuid, text, text, bytea, text, uuid[], bytea),
   mcp_exchange_code(bytea, uuid, text, text, text, bytea, bytea), mcp_refresh(uuid, bytea, text, bytea, bytea),
   mcp_session(bytea, text) to app_user;
 grant execute on function purge_mcp() to account_purger;

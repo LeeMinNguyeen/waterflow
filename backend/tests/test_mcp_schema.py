@@ -1,10 +1,12 @@
 """The database's side of AI apps reading books: who may approve, the codes and tokens, and what ends them."""
 import hashlib
 import threading
+import time
 import uuid
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from test_schema import new_book, new_user, q, refused, run, share
 from test_schema import session as session_of
@@ -36,6 +38,7 @@ def on(database):
 
 def setup(name, books=1):
     user = new_user(f"mcp_{name}_{uuid.uuid4().hex[:6]}")
+    run(user, "insert into sessions (token_sha256, user_id) values (:h, :u)", h=h(str(user)), u=user)
     made = [new_book(user) for _ in range(books)]
     for book in made:
         run(user, "select set_book_mcp(:b, true, true)", b=book)
@@ -46,7 +49,7 @@ def register(uris=(BACK,)):
     return call(None, "select mcp_register_client('Some app', :u)", u=list(uris))
 
 
-APPROVE = "select mcp_approve(:c, :r, :res, :code, :ch, :books)"
+APPROVE = "select mcp_approve(:c, :r, :res, :code, :ch, :books, sha256(convert_to(current_app_user()::text, 'UTF8')))"
 
 
 def approve(user, client, books, code):
@@ -193,6 +196,7 @@ def test_a_book_stops_being_granted_when_the_owner_turns_it_off_or_the_member_le
     owner, (book,) = setup("leave")
     member = new_user(f"mcp_member_{uuid.uuid4().hex[:6]}")
     share(owner, book, member, "viewer")
+    run(member, "insert into sessions (token_sha256, user_id) values (:h, :u)", h=h(str(member)), u=member)
     client = register()
     for who in (owner, member):
         approve(who, client, [book], uuid.uuid4().hex)
@@ -297,3 +301,25 @@ def test_a_revocation_during_an_approval_waits_and_wins(database, revoke):
 
 def test_an_app_cannot_register_an_empty_address():
     assert refused(uuid.uuid4(), "select mcp_register_client('x', array['https://a.example/cb', null])") == "CheckViolation"
+
+
+def test_an_approval_that_arrives_during_a_password_reset_is_refused(database):
+    user, (book,) = setup("after_reset")
+    client = register()
+    result = []
+
+    def approving():
+        try:
+            result.append(approve(user, client, [book], uuid.uuid4().hex))
+        except DBAPIError:
+            result.append(None)
+
+    other = threading.Thread(target=approving)
+    with database.execution_options(isolation_level="READ COMMITTED").connect() as c, c.begin():
+        c.execute(text("insert into password_resets (token_sha256, user_id, expires_at)"
+                       " values (:t, :u, now() + interval '1 day')"), {"t": h(str(user)), "u": user})
+        c.execute(text("select use_password_reset(:t)"), {"t": h(str(user))})
+        other.start()
+        time.sleep(0.5)
+    other.join(10)
+    assert result == [None] and connections(database, user) == 0
