@@ -1,0 +1,110 @@
+import json
+import uuid
+
+import pytest
+from api_helpers import auth, new_book_with_accounts, signed_up
+from sqlalchemy import text
+
+PATHS = {"transaction": "transactions", "account": "accounts", "contact": "contacts"}
+
+
+@pytest.fixture(scope="module")
+def book(client):
+    u = signed_up(client)
+    bid, _ = new_book_with_accounts(client, u)
+    for name, kind in (("Food", "expense"), ("Salary", "income")):
+        client.post(f"/v1/books/{bid}/categories", headers=auth(u),
+                    json={"id": str(uuid.uuid4()), "name": name, "kind": kind, "color": "#2563EB"})
+    return u, bid
+
+
+def draft(u, bid, tool, **arguments):
+    from app.domain.assistant_drafts import run
+    answer, steps = run(u, uuid.UUID(bid), tool, json.dumps(arguments))
+    return json.loads(answer), steps
+
+
+def save(client, u, bid, steps):
+    for step in steps:
+        r = client.post(f"/v1/books/{bid}/{PATHS[step['create']]}", headers=auth(u), json=step["body"])
+        assert r.status_code == 201, r.text
+
+
+def balances(client, u, bid):
+    return {a["name"]: a["balance"] for a in client.get(f"/v1/books/{bid}/accounts", headers=auth(u)).json()}
+
+
+def test_drafting_saves_nothing_and_each_draft_saves_as_it_is(client, book):
+    u, bid = book
+    before = balances(client, u, bid)
+    _, spent = draft(u, bid, "draft_transaction", type="expense", amount="45000", account="cash", category="Food",
+                     payee="Pho")
+    _, paid = draft(u, bid, "draft_transaction", type="income", amount="1000", account="Bank", category="Salary")
+    _, moved = draft(u, bid, "draft_transfer", amount="200000", from_account="Bank", to_account="Cash")
+    _, card = draft(u, bid, "draft_account", name="Visa", kind="credit_card", balance="300000")
+    _, lent = draft(u, bid, "draft_lending", what="i_lent", person="An", amount="70000", account="Cash")
+    assert [s["create"] for s in lent] == ["contact", "transaction"]
+    assert balances(client, u, bid) == before
+
+    for steps in (spent, paid, moved, card, lent, lent):              # a draft sent twice is saved once
+        save(client, u, bid, steps)
+    assert balances(client, u, bid) == {"Cash": before["Cash"] - 45_000 + 200_000 - 70_000,
+                                        "Bank": before["Bank"] + 1_000 - 200_000, "Visa": -300_000, "An": 70_000}
+
+    _, back = draft(u, bid, "draft_lending", what="they_repaid_me", person="an", amount="20000", account="Cash")
+    _, borrowed = draft(u, bid, "draft_lending", what="i_borrowed", person="Binh", amount="5000", account="Cash")
+    save(client, u, bid, back + borrowed)
+    after = balances(client, u, bid)
+    assert (after["An"], after["Binh"]) == (50_000, -5_000)
+
+
+@pytest.mark.parametrize("tool, arguments, says", [
+    ("draft_transaction", {"type": "expense", "amount": "45.000", "account": "Cash"}, "decimals"),
+    ("draft_transaction", {"type": "expense", "amount": "45,000", "account": "Cash"}, "amount"),
+    ("draft_transaction", {"type": "expense", "amount": "0", "account": "Cash"}, "above zero"),
+    ("draft_transaction", {"type": "expense", "amount": "9999999999999999", "account": "Cash"}, "above zero"),
+    ("draft_transaction", {"type": "expense", "amount": "-5", "account": "Cash"}, "amount"),
+    ("draft_transaction", {"type": "expense", "amount": "5", "account": "Wallet"}, "there is no account"),
+    ("draft_transaction", {"type": "income", "amount": "5", "account": "Cash", "category": "Food"}, "income category"),
+    ("draft_transfer", {"amount": "5", "from_account": "Cash", "to_account": "Cash"}, "two different"),
+    ("draft_transfer", {"amount": "5", "from_account": "Cash", "to_account": "Bank", "received": "6"}, "one amount"),
+    ("draft_lending", {"what": "they_repaid_me", "person": "Nobody", "amount": "5", "account": "Cash"}, "nobody"),
+    ("draft_account", {"name": "Bank", "kind": "cash"}, "already exists"),
+    ("draft_person", {"name": "Cash"}, "already exists"),
+    ("draft_person", {"name": "Chi", "currency": "ZZZ"}, "no currency"),
+    ("add_transaction", {}, "no such tool"),
+])
+def test_a_wrong_request_drafts_nothing(book, tool, arguments, says):
+    answer, steps = draft(*book, tool, **arguments)
+    assert steps == [] and says in answer["error"]
+
+
+def test_two_currencies_take_both_amounts(client, book):
+    u, bid = book
+    _, usd = draft(u, bid, "draft_account", name="Dollars", kind="cash", currency="USD", balance="100.50")
+    save(client, u, bid, usd)
+    assert balances(client, u, bid)["Dollars"] == 10_050
+    answer, _ = draft(u, bid, "draft_transfer", amount="10", from_account="Dollars", to_account="Cash")
+    assert "say what arrives in VND" in answer["error"]
+    _, steps = draft(u, bid, "draft_transfer", amount="10.25", from_account="Dollars", to_account="Cash",
+                     received="260000")
+    assert [e["amount"] for e in steps[0]["body"]["entries"]] == [-1025, 260_000]
+    save(client, u, bid, steps)
+
+
+def test_only_someone_who_can_write_the_book_gets_a_draft(client, database, book):
+    u, bid = book
+    stranger = signed_up(client)
+    arguments = {"type": "expense", "amount": "5", "account": "Cash"}
+    answer, steps = draft(stranger, bid, "draft_transaction", **arguments)
+    assert steps == [] and answer["error"] == "this book can't be read"
+    with database.connect() as c:
+        c.execute(text("insert into book_members (book_id, user_id, role, accepted_at)"
+                       " values (:b, :u, 'viewer', now())"), {"b": bid, "u": stranger})
+    answer, steps = draft(stranger, bid, "draft_transaction", **arguments)
+    assert steps == [] and "only read" in answer["error"]
+
+
+def test_the_definitions_name_every_tool():
+    from app.domain.assistant_drafts import TOOLS, definitions
+    assert [d["function"]["name"] for d in definitions()] == list(TOOLS)
