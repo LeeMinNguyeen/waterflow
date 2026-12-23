@@ -44,7 +44,11 @@ class Fake(BaseHTTPRequestHandler):
         self.end_headers()
         if status in (402, 404, 429):
             code = "insufficient_quota" if Fake.mode == "no_quota" else "other"
-            self.wfile.write(json.dumps({"error": {"message": "sk-try", "code": code}}).encode())
+            body = json.dumps({"error": {"message": "sk-try", "code": code}}).encode()
+            self.wfile.write(body[:20])
+            self.wfile.flush()
+            time.sleep(0.1)
+            self.wfile.write(body[20:])
             return
         delta = {"content": "pong"} if Fake.mode == "words" else {"tool_calls": [{"function": {"name": "ping"}}]}
         if Fake.mode == "deep":

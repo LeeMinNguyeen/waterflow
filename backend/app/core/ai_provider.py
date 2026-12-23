@@ -103,8 +103,14 @@ def stream_chat(base_url: str, key: str | None, payload: dict, seconds: float = 
         wait()
         response = conn.getresponse()
         if response.status != 200:
-            wait()
-            raise ProviderError(_problem(response.status, response.read1(65536) if response.status == 429 else b""))
+            body = b""
+            while response.status == 429 and len(body) < 65536 and not response.isclosed():
+                wait()
+                data = response.read1(65536)
+                if not data:
+                    break
+                body += data
+            raise ProviderError(_problem(response.status, body))
         if "text/event-stream" not in response.headers.get("Content-Type", ""):
             raise ProviderError("ai_no_stream")
         for line in _lines(response, wait):
