@@ -11,7 +11,6 @@ import { ToastProvider } from './components/ToastProvider'
 import { config } from './config'
 import { storeUrlFor } from './lib/store'
 import { forgetOnSessionChange } from './auth/sessionChange'
-import { reloadOldBuild } from './lib/reloadOldBuild'
 import './i18n'
 
 const queryClient = new QueryClient({
@@ -19,7 +18,6 @@ const queryClient = new QueryClient({
 })
 
 forgetOnSessionChange(queryClient)
-reloadOldBuild()
 
 const store = storeUrlFor(navigator.userAgent, config)
 if (store) window.location.replace(store)

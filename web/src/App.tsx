@@ -6,9 +6,11 @@ import { createBrowserRouter, Navigate, Outlet, RouterProvider, useParams } from
 import { useSession } from './auth/useSession'
 import { useErrorText } from './components/errors'
 import { IdleSignOut } from './components/IdleSignOut'
+import { ScreenFailed } from './components/ScreenFailed'
 import { Shell } from './components/Shell'
 import { UpdatingNotice } from './components/UpdatingNotice'
 import { applyAccountLanguage } from './i18n'
+import { lazyScreen, loadOrReload } from './lib/lazyScreen'
 import { useBooks, useInstance, useMe } from './lib/queries'
 import { useUpdating } from './lib/updating'
 import { AccountClosing } from './pages/AccountClosing'
@@ -20,14 +22,14 @@ import { Dashboard } from './pages/Dashboard'
 import { Transactions } from './pages/Transactions'
 
 // Screens opened now and then load when first opened.
-const Admin = lazy(async () => ({ default: (await import('./pages/Admin')).Admin }))
-const BookSettings = lazy(async () => ({ default: (await import('./pages/BookSettings')).BookSettings }))
-const Join = lazy(async () => ({ default: (await import('./pages/Join')).Join }))
-const Profile = lazy(async () => ({ default: (await import('./pages/Profile')).Profile }))
-const Recurring = lazy(async () => ({ default: (await import('./pages/Recurring')).Recurring }))
-const Reset = lazy(async () => ({ default: (await import('./pages/Join')).Reset }))
-const Setup = lazy(async () => ({ default: (await import('./pages/Join')).Setup }))
-const SignIn = lazy(async () => ({ default: (await import('./pages/SignIn')).SignIn }))
+const Admin = lazyScreen(async () => (await import('./pages/Admin')).Admin)
+const BookSettings = lazy(() => loadOrReload(async () => ({ default: (await import('./pages/BookSettings')).BookSettings })))
+const Join = lazyScreen(async () => (await import('./pages/Join')).Join)
+const Profile = lazyScreen(async () => (await import('./pages/Profile')).Profile)
+const Recurring = lazy(() => loadOrReload(async () => ({ default: (await import('./pages/Recurring')).Recurring })))
+const Reset = lazyScreen(async () => (await import('./pages/Join')).Reset)
+const Setup = lazyScreen(async () => (await import('./pages/Join')).Setup)
+const SignIn = lazyScreen(async () => (await import('./pages/SignIn')).SignIn)
 
 function Loading() {
   return (
@@ -102,7 +104,9 @@ function InBook({ page }: { page: Page }) {
   const content = pages[page]
   return (
     <Shell book={book}>
-      <Suspense fallback={<Loading />}>{content}</Suspense>
+      <ScreenFailed key={page}>
+        <Suspense fallback={<Loading />}>{content}</Suspense>
+      </ScreenFailed>
     </Shell>
   )
 }
@@ -115,7 +119,11 @@ function PublicOnly({ page }: { page: 'sign-in' | 'join' | 'reset' }) {
   if (instance.isPending) return <Loading />
   if (!instance.data) return <Failed error={instance.error} />
   const screen = instance.data.setup_needed ? <Setup /> : { 'sign-in': <SignIn />, join: <Join />, reset: <Reset /> }[page]
-  return <Suspense fallback={<Loading />}>{screen}</Suspense>
+  return (
+    <ScreenFailed key={page}>
+      <Suspense fallback={<Loading />}>{screen}</Suspense>
+    </ScreenFailed>
+  )
 }
 
 const router = createBrowserRouter([

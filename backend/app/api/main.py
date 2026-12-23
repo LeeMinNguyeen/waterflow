@@ -102,7 +102,7 @@ async def headers(request: Request, call_next):
         response.headers["Cache-Control"] = "no-store"
     else:
         response.headers["Content-Security-Policy"] = CSP
-        immutable = request.url.path.startswith("/assets/")
+        immutable = request.url.path.startswith("/assets/") and response.status_code in (200, 206)
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if immutable else "no-cache"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"     # reset and invite links carry secrets
