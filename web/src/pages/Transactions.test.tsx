@@ -150,6 +150,13 @@ describe("amount and no-category filters, with the list's total (waterflow#103)"
     expect(api.calls.some((c) => c.path === '/v1/books/b1/transactions/summary' && c.url.includes('type=expense'))).toBe(true)
   })
 
+  it('ignores a date in the address that is not a date', async () => {
+    const calls = server()
+    await renderApp(<Transactions book={book} />, { route: '/books/b1/transactions?from=x&to=2026-02-31&type=expense' })
+    expect(await screen.findByText('Phở Thìn')).toBeInTheDocument()
+    expect(calls.calls.filter((c) => /[?&](from|to)=/.test(c.url))).toEqual([])
+  })
+
   it('clears both dates at once', async () => {
     withSummary()
     await renderApp(<Transactions book={book} />, { route: '/books/b1/transactions?from=2025-10-01&to=2025-10-31' })
