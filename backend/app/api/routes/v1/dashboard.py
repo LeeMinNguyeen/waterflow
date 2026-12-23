@@ -97,4 +97,6 @@ class Dashboard(BaseModel):
 @router.get("/books/{book_id}/dashboard")
 def read_dashboard(book_id: UUID, db: Session = Depends(get_db)) -> Dashboard:
     get_book(db, book_id)
-    return Dashboard(**dashboard(db, book_id), upcoming=book_upcoming(db, book_id, 14))
+    data = dashboard(db, book_id)
+    today = data.pop("today")
+    return Dashboard(**data, upcoming=book_upcoming(db, book_id, 14, today=today))

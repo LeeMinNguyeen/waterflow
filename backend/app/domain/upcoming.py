@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.domain.bills import bills_for
+from app.domain.bills import bills_for_all
 
 MAX_ROWS = 200
 OVERDUE_PER_ITEM = 3
@@ -49,8 +49,8 @@ def upcoming(db: Session, book_id: UUID, today: date, days: int, bill_accounts: 
     until = today + timedelta(days=days)
     rows = [dict(r) for r in db.execute(text(RECURRING), {"b": book_id, "today": today, "until": until,
                                                           "per_item": OVERDUE_PER_ITEM, "max": max_rows}).mappings()]
-    for account in bill_accounts:
-        for bill in bills_for(db, account, today):
+    for account, bills in zip(bill_accounts, bills_for_all(db, bill_accounts, today)):
+        for bill in bills:
             if not bill.statement_open and bill.remaining > 0 and bill.due_on <= until:
                 rows.append({"kind": bill.kind, "account_id": account.id, "account": account.name,
                              "currency": account.currency, "amount": bill.remaining, "name": account.name,
