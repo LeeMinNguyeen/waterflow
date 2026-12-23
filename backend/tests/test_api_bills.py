@@ -474,8 +474,6 @@ def test_the_overview_reads_all_the_bills_at_once(client):
     assert answer.status_code == 200, answer.text
     assert len(statements) <= 15, statements
 
-    one_by_one = [b for a in (*cards, loan)
-                  for b in client.get(f"/v1/books/{bid}/accounts/{a}/bills", headers=auth(u)).json()]
     shown = sorted((i["account_id"], i["due_on"], i["amount"]) for i in answer.json()["upcoming"] if i["kind"] != "recurring")
     until = (date.today() + timedelta(days=14)).isoformat()
     assert shown == sorted((a, b["due_on"], b["remaining"]) for a in (*cards, loan)

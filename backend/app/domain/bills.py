@@ -260,6 +260,9 @@ def bill_for(db: Session, account, today: date) -> Bill | None:
 
 
 def bills_for(db: Session, account, today: date) -> list[Bill]:
+    """`today` is the book's date. A card's last statement while it has something to pay, then the next one so far;
+    a loan's installment. Empty when the account has no bill: not a card or a loan, or missing a card's statement and
+    repayment days or a loan's installment and payment day."""
     return bills_for_all(db, [account], today)[0]
 
 
@@ -270,9 +273,6 @@ def bills_for_all(db: Session, accounts: list, today: date) -> list[list[Bill]]:
 
 
 def _bills(read: _Read, account, today: date) -> list[Bill]:
-    """`today` is the book's date. A card's last statement while it has something to pay, then the next one so far;
-    a loan's installment. Empty when the account has no bill: not a card or a loan, or missing a card's statement and
-    repayment days or a loan's installment and payment day."""
     a = account.id
     owed_now = max(0, -account.balance)
     if _is_card(account):
