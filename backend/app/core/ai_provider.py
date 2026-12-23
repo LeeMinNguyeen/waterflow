@@ -10,9 +10,10 @@ import time
 from collections.abc import Iterator
 from urllib.parse import urlsplit
 
-TIMEOUT = 30                 # seconds without a byte
+CONNECT_TIMEOUT = 15
 MAX_ANSWER = 4 * 2**20
-METADATA = {ipaddress.ip_address(a) for a in ("100.100.100.200", "fd00:ec2::254")}
+METADATA = {ipaddress.ip_address(a) for a in (
+    "100.100.100.200", "168.63.129.16", "192.0.0.192", "fd00:ec2::254", "fd20:ce::254")}
 
 
 class ProviderError(Exception):
@@ -47,8 +48,23 @@ def clean_address(url: str) -> str:
     return url
 
 
-def stream_chat(base_url: str, key: str | None, payload: dict, seconds: int = 300) -> Iterator[dict]:
-    """The chunks of one streamed chat completion. ProviderError with a code for the user."""
+def _lines(response: http.client.HTTPResponse, wait) -> Iterator[bytes]:
+    buffer, size = b"", 0
+    while True:
+        wait()
+        data = response.read1(65536)
+        if not data:
+            return
+        size += len(data)
+        if size > MAX_ANSWER:
+            raise ProviderError("ai_model_failed")
+        *lines, buffer = (buffer + data).split(b"\n")
+        yield from lines
+
+
+def stream_chat(base_url: str, key: str | None, payload: dict, seconds: float = 300) -> Iterator[dict]:
+    """The chunks of one streamed chat completion, within `seconds`: a local model can take minutes to load before
+    its first byte. ProviderError with a code for the user."""
     parts = urlsplit(base_url)
     encrypted = parts.scheme == "https"
     kind = http.client.HTTPSConnection if encrypted else http.client.HTTPConnection
@@ -56,13 +72,24 @@ def stream_chat(base_url: str, key: str | None, payload: dict, seconds: int = 30
     headers = {"Content-Type": "application/json", "Accept": "text/event-stream", "User-Agent": "Waterflow"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    conn = None
+    conn, connected = None, False
     try:
-        conn = kind(parts.hostname, parts.port, timeout=TIMEOUT)
+        conn = kind(parts.hostname, parts.port, timeout=min(CONNECT_TIMEOUT, seconds))
         conn.connect()
-        if not _allowed(conn.sock.getpeername()[0], encrypted):
+        connected = True
+        sock = conn.sock              # getresponse() drops conn.sock for a response that closes the connection
+        if not _allowed(sock.getpeername()[0], encrypted):
             raise ProviderError("ai_address_invalid")
+
+        def wait() -> None:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError
+            sock.settimeout(left)
+
+        wait()
         conn.request("POST", f"{parts.path}/chat/completions", json.dumps(payload | {"stream": True}), headers)
+        wait()
         response = conn.getresponse()
         if response.status in (401, 403):
             raise ProviderError("ai_key_refused")
@@ -70,24 +97,22 @@ def stream_chat(base_url: str, key: str | None, payload: dict, seconds: int = 30
             raise ProviderError("ai_model_failed")
         if "text/event-stream" not in response.headers.get("Content-Type", ""):
             raise ProviderError("ai_no_stream")
-        left = MAX_ANSWER
-        while line := response.readline(left):
-            left -= len(line)
-            if left <= 0 or time.monotonic() > deadline:
-                raise ProviderError("ai_model_failed")
+        for line in _lines(response, wait):
             if not line.startswith(b"data:"):
                 continue
             data = line[5:].strip()
             if data == b"[DONE]":
                 return
             chunk = json.loads(data)
-            if not isinstance(chunk, dict) or "error" in chunk:
+            if not isinstance(chunk, dict) or chunk.get("error"):
                 raise ProviderError("ai_model_failed")
             yield chunk
         raise ProviderError("ai_model_failed")          # ended without [DONE]: the answer may be cut short
+    except TimeoutError:
+        raise ProviderError("ai_too_slow" if connected else "ai_unreachable") from None
     except (OSError, http.client.HTTPException):
         raise ProviderError("ai_unreachable") from None
-    except ValueError:
+    except (ValueError, RecursionError):
         raise ProviderError("ai_model_failed") from None
     finally:
         if conn:
@@ -104,7 +129,7 @@ def check(base_url: str, model: str, key: str | None) -> str | None:
     }
     called = False
     try:
-        for chunk in stream_chat(base_url, key, payload, seconds=60):
+        for chunk in stream_chat(base_url, key, payload):
             for choice in chunk.get("choices") or []:
                 for call in (choice.get("delta") or {}).get("tool_calls") or []:
                     called = called or (call.get("function") or {}).get("name") == "ping"

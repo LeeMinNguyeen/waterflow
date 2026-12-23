@@ -12,6 +12,7 @@ security. The logins' passwords file can be mounted read-only (Cloud Run's Secre
 those passwords instead of making new ones.
 """
 import contextlib
+import errno
 import hashlib
 import hmac
 import json
@@ -43,6 +44,8 @@ def _write_secret(path: Path, value: str, mode: int = 0o600) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
     with os.fdopen(fd, "w") as f:
         f.write(value)
+        f.flush()
+        os.fsync(f.fileno())
 
 
 def make_postgres_password() -> None:
@@ -71,14 +74,22 @@ def login_passwords(admin: str) -> dict[str, str]:
 
 def ai_secret(admin: str) -> str:
     """What the API encrypts AI keys with. Where the secrets folder is read-only (Cloud Run), it's made from the admin
-    login's password, so it stays the same across starts. Empty without either: no AI key can then be saved."""
-    if not AI_SECRET.exists():
-        try:
-            _write_secret(AI_SECRET, secrets.token_hex(32))
-        except OSError:
-            key = unquote(urlsplit(admin).password or "")
-            return hmac.new(key.encode(), b"waterflow ai secret", hashlib.sha256).hexdigest() if key else ""
-    return AI_SECRET.read_text().strip()
+    login's password, so it stays the same across starts. Empty when it can't be had: no AI key can then be saved."""
+    with contextlib.suppress(FileNotFoundError):
+        if stored := AI_SECRET.read_text().strip():
+            return stored
+    value, partial = secrets.token_hex(32), AI_SECRET.with_name(AI_SECRET.name + ".partial")
+    try:
+        partial.unlink(missing_ok=True)
+        _write_secret(partial, value)
+        os.replace(partial, AI_SECRET)          # never a half-written secret under the real name
+    except OSError as e:
+        if e.errno not in (errno.EROFS, errno.EACCES, errno.EPERM):
+            print(f"WARNING: no AI keys this time: {AI_SECRET} can't be written ({e.strerror})", flush=True)
+            return ""
+        key = unquote(urlsplit(admin).password or "")
+        return hmac.new(key.encode(), b"waterflow ai secret", hashlib.sha256).hexdigest() if key else ""
+    return value
 
 
 def admin_url() -> str:

@@ -1,5 +1,7 @@
+import errno
 import json
 import threading
+import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -21,6 +23,9 @@ class Fake(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         Fake.seen.append((self.path, self.headers.get("Authorization"), body))
+        if Fake.mode == "silent":
+            time.sleep(1)
+            return
         status = {"refused": 401, "broken": 500, "moved": 302}.get(Fake.mode, 200)
         self.send_response(status)
         if status == 302:
@@ -28,7 +33,14 @@ class Fake(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json" if Fake.mode == "plain" else "text/event-stream")
         self.end_headers()
         delta = {"content": "pong"} if Fake.mode == "words" else {"tool_calls": [{"function": {"name": "ping"}}]}
-        self.wfile.write(f"data: {json.dumps({'choices': [{'delta': delta}]})}\n\n".encode())
+        if Fake.mode == "deep":
+            self.wfile.write(b"data: " + b"[" * 100_000 + b"\n\n")
+        if Fake.mode == "drip":
+            for _ in range(20):
+                self.wfile.write(b"x")
+                self.wfile.flush()
+                time.sleep(0.1)
+        self.wfile.write(f"data: {json.dumps({'error': None, 'choices': [{'delta': delta}]})}\n\n".encode())
         if Fake.mode != "cut":
             self.wfile.write(b"data: [DONE]\n\n")
 
@@ -223,7 +235,8 @@ def test_a_name_is_checked_by_what_it_resolves_to(monkeypatch):
 
 @pytest.mark.parametrize("mode,problem", [
     ("tools", None), ("words", "ai_no_tools"), ("plain", "ai_no_stream"), ("refused", "ai_key_refused"),
-    ("broken", "ai_model_failed"), ("moved", "ai_model_failed"), ("cut", "ai_model_failed")])
+    ("broken", "ai_model_failed"), ("moved", "ai_model_failed"), ("cut", "ai_model_failed"),
+    ("deep", "ai_model_failed")])
 def test_the_test_button(client, admin, fake, mode, problem):
     Fake.mode = mode
     p = add(client, admin, fake)
@@ -242,6 +255,16 @@ def test_the_test_uses_the_servers_key_only_at_its_own_provider(client, admin, f
     assert [seen[1] for seen in Fake.seen] == ["Bearer sk-server", None]
 
 
+@pytest.mark.parametrize("mode", ["silent", "drip"])
+def test_the_whole_answer_has_a_deadline(fake, mode):
+    from app.core.ai_provider import ProviderError, stream_chat
+    Fake.mode = mode
+    started = time.monotonic()
+    with pytest.raises(ProviderError, match="ai_too_slow"):
+        list(stream_chat(fake, None, {}, seconds=0.5))
+    assert time.monotonic() - started < 1.5
+
+
 def test_nothing_listening_is_unreachable():
     from app.core.ai_provider import check
     assert check("http://127.0.0.1:1/v1", "m", None) == "ai_unreachable"
@@ -254,10 +277,23 @@ def test_the_launchers_secret(tmp_path, monkeypatch):
     assert len(first) == 64 and launch.ai_secret("postgresql://postgres:other@db/postgres") == first
     assert (tmp_path / "ai_secret").stat().st_mode & 0o777 == 0o600
 
-    def read_only(*a):
-        raise OSError(30, "Read-only file system")
+    def failing(code):
+        def write(*a):
+            raise OSError(code, "no")
+        return write
     monkeypatch.setattr(launch, "AI_SECRET", tmp_path / "none" / "ai_secret")
-    monkeypatch.setattr(launch, "_write_secret", read_only)
+    monkeypatch.setattr(launch, "_write_secret", failing(errno.EROFS))
     derived = launch.ai_secret("postgresql://postgres:pw@db/postgres")
     assert len(derived) == 64 and derived == launch.ai_secret("postgresql://postgres:pw@elsewhere/postgres")
     assert launch.ai_secret("postgresql://postgres@db/postgres") == ""
+    monkeypatch.setattr(launch, "_write_secret", failing(errno.ENOSPC))
+    assert launch.ai_secret("postgresql://postgres:pw@db/postgres") == ""
+
+
+def test_an_empty_secret_file_is_made_again(tmp_path, monkeypatch):
+    from app import launch
+    monkeypatch.setattr(launch, "AI_SECRET", tmp_path / "ai_secret")
+    (tmp_path / "ai_secret").touch()
+    (tmp_path / "ai_secret.partial").write_text("left by a start that was killed")
+    assert len(launch.ai_secret("postgresql://postgres:pw@db/postgres")) == 64
+    assert (tmp_path / "ai_secret").read_text() and not (tmp_path / "ai_secret.partial").exists()
