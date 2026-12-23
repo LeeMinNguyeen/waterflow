@@ -2,6 +2,7 @@
 import threading
 import time
 import uuid
+from pathlib import Path
 
 from api_helpers import (
     _account,
@@ -443,3 +444,175 @@ def test_who_saved_each_transaction_is_named_everywhere_it_shows(client, databas
             c.execute(text("update users set username = null, display_name = null, deleted_at = now() - cast(:ago as interval)"
                            " where username = :n"), {"n": names[k], "ago": ago})
     assert named() == ("Deleted user 1", "Deleted user 2", me, "Deleted user 2", "Deleted user 2", "Deleted user 2")
+
+
+def test_an_id_used_in_another_book_still_gets_its_own_history(client):
+    first, second = signed_up(client), signed_up(client)
+    books = {u: new_book_with_accounts(client, u) for u in (first, second)}
+    tid = str(uuid.uuid4())
+
+    def path(u, tail=""):
+        return f"/v1/books/{books[u][0]}/transactions{tail}"
+
+    def add(u, amount):
+        r = client.post(path(u), headers=auth(u), json={
+            "id": tid, "type": "expense", "occurred_on": "2026-10-05",
+            "entries": [{"account_id": books[u][1]["Cash"], "amount": -amount}]})
+        assert r.status_code == 201, r.text
+
+    def edit(u, note, version):
+        t = client.get(path(u, f"/{tid}"), headers=auth(u)).json()
+        r = client.put(path(u, f"/{tid}"), headers=auth(u), json={
+            "type": "expense", "occurred_on": "2026-10-05", "note": note, "version": version,
+            "entries": t["entries"]})
+        assert r.status_code == 200, r.text
+
+    def delete(u, version):
+        assert client.delete(path(u, f"/{tid}?version={version}"), headers=auth(u)).status_code == 204
+
+    def history(u):
+        r = client.get(path(u, f"/{tid}/history"), headers=auth(u))
+        return [(h["version"], h["action"]) for h in r.json()] if r.status_code == 200 else r.status_code
+
+    add(first, 100)
+    edit(first, "theirs", 1)
+    delete(first, 2)
+
+    add(second, 700)
+    edit(second, "mine", 1)
+    assert history(second) == [(1, "created"), (2, "edited")]
+    delete(second, 2)
+    assert [t["id"] for t in client.get(path(second, "/deleted"), headers=auth(second)).json()] == [tid]
+    assert client.post(path(second, f"/{tid}/restore"), headers=auth(second)).status_code in (200, 204)
+    assert client.get(path(second, f"/{tid}"), headers=auth(second)).json()["note"] == "mine"
+    assert history(second) == [(1, "created"), (2, "edited"), (2, "deleted"), (3, "restored")]
+    assert history(first) == [(1, "created"), (2, "edited"), (2, "deleted")]
+
+
+def test_the_migration_gives_an_affected_transaction_its_history_back(client, database):
+    u = signed_up(client)
+    bid, accounts = new_book_with_accounts(client, u)
+    tid, path = str(uuid.uuid4()), f"/v1/books/{bid}/transactions"
+    assert client.post(path, headers=auth(u), json={
+        "id": tid, "type": "expense", "occurred_on": "2026-10-05",
+        "entries": [{"account_id": accounts["Cash"], "amount": -700}]}).status_code == 201
+    migration = (Path(__file__).parents[1] / "migrations/20261224120000_history_per_book.sql").read_text()
+    with database.connect() as c:
+        c.execute(text("delete from transaction_history where transaction_id = :t"), {"t": tid})
+        c.exec_driver_sql(migration)
+        c.exec_driver_sql(migration)
+    history = client.get(f"{path}/{tid}/history", headers=auth(u)).json()
+    assert [(h["version"], h["action"], h["entries"][0]["amount"]) for h in history] == [(1, "created", -700)]
+    assert client.delete(f"{path}/{tid}?version=1", headers=auth(u)).status_code == 204
+    assert client.post(f"{path}/{tid}/restore", headers=auth(u)).status_code in (200, 204)
+
+
+def test_an_id_used_again_after_deletion_keeps_its_own_history(client):
+    """As Pay does: a loan's installment fee has a fixed id, so deleting it and paying again sends the same one."""
+    u = signed_up(client)
+    bid, _ = new_book_with_accounts(client, u)
+    base, loan = f"/v1/books/{bid}", str(uuid.uuid4())
+    assert client.post(f"{base}/accounts", headers=auth(u), json={
+        "id": loan, "name": "Phone", "kind": "loan", "opening_balance": -12_000_000, "opened_on": "2026-10-01",
+        "installment": 1_000_000, "payment_due_day": 15, "installment_fee": 240_000}).status_code == 201
+
+    def offered():
+        return client.get(f"{base}/accounts/{loan}/bill", headers=auth(u)).json()["fee_transaction_id"]
+
+    def record(tid, amount):
+        r = client.post(f"{base}/transactions", headers=auth(u), json={
+            "id": tid, "type": "expense", "occurred_on": "2026-10-20",
+            "entries": [{"account_id": loan, "amount": -amount}]})
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    tid = offered()
+    path = f"{base}/transactions/{tid}"
+    record(tid, 240_000)
+    assert client.delete(f"{path}?version=1", headers=auth(u)).status_code == 204
+    assert offered() == tid
+    again = record(tid, 100_000)
+    assert again["version"] == 2
+    assert client.delete(f"{path}?version=2", headers=auth(u)).status_code == 204
+    assert client.post(f"{path}/restore", headers=auth(u)).status_code in (200, 204)
+    assert client.get(path, headers=auth(u)).json()["entries"][0]["amount"] == -100_000
+    history = client.get(f"{path}/history", headers=auth(u)).json()
+    assert [(h["version"], h["action"]) for h in history] == [
+        (1, "created"), (1, "deleted"), (2, "created"), (2, "deleted"), (3, "restored")]
+
+
+def test_the_migration_renumbers_a_transaction_that_shared_an_earlier_ones_numbers(client, database):
+    u = signed_up(client)
+    bid, accounts = new_book_with_accounts(client, u)
+    tid, base = str(uuid.uuid4()), f"/v1/books/{bid}/transactions"
+
+    def record(amount):
+        assert client.post(base, headers=auth(u), json={
+            "id": tid, "type": "expense", "occurred_on": "2026-10-05",
+            "entries": [{"account_id": accounts["Cash"], "amount": -amount}]}).status_code == 201
+
+    record(100)
+    assert client.delete(f"{base}/{tid}?version=1", headers=auth(u)).status_code == 204
+    record(700)
+    healthy = str(uuid.uuid4())
+    assert client.post(base, headers=auth(u), json={
+        "id": healthy, "type": "expense", "occurred_on": "2026-10-05",
+        "entries": [{"account_id": accounts["Cash"], "amount": -5}]}).status_code == 201
+    assert client.delete(f"{base}/{healthy}?version=1", headers=auth(u)).status_code == 204
+    assert client.post(f"{base}/{healthy}/restore", headers=auth(u)).status_code in (200, 204)
+    migration = (Path(__file__).parents[1] / "migrations/20261224120000_history_per_book.sql").read_text()
+    with database.connect() as c:
+        c.execute(text("alter table transactions disable trigger transactions_version,"
+                       " disable trigger transactions_history"))
+        c.execute(text("update transactions set version = 1 where id = :t"), {"t": tid})
+        c.execute(text("alter table transactions enable trigger transactions_version,"
+                       " enable trigger transactions_history"))
+        c.execute(text("delete from transaction_history where transaction_id = :t and version = 2"), {"t": tid})
+        c.exec_driver_sql(migration)
+        c.exec_driver_sql(migration)
+    assert client.get(f"{base}/{tid}", headers=auth(u)).json()["version"] == 2
+    assert client.get(f"{base}/{healthy}", headers=auth(u)).json()["version"] == 2
+    assert client.delete(f"{base}/{tid}?version=2", headers=auth(u)).status_code == 204
+    assert client.post(f"{base}/{tid}/restore", headers=auth(u)).status_code in (200, 204)
+    assert client.get(f"{base}/{tid}", headers=auth(u)).json()["entries"][0]["amount"] == -700
+
+
+def test_a_restore_never_brings_back_an_older_transaction_with_the_same_id(client, database):
+    u = signed_up(client)
+    bid, accounts = new_book_with_accounts(client, u)
+    tid, base = str(uuid.uuid4()), f"/v1/books/{bid}/transactions"
+    for amount, version in ((100, 1), (700, 2)):
+        assert client.post(base, headers=auth(u), json={
+            "id": tid, "type": "expense", "occurred_on": "2026-10-05",
+            "entries": [{"account_id": accounts["Cash"], "amount": -amount}]}).status_code == 201
+        assert client.delete(f"{base}/{tid}?version={version}", headers=auth(u)).status_code == 204
+    with database.connect() as c:          # as it was left when the second one's history was dropped
+        c.execute(text("delete from transaction_history where transaction_id = :t and version = 2"), {"t": tid})
+    assert client.post(f"{base}/{tid}/restore", headers=auth(u)).status_code == 404
+
+
+def test_a_restore_is_refused_when_an_older_deletion_is_numbered_higher(client, database):
+    u = signed_up(client)
+    bid, accounts = new_book_with_accounts(client, u)
+    tid, base = str(uuid.uuid4()), f"/v1/books/{bid}/transactions"
+
+    def record(amount):
+        r = client.post(base, headers=auth(u), json={
+            "id": tid, "type": "expense", "occurred_on": "2026-10-05",
+            "entries": [{"account_id": accounts["Cash"], "amount": -amount}]})
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    first = record(100)
+    assert client.put(f"{base}/{tid}", headers=auth(u), json={
+        "type": "expense", "occurred_on": "2026-10-05", "note": "edited", "version": 1,
+        "entries": first["entries"]}).status_code == 200
+    assert client.delete(f"{base}/{tid}?version=2", headers=auth(u)).status_code == 204
+    again = record(700)["version"]
+    assert client.delete(f"{base}/{tid}?version={again}", headers=auth(u)).status_code == 204
+    with database.connect() as c:          # as it was saved when the second one started at version 1 again
+        c.execute(text("delete from transaction_history where transaction_id = :t and version = :v"
+                       " and action = 'created'"), {"t": tid, "v": again})
+        c.execute(text("update transaction_history set version = 1 where transaction_id = :t and version = :v"
+                       " and action = 'deleted'"), {"t": tid, "v": again})
+    assert client.post(f"{base}/{tid}/restore", headers=auth(u)).status_code == 404
