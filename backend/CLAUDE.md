@@ -106,3 +106,5 @@ Exchange Rates with `OXR_APP_ID`).
 - Don't add a setting an operator must fill in; give it a safe default.
 - An AI model reads a book only through `app/domain/assistant_tools.py`: read only, the signed-in user's rows, never
   card or account last digits.
+- A column added to `accounts` or `contacts` needs its own `grant insert (...), update (...)` to `app_user`: the
+  table-wide grants are gone so the AI mark can't be written. Only a session with `ai_save` sets it.

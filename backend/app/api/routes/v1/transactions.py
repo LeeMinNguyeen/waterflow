@@ -57,6 +57,8 @@ class Transaction(BaseModel):
     modified_at: datetime
     created_by: str | None                     # username, or "Deleted user" (the app translates it)
     modified_by: str | None
+    ai_added_for: str | None = None            # username: the Assistant added it for them, or last edited it
+    ai_edited_for: str | None = None
     running_balance: int | None = None         # only when the list is filtered to one account
     balances_after: list[AccountBalance] | None = None  # only in the list
     recurring_id: UUID | None = None           # the recurring item this records a day of, and that day
@@ -71,6 +73,8 @@ select t.id, t.type::text as type, t.occurred_on, t.occurred_time, t.posted_on, 
        t.recurring_id, t.due_on,
        (select p.name from people p where p.user_id = t.created_by) as created_by,
        (select p.name from people p where p.user_id = t.modified_by) as modified_by,
+       (select p.name from people p where p.user_id = t.ai_added_for) as ai_added_for,
+       (select p.name from people p where p.user_id = t.ai_edited_for) as ai_edited_for,
        coalesce((select jsonb_agg(jsonb_build_object('account_id', e.account_id, 'amount', e.amount, 'currency', a.currency)
                                   order by e.amount)
                    from entries e join accounts a on a.id = e.account_id where e.transaction_id = t.id), '[]') as entries

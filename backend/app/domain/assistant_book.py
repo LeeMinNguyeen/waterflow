@@ -1,5 +1,4 @@
-"""What the drafting tools share: argument types, the book's names, money as written and the AI note."""
-import re
+"""What the drafting tools share: argument types, the book's names and money as written."""
 import unicodedata
 import uuid
 from datetime import date
@@ -13,34 +12,6 @@ from sqlalchemy.orm import Session
 
 from app.api.models import MAX_AMOUNT
 
-NOTE_LIMIT = 500
-SEPARATOR = " · "
-# The note's last part on every record the Assistant adds or edits, in the asking user's language.
-MARKS = {"en": {"added": "Added by AI for ", "edited": "Edited by AI for "},
-         "vi": {"added": "AI thêm cho ", "edited": "AI sửa cho "}}
-ALL_MARKS = tuple(m for by_language in MARKS.values() for m in by_language.values())
-EDIT_MARKS = tuple(by_language["edited"] for by_language in MARKS.values())
-# A mark and its username, then whatever a person typed after it.
-MARKED = re.compile(f"({'|'.join(map(re.escape, ALL_MARKS))})([a-z0-9][a-z0-9_.]{{2,29}})(.*)", re.DOTALL)
-
-
-def _looks(value: str) -> str:
-    """As it reads: no invisible characters, one kind of space."""
-    value = unicodedata.normalize("NFKC", value)
-    return " ".join("".join(c for c in value if unicodedata.category(c) != "Cf").split()).casefold()
-
-
-def _split(note: str) -> tuple[list[str], list[tuple[str, str]]]:
-    """A note as the person's own parts and its marks, (mark, mark with username)."""
-    own, marks = [], []
-    for part in note.split(SEPARATOR) if note else []:
-        found = MARKED.fullmatch(part)
-        if found:
-            marks.append((found[1], found[1] + found[2]))
-            part = found[3].strip()
-        if part:
-            own.append(part)
-    return own, marks
 NAMES_LISTED = 30
 Day = Annotated[date, Field(ge=date(1900, 1, 1), le=date(2200, 1, 1))]
 PEOPLE = uuid.UUID("0c5b7a9e-3f21-4d6b-9a18-7e4f2c6d1b83")
@@ -80,21 +51,6 @@ class Book:
                          {"b": book_id}).first()
         self.currency, self.today = row
         self.units = dict(db.execute(text("select code, minor_unit from currencies")).all())
-        me = db.execute(text("select username, language from my_profile()")).first()
-        self.username, self.marks = me.username, MARKS.get(me.language, MARKS["en"])
-
-    def marked(self, what: str, written: str | None, kept: str | None = None) -> str:
-        """written: the model's note, None to keep the record's own (kept). what: 'added' or 'edited'."""
-        if written and any(_looks(mark) in _looks(written) for mark in ALL_MARKS):
-            raise Refused("leave the AI mark out of the note: it is added for you")
-        own, marks = _split(kept or "")
-        if written is not None:
-            own = [written] if written else []
-        kept_marks = [whole for mark, whole in marks if mark not in EDIT_MARKS]
-        note = SEPARATOR.join(own + kept_marks + [self.marks[what] + self.username])
-        if len(note) > NOTE_LIMIT:
-            raise Refused("the note is too long to add the AI mark: it needs to be shorter")
-        return note
 
     def rows(self, sql: str, **params) -> list:
         return self.db.execute(text(sql), {"b": self.id, **params}).all()

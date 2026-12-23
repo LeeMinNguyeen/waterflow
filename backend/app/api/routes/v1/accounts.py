@@ -101,12 +101,17 @@ class Account(BaseModel):
     balance: int
     converted_balance: int | None    # in the book's currency at today's rate; None without a rate
     pinned: bool                     # on this user's Overview
+    ai_added_for: str | None = None  # username: the Assistant added it for them, or last edited it
+    ai_edited_for: str | None = None
 
 
-ACCOUNT = ("select a.id, a.name, a.kind::text as kind, a.currency, a.last4, a.in_net_worth, a.contact_id, a.archived_at, a.version,"
+ACCOUNT = ("with people as materialized (select user_id, name from book_people where book_id = :book)"
+           " select a.id, a.name, a.kind::text as kind, a.currency, a.last4, a.in_net_worth, a.contact_id, a.archived_at, a.version,"
            "       a.note, a.credit_limit, a.annual_fee, a.statement_day, a.payment_due_day, a.installment, a.installment_fee,"
            "       a.interest_rate_bp,"
-           "       b.balance, bc.converted_balance, exists (select 1 from account_pins p where p.account_id = a.id) as pinned"
+           "       b.balance, bc.converted_balance, exists (select 1 from account_pins p where p.account_id = a.id) as pinned,"
+           "       case when a.ai_added_for is not null then (select name from people where user_id = a.ai_added_for) end as ai_added_for,"
+           "       case when a.ai_edited_for is not null then (select name from people where user_id = a.ai_edited_for) end as ai_edited_for"
            "  from accounts a join account_balances b on b.account_id = a.id"
            "  left join book_balances_converted bc on bc.account_id = a.id"
            " where a.book_id = :book")
