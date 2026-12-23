@@ -160,7 +160,7 @@ class Book:
         key = f"{self.id}:{currency}:{_same(name)}"
         made, n = uuid.uuid5(PEOPLE, key), 0
         while self.rows("select 1 from contacts where book_id = :b and id = :i", i=made):  # a renamed person's
-            made, n = uuid.uuid5(PEOPLE, f"{key}:{n}"), n + 1
+            made, n = uuid.uuid5(PEOPLE, f"{key}\x00{n}"), n + 1
         return str(made)
 
 
