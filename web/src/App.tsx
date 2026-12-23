@@ -21,7 +21,6 @@ import { CreateBook } from './pages/CreateBook'
 import { Dashboard } from './pages/Dashboard'
 import { Transactions } from './pages/Transactions'
 
-// Screens opened now and then load when first opened.
 const Admin = lazyScreen(async () => (await import('./pages/Admin')).Admin)
 const BookSettings = lazy(() => loadOrReload(async () => ({ default: (await import('./pages/BookSettings')).BookSettings })))
 const Join = lazyScreen(async () => (await import('./pages/Join')).Join)
@@ -104,7 +103,7 @@ function InBook({ page }: { page: Page }) {
   const content = pages[page]
   return (
     <Shell book={book}>
-      <ScreenFailed key={page}>
+      <ScreenFailed key={`${book.id}:${page}`}>
         <Suspense fallback={<Loading />}>{content}</Suspense>
       </ScreenFailed>
     </Shell>
