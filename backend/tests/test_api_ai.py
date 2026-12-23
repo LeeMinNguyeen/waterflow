@@ -1,0 +1,320 @@
+import errno
+import json
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+from sqlalchemy import text
+
+from api_helpers import auth, signed_up
+
+
+@pytest.fixture(autouse=True)
+def secret(monkeypatch):
+    monkeypatch.setenv("AI_SECRET", "test secret")
+
+
+SIZED = b'data: {"choices": []}\n\n'
+
+
+class Fake(BaseHTTPRequestHandler):
+    mode = "tools"
+    seen: list = []
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        Fake.seen.append((self.path, self.headers.get("Authorization"), body))
+        if Fake.mode == "silent":
+            time.sleep(1)
+            return
+        status = {"refused": 401, "broken": 500, "moved": 302, "no_model": 404, "busy": 429, "no_credit": 402,
+                  "no_quota": 429}.get(Fake.mode, 200)
+        self.send_response(status)
+        if status == 302:
+            self.send_header("Location", "http://127.0.0.1:1/elsewhere")
+        if Fake.mode == "cut_sized":
+            self.send_header("Content-Length", str(len(SIZED)))
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(SIZED)
+            return
+        self.send_header("Content-Type", "application/json" if Fake.mode == "plain" else "text/event-stream")
+        self.end_headers()
+        if status in (402, 404, 429):
+            code = "insufficient_quota" if Fake.mode == "no_quota" else "other"
+            body = json.dumps({"error": {"message": "sk-try", "code": code}}).encode()
+            self.wfile.write(body[:20])
+            self.wfile.flush()
+            time.sleep(0.1)
+            self.wfile.write(body[20:])
+            return
+        delta = {"content": "pong"} if Fake.mode == "words" else {"tool_calls": [{"function": {"name": "ping"}}]}
+        if Fake.mode == "deep":
+            self.wfile.write(b"data: " + b"[" * 100_000 + b"\n\n")
+        if Fake.mode == "drip":
+            for _ in range(20):
+                self.wfile.write(b"x")
+                self.wfile.flush()
+                time.sleep(0.1)
+        self.wfile.write(f"data: {json.dumps({'error': None, 'choices': [{'delta': delta}]})}\n\n".encode())
+        if Fake.mode == "no_newline":
+            self.wfile.write(b"data: [DONE]")
+        elif Fake.mode not in ("cut", "cut_sized"):
+            self.wfile.write(b"data: [DONE]\n\n")
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture(scope="module")
+def fake():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/v1"
+    server.shutdown()
+
+
+@pytest.fixture(autouse=True)
+def reset(database):
+    Fake.mode, Fake.seen = "tools", []
+    yield
+    with database.connect() as c:
+        c.execute(text("update ai_server set provider_id = null, key_ciphertext = null, confirmed_at = null,"
+                       " confirmed_by = null, monthly_limit = 100"))
+        c.execute(text("delete from ai_providers"))
+
+
+@pytest.fixture
+def admin(client, database):
+    u = signed_up(client)
+    with database.connect() as c:
+        c.execute(text("update users set is_admin = true where id = :u"), {"u": u})
+    return u
+
+
+def add(client, admin, url="https://api.example.com/v1", name=None):
+    r = client.post("/v1/admin/ai/providers", headers=auth(admin),
+                    json={"name": name or uuid.uuid4().hex, "base_url": url, "model": "m1"})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def save(client, user, provider, key="sk-mine", confirmed=True):
+    return client.put("/v1/ai/key", headers=auth(user),
+                      json={"provider_id": provider, "key": key, "confirmed": confirmed})
+
+
+def ai(client, user):
+    r = client.get("/v1/ai", headers=auth(user))
+    assert r.status_code == 200, r.text
+    return r
+
+
+def stored(database, table="ai_user_keys", user=None):
+    with database.connect() as c:
+        where = " where user_id = :u" if user else ""
+        return c.execute(text(f"select key_ciphertext from {table}{where}"), {"u": user}).scalar()
+
+
+def test_only_the_admin_touches_providers_and_the_server_setting(client, admin, fake):
+    p, other = add(client, admin, fake), signed_up(client)
+    calls = [("post", "/v1/admin/ai/providers", {"name": "x", "base_url": fake, "model": "m"}),
+             ("patch", f"/v1/admin/ai/providers/{p}", {"model": "m2"}),
+             ("delete", f"/v1/admin/ai/providers/{p}", None),
+             ("post", f"/v1/admin/ai/providers/{p}/test", {}),
+             ("put", "/v1/admin/ai/server", {"provider_id": p, "confirmed": True}),
+             ("patch", "/v1/admin/ai/server", {"monthly_limit": 1}),
+             ("delete", "/v1/admin/ai/server", None)]
+    for method, path, body in calls:
+        r = client.request(method, path, headers=auth(other), json=body)
+        assert (r.status_code, r.json()) == (403, {"detail": "admin_only"}), path
+    assert Fake.seen == []
+    assert [x["model"] for x in ai(client, other).json()["providers"]] == ["m1"]
+
+
+def test_a_key_needs_the_confirmation_and_is_never_read_back(client, admin, database):
+    p, u = add(client, admin), signed_up(client)
+    for confirmed in (False, None):
+        body = {"provider_id": p, "key": "sk-mine"} | ({} if confirmed is None else {"confirmed": confirmed})
+        r = client.put("/v1/ai/key", headers=auth(u), json=body)
+        assert (r.status_code, r.json()) == (422, {"detail": "ai_confirm_required"})
+    assert stored(database, user=u) is None
+    assert save(client, u, p).status_code == 204
+    got = ai(client, u)
+    assert got.json()["own_key"] == {"provider_id": p, "usable": True}
+    assert "sk-mine" not in got.text and b"sk-mine" not in bytes(stored(database, user=u))
+    assert "sk-mine" not in client.get("/v1/me/export", headers=auth(u)).text
+    assert client.delete("/v1/ai/key", headers=auth(u)).status_code == 204
+    assert ai(client, u).json()["own_key"] is None
+
+
+@pytest.mark.parametrize("key", ["", "two words", "line\nbreak", "x" * 501, "khóa"])
+def test_a_key_that_cannot_be_sent_is_refused_without_echoing_it(client, admin, key):
+    r = save(client, signed_up(client), add(client, admin), key=key)
+    assert (r.status_code, r.json()) == (422, {"detail": "invalid"})
+
+
+def test_a_users_key_is_theirs_alone(client, admin, database):
+    p, mine, theirs = add(client, admin), signed_up(client), signed_up(client)
+    save(client, mine, p)
+    assert ai(client, theirs).json()["own_key"] is None
+    client.delete("/v1/ai/key", headers=auth(theirs))
+    assert stored(database, user=mine) is not None
+    from app.core.db import user_session
+    with user_session(theirs) as db:
+        assert db.execute(text("select count(*) from ai_user_keys")).scalar() == 0
+    for sql in ("select * from ai_server", "update ai_providers set base_url = 'https://evil.example'",
+                "insert into ai_user_keys (user_id, provider_id, key_ciphertext) select id, id, '' from ai_providers"):
+        with pytest.raises(Exception, match="permission denied"), user_session(theirs) as db:
+            db.execute(text(sql))
+
+
+def test_the_servers_key(client, admin, database):
+    p, u = add(client, admin), signed_up(client)
+    body = {"provider_id": p, "key": "sk-server"}
+    r = client.put("/v1/admin/ai/server", headers=auth(admin), json=body)
+    assert r.json() == {"detail": "ai_confirm_required"}
+    assert client.put("/v1/admin/ai/server", headers=auth(admin), json=body | {"confirmed": True}).status_code == 204
+    assert client.patch("/v1/admin/ai/server", headers=auth(admin), json={"monthly_limit": 7}).status_code == 204
+    got = ai(client, u)
+    assert got.json()["server"] == {"provider_id": p, "has_key": True, "usable": True, "monthly_limit": 7}
+    assert "sk-server" not in got.text and b"sk-server" not in bytes(stored(database, "ai_server"))
+    assert client.delete("/v1/admin/ai/server", headers=auth(admin)).status_code == 204
+    assert ai(client, u).json()["server"] is None and stored(database, "ai_server") is None
+
+
+def test_a_saved_key_opens_only_for_its_address_owner_and_secret(client, admin, database, monkeypatch):
+    p, u = add(client, admin), signed_up(client)
+    save(client, u, p)
+    with database.connect() as c:
+        c.execute(text("update ai_providers set base_url = 'https://evil.example/v1'"))
+    assert ai(client, u).json()["own_key"]["usable"] is False
+    with database.connect() as c:
+        c.execute(text("update ai_providers set base_url = 'https://api.example.com/v1'"))
+    assert ai(client, u).json()["own_key"]["usable"] is True
+    monkeypatch.setenv("AI_SECRET", "another server's")
+    assert ai(client, u).json()["own_key"]["usable"] is False
+    monkeypatch.delenv("AI_SECRET")
+    r = save(client, u, p)
+    assert (r.status_code, r.json()) == (409, {"detail": "ai_unavailable"})
+
+
+def test_keys_go_with_their_provider_and_with_a_purged_account(client, admin, database):
+    p, u = add(client, admin), signed_up(client)
+    save(client, u, p)
+    client.put("/v1/admin/ai/server", headers=auth(admin), json={"provider_id": p, "confirmed": True})
+    assert client.delete(f"/v1/admin/ai/providers/{p}", headers=auth(admin)).status_code == 204
+    assert stored(database, user=u) is None and ai(client, u).json()["server"] is None
+    save(client, u, add(client, admin))
+    with database.connect() as c:
+        c.execute(text("select purge_account(:u)"), {"u": u})
+    assert stored(database, user=u) is None
+
+
+def test_a_missing_provider_and_a_taken_name(client, admin):
+    add(client, admin, name="Same")
+    r = client.post("/v1/admin/ai/providers", headers=auth(admin),
+                    json={"name": "Same", "base_url": "https://a.example", "model": "m"})
+    assert r.json() == {"detail": "name_taken"}
+    assert save(client, admin, str(uuid.uuid4())).status_code == 404
+    r = client.patch(f"/v1/admin/ai/providers/{uuid.uuid4()}", headers=auth(admin), json={"model": "m2"})
+    assert r.status_code == 404
+
+
+@pytest.mark.parametrize("url", [
+    "https://api.openai.com/v1", "http://127.0.0.1:11434/v1", "http://[::1]:8000/v1", "http://192.168.1.5/v1",
+    "http://100.64.0.7/v1", "http://ollama:11434/v1", "https://8.8.8.8/v1/"])
+def test_addresses_that_may_be_saved(url):
+    from app.core.ai_provider import clean_address
+    assert clean_address(url) == url.rstrip("/")
+
+
+@pytest.mark.parametrize("url", [
+    "ftp://example.com", "example.com/v1", "https://", "https://u:p@example.com", "https://example.com/v1?a=1",
+    "https://example.com/v1#x", "https://example.com:99999", "https://exa mple.com", "http://8.8.8.8/v1",
+    "http://169.254.169.254/latest", "https://169.254.169.254", "https://[fd00:ec2::254]", "http://100.100.100.200",
+    "http://[::ffff:169.254.169.254]", "http://0.0.0.0:80", "https://[ff02::1]"])
+def test_addresses_that_are_refused(client, admin, url):
+    r = client.post("/v1/admin/ai/providers", headers=auth(admin), json={"name": "x", "base_url": url, "model": "m"})
+    assert (r.status_code, r.json()) == (422, {"detail": "ai_address_invalid"})
+
+
+def test_a_name_is_checked_by_what_it_resolves_to(monkeypatch):
+    from app.core import ai_provider
+    assert ai_provider._allowed("8.8.8.8", encrypted=False) is False
+    assert ai_provider._allowed("fe80::1%eth0", encrypted=True) is False
+    monkeypatch.setattr(ai_provider, "_allowed", lambda *a: False)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+    threading.Thread(target=server.handle_request, daemon=True).start()
+    assert ai_provider.check(f"http://localhost:{server.server_port}", "m", "sk") == "ai_address_invalid"
+    server.server_close()
+    assert Fake.seen == []
+
+
+@pytest.mark.parametrize("mode,problem", [
+    ("tools", None), ("words", "ai_no_tools"), ("plain", "ai_no_stream"), ("refused", "ai_key_refused"),
+    ("no_model", "ai_model_missing"), ("busy", "ai_busy"), ("no_credit", "ai_no_credit"),
+    ("no_quota", "ai_no_credit"), ("broken", "ai_model_failed"), ("moved", "ai_model_failed"), ("cut", "ai_model_failed"),
+    ("deep", "ai_model_failed"), ("cut_sized", "ai_model_failed"), ("no_newline", None)])
+def test_the_test_button(client, admin, fake, mode, problem):
+    Fake.mode = mode
+    p = add(client, admin, fake)
+    r = client.post(f"/v1/admin/ai/providers/{p}/test", headers=auth(admin), json={"key": "sk-try"})
+    assert r.json() == {"ok": problem is None, "problem": problem}
+    path, key, body = Fake.seen[0]
+    assert (path, key, body["stream"], body["model"]) == ("/v1/chat/completions", "Bearer sk-try", True, "m1")
+
+
+def test_the_test_uses_the_servers_key_only_at_its_own_provider(client, admin, fake):
+    own, other = add(client, admin, fake), add(client, admin, fake)
+    client.put("/v1/admin/ai/server", headers=auth(admin),
+               json={"provider_id": own, "key": "sk-server", "confirmed": True})
+    for p in (own, other):
+        client.post(f"/v1/admin/ai/providers/{p}/test", headers=auth(admin), json={})
+    assert [seen[1] for seen in Fake.seen] == ["Bearer sk-server", None]
+
+
+@pytest.mark.parametrize("mode", ["silent", "drip"])
+def test_the_whole_answer_has_a_deadline(fake, mode):
+    from app.core.ai_provider import ProviderError, stream_chat
+    Fake.mode = mode
+    started = time.monotonic()
+    with pytest.raises(ProviderError, match="ai_too_slow"):
+        list(stream_chat(fake, None, {}, seconds=0.5))
+    assert time.monotonic() - started < 1.5
+
+
+def test_nothing_listening_is_unreachable():
+    from app.core.ai_provider import check
+    assert check("http://127.0.0.1:1/v1", "m", None) == "ai_unreachable"
+
+
+def test_the_launchers_secret(tmp_path, monkeypatch):
+    from app import launch
+    monkeypatch.setattr(launch, "AI_SECRET", tmp_path / "ai_secret")
+    first = launch.ai_secret("postgresql://postgres:pw@db/postgres")
+    assert len(first) == 64 and launch.ai_secret("postgresql://postgres:other@db/postgres") == first
+    assert (tmp_path / "ai_secret").stat().st_mode & 0o777 == 0o600
+
+    def failing(code):
+        def write(*a):
+            raise OSError(code, "no")
+        return write
+    monkeypatch.setattr(launch, "AI_SECRET", tmp_path / "none" / "ai_secret")
+    monkeypatch.setattr(launch, "_write_secret", failing(errno.EROFS))
+    derived = launch.ai_secret("postgresql://postgres:pw@db/postgres")
+    assert len(derived) == 64 and derived == launch.ai_secret("postgresql://postgres:pw@elsewhere/postgres")
+    assert launch.ai_secret("postgresql://postgres@db/postgres") == ""
+    monkeypatch.setattr(launch, "_write_secret", failing(errno.ENOSPC))
+    assert launch.ai_secret("postgresql://postgres:pw@db/postgres") == ""
+
+
+def test_an_empty_secret_file_is_made_again(tmp_path, monkeypatch):
+    from app import launch
+    monkeypatch.setattr(launch, "AI_SECRET", tmp_path / "ai_secret")
+    (tmp_path / "ai_secret").touch()
+    (tmp_path / "ai_secret.partial").write_text("left by a start that was killed")
+    assert len(launch.ai_secret("postgresql://postgres:pw@db/postgres")) == 64
+    assert (tmp_path / "ai_secret").read_text() and not (tmp_path / "ai_secret.partial").exists()

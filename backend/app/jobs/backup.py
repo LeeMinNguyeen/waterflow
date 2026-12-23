@@ -30,9 +30,11 @@ or a new server, as its owner. tests/test_backup.py runs the `$` lines.
        links and calendar links would work again, even ones ended after it. So
        would an invite used or revoked after it: every unused one is revoked,
        and the admin makes new ones. Sign-up goes back to invite-only: open on
-       the dump's day, it would be open again to anyone.
-       $ psql -v ON_ERROR_STOP=1 "$NEW_DB_URL" <<< "select format('delete from public.%I', t) from unnest(array['sessions', 'remembered_devices', 'password_resets', 'calendar_feeds']) t where to_regclass('public.' || t) is not null \gexec"
+       the dump's day, it would be open again to anyone. Saved AI keys go too:
+       one removed after the dump would work again.
+       $ psql -v ON_ERROR_STOP=1 "$NEW_DB_URL" <<< "select format('delete from public.%I', t) from unnest(array['sessions', 'remembered_devices', 'password_resets', 'calendar_feeds', 'ai_user_keys']) t where to_regclass('public.' || t) is not null \gexec"
        $ psql -v ON_ERROR_STOP=1 "$NEW_DB_URL" <<< "update public.invites set revoked_at = now() where used_at is null and revoked_at is null and expires_at > now(); update public.instance_settings set signup = 'invite'"
+       $ psql -v ON_ERROR_STOP=1 "$NEW_DB_URL" <<< "select 'update public.ai_server set provider_id = null, key_ciphertext = null, confirmed_at = null, confirmed_by = null where key_ciphertext is not null' where to_regclass('public.ai_server') is not null \gexec"
     4. Start the server. Before anyone uses it, redo the purges made since the
        dump, which brought those accounts back:
            docker compose exec waterflow python -m app.admin repurge
