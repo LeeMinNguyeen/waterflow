@@ -2,6 +2,7 @@
 import threading
 import time
 import uuid
+from pathlib import Path
 
 from api_helpers import (
     _account,
@@ -486,3 +487,21 @@ def test_an_id_used_in_another_book_still_gets_its_own_history(client):
     assert client.get(path(second, f"/{tid}"), headers=auth(second)).json()["note"] == "mine"
     assert history(second) == [(1, "created"), (2, "edited"), (2, "deleted"), (3, "restored")]
     assert history(first) == [(1, "created"), (2, "edited"), (2, "deleted")]
+
+
+def test_the_migration_gives_an_affected_transaction_its_history_back(client, database):
+    u = signed_up(client)
+    bid, accounts = new_book_with_accounts(client, u)
+    tid, path = str(uuid.uuid4()), f"/v1/books/{bid}/transactions"
+    assert client.post(path, headers=auth(u), json={
+        "id": tid, "type": "expense", "occurred_on": "2026-10-05",
+        "entries": [{"account_id": accounts["Cash"], "amount": -700}]}).status_code == 201
+    migration = (Path(__file__).parents[1] / "migrations/20261224120000_history_per_book.sql").read_text()
+    with database.connect() as c:
+        c.execute(text("delete from transaction_history where transaction_id = :t"), {"t": tid})
+        c.exec_driver_sql(migration)
+        c.exec_driver_sql(migration)
+    history = client.get(f"{path}/{tid}/history", headers=auth(u)).json()
+    assert [(h["version"], h["action"], h["entries"][0]["amount"]) for h in history] == [(1, "created", -700)]
+    assert client.delete(f"{path}/{tid}?version=1", headers=auth(u)).status_code == 204
+    assert client.post(f"{path}/{tid}/restore", headers=auth(u)).status_code in (200, 204)
