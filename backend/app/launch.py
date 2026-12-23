@@ -35,6 +35,7 @@ SECRETS = Path(os.environ.get("SECRETS_DIR", "/secrets"))
 POSTGRES_PASSWORD = SECRETS / "postgres_password"
 LOGIN_PASSWORDS = SECRETS / "db_logins.json"
 OWNER_PASSWORD = SECRETS / "owner_password"
+AI_SECRET = SECRETS / "ai_secret"
 
 
 def _write_secret(path: Path, value: str, mode: int = 0o600) -> None:
@@ -66,6 +67,18 @@ def login_passwords(admin: str) -> dict[str, str]:
                          f"to make one from: add it to the file (any long random string)")
     return {**stored, **{login: hmac.new(key.encode(), f"waterflow login {login}".encode(), hashlib.sha256).hexdigest()
                          for login in missing}}
+
+
+def ai_secret(admin: str) -> str:
+    """What the API encrypts AI keys with. Where the secrets folder is read-only (Cloud Run), it's made from the admin
+    login's password, so it stays the same across starts. Empty without either: no AI key can then be saved."""
+    if not AI_SECRET.exists():
+        try:
+            _write_secret(AI_SECRET, secrets.token_hex(32))
+        except OSError:
+            key = unquote(urlsplit(admin).password or "")
+            return hmac.new(key.encode(), b"waterflow ai secret", hashlib.sha256).hexdigest() if key else ""
+    return AI_SECRET.read_text().strip()
 
 
 def admin_url() -> str:
@@ -222,7 +235,8 @@ def serve(split: bool = False) -> None:
     stop_read, stop_write = os.pipe()
     alive_read, alive_write = os.pipe()
     base = {**_without_owner(), "SERVER_STARTED_AT": str(started), "LAUNCHER_PID": str(os.getpid())}
-    api_env = {**base, "DATABASE_URL": login_url(admin, "api_login", passwords["api_login"])}
+    api_env = {**base, "DATABASE_URL": login_url(admin, "api_login", passwords["api_login"]),
+               "AI_SECRET": ai_secret(admin_url())}
     port = os.environ.get("PORT", "8080")
     reload = ["--reload"] if os.environ.get("DEV_RELOAD") else []        # development only (scripts/dev.sh)
     if not reload:                       # a reloading API runs in a process of its own that doesn't get the pipes
