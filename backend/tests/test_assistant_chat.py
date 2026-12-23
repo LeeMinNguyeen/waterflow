@@ -363,8 +363,20 @@ def test_the_mark_keeps_its_name_after_the_user_leaves(book):
     person, = book.get("/contacts").json()
     name = person["ai_added_for"]
     assert name and person["ai_edited_for"] is None
+    Fake.script = [call("draft_transaction_edit", date="2026-10-05", amount="45000", new_payee="Pho"), say("ok")]
+    assert book.client.post(f"{book.path}/transactions", headers=auth(book.user), json={
+        "id": str(uuid.uuid4()), "type": "expense", "occurred_on": "2026-10-05",
+        "entries": [{"account_id": book.accounts["Cash"], "amount": -45000}]}).status_code == 201
+    _, events = book.ask(user=editor, chat=chat)
+    assert book.save(next(e for e in events if e["type"] == "draft")["id"], editor, chat).status_code == 204
+    edited, = [t for t in book.transactions() if t["payee"] == "Pho"]
+    assert edited["ai_edited_for"] == name
+    body = {k: edited[k] for k in ("type", "occurred_on", "category_id", "payee", "version")} | {
+        "note": "by hand", "entries": edited["entries"]}
+    assert book.put(f"/transactions/{edited['id']}", body).status_code == 200
     assert book.client.delete(f"{book.path}/members/{editor}", headers=auth(book.user)).status_code == 204
     assert book.get("/contacts").json()[0]["ai_added_for"] == name
+    assert next(t for t in book.transactions() if t["payee"] == "Pho")["ai_edited_for"] == name
     assert any(a["ai_added_for"] == name for a in book.get("/accounts").json())
     archive = zipfile.ZipFile(io.BytesIO(book.client.get("/v1/me/export", headers=auth(book.user)).content))
     assert name in archive.read("people.csv").decode("utf-8-sig")
