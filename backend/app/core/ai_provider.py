@@ -63,6 +63,16 @@ def _lines(response: http.client.HTTPResponse, wait) -> Iterator[bytes]:
     yield buffer
 
 
+def _problem(status: int, body: bytes) -> str:
+    if status in (401, 403):
+        return "ai_key_refused"
+    if status == 404:
+        return "ai_model_missing"
+    if status == 402 or (status == 429 and b"insufficient_quota" in body):      # OpenAI's 429 for an empty balance
+        return "ai_no_credit"
+    return "ai_busy" if status == 429 else "ai_model_failed"
+
+
 def stream_chat(base_url: str, key: str | None, payload: dict, seconds: float = 300) -> Iterator[dict]:
     """The chunks of one streamed chat completion, within `seconds`: a local model can take minutes to load before
     its first byte. ProviderError with a code for the user."""
@@ -92,10 +102,9 @@ def stream_chat(base_url: str, key: str | None, payload: dict, seconds: float = 
         conn.request("POST", f"{parts.path}/chat/completions", json.dumps(payload | {"stream": True}), headers)
         wait()
         response = conn.getresponse()
-        if response.status in (401, 403):
-            raise ProviderError("ai_key_refused")
         if response.status != 200:
-            raise ProviderError("ai_model_failed")
+            wait()
+            raise ProviderError(_problem(response.status, response.read1(65536) if response.status == 429 else b""))
         if "text/event-stream" not in response.headers.get("Content-Type", ""):
             raise ProviderError("ai_no_stream")
         for line in _lines(response, wait):

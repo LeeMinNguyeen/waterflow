@@ -29,7 +29,8 @@ class Fake(BaseHTTPRequestHandler):
         if Fake.mode == "silent":
             time.sleep(1)
             return
-        status = {"refused": 401, "broken": 500, "moved": 302}.get(Fake.mode, 200)
+        status = {"refused": 401, "broken": 500, "moved": 302, "no_model": 404, "busy": 429, "no_credit": 402,
+                  "no_quota": 429}.get(Fake.mode, 200)
         self.send_response(status)
         if status == 302:
             self.send_header("Location", "http://127.0.0.1:1/elsewhere")
@@ -41,6 +42,10 @@ class Fake(BaseHTTPRequestHandler):
             return
         self.send_header("Content-Type", "application/json" if Fake.mode == "plain" else "text/event-stream")
         self.end_headers()
+        if status in (402, 404, 429):
+            code = "insufficient_quota" if Fake.mode == "no_quota" else "other"
+            self.wfile.write(json.dumps({"error": {"message": "sk-try", "code": code}}).encode())
+            return
         delta = {"content": "pong"} if Fake.mode == "words" else {"tool_calls": [{"function": {"name": "ping"}}]}
         if Fake.mode == "deep":
             self.wfile.write(b"data: " + b"[" * 100_000 + b"\n\n")
@@ -246,7 +251,8 @@ def test_a_name_is_checked_by_what_it_resolves_to(monkeypatch):
 
 @pytest.mark.parametrize("mode,problem", [
     ("tools", None), ("words", "ai_no_tools"), ("plain", "ai_no_stream"), ("refused", "ai_key_refused"),
-    ("broken", "ai_model_failed"), ("moved", "ai_model_failed"), ("cut", "ai_model_failed"),
+    ("no_model", "ai_model_missing"), ("busy", "ai_busy"), ("no_credit", "ai_no_credit"),
+    ("no_quota", "ai_no_credit"), ("broken", "ai_model_failed"), ("moved", "ai_model_failed"), ("cut", "ai_model_failed"),
     ("deep", "ai_model_failed"), ("cut_sized", "ai_model_failed"), ("no_newline", None)])
 def test_the_test_button(client, admin, fake, mode, problem):
     Fake.mode = mode

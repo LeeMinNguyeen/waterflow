@@ -240,13 +240,14 @@ def _repurge(url: str, purge_log: str) -> None:
             conn.execute("select repurge_accounts(%s::uuid[])", (ids,))
 
 
-SIGN_IN_STATE = ("sessions", "remembered_devices", "password_resets", "calendar_feeds")
+SIGN_IN_STATE = ("sessions", "remembered_devices", "password_resets", "calendar_feeds", "ai_user_keys")
 
 
 def _sign_everyone_out(url: str) -> None:
     """The backup's sessions, remembered devices, reset links and calendar links would work again, even ones ended
-    after it, and so would an invite used or revoked after it. Sign-up open on the backup's day would be open again to
-    anyone. A backup from before a table existed lacks it: the migrations add it after the restore."""
+    after it, and so would an invite used or revoked after it, and an AI key removed after it. Sign-up open on the
+    backup's day would be open again to anyone. A backup from before a table existed lacks it: the migrations add it
+    after the restore."""
     with psycopg.connect(url, autocommit=True) as conn:
         for table in SIGN_IN_STATE:
             if conn.execute("select to_regclass(%s)", (f"public.{table}",)).fetchone()[0]:
@@ -255,6 +256,9 @@ def _sign_everyone_out(url: str) -> None:
             conn.execute("update public.invites set revoked_at = now() where used_at is null and revoked_at is null and expires_at > now()")
         if conn.execute("select to_regclass('public.instance_settings')").fetchone()[0]:
             conn.execute("update public.instance_settings set signup = 'invite'")
+        if conn.execute("select to_regclass('public.ai_server')").fetchone()[0]:
+            conn.execute("update public.ai_server set provider_id = null, key_ciphertext = null, confirmed_at = null,"
+                         " confirmed_by = null where key_ciphertext is not null")
 
 
 def _purged_line(line: str) -> str | None:
@@ -326,7 +330,7 @@ def _resume(url: str, backup_dir: str, where: Path, purge_log: str) -> str:
         reason = f"the restore was interrupted; the database from before it is back ({name})"
     except Exception as e:
         if not loaded:
-            # The upload may be loaded: its sessions, devices, reset links, calendar links and invites must not work.
+            # The upload may be loaded: what _sign_everyone_out ends must not work.
             with contextlib.suppress(Exception):
                 _sign_everyone_out(url)
             _keep(where)

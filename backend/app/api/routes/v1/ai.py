@@ -204,7 +204,7 @@ class Test(BaseModel):
 
 class Tested(BaseModel):
     ok: bool
-    problem: str | None          # ai_unreachable, ai_address_invalid, ai_key_refused, ai_model_failed, ai_no_stream, ai_no_tools, ai_too_slow
+    problem: str | None          # a ProviderError code, or ai_no_tools
 
 
 @router.post("/admin/ai/providers/{provider_id}/test")
