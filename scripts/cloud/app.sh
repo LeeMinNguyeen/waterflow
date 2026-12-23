@@ -20,7 +20,9 @@ stop() {
 
 start() {
   stop
-  "$REPO/scripts/cloud/setup.sh" >/dev/null
+  "$REPO/scripts/cloud/setup.sh" >"$STATE/setup.log" 2>&1 || { cat "$STATE/setup.log" >&2; exit 1; }
+  # restarted so that WF_FAKETIME, set or unset, applies to it
+  "$REPO/scripts/cloud/pg.sh" stop "$DEV_PORT"
   "$REPO/scripts/cloud/pg.sh" start "$DEV_PORT"
   if curl -fs "$URL/v1/instance" >/dev/null 2>&1; then echo "app.sh: port 8000 is already in use" >&2; exit 1; fi
   as_dev mkdir -p "$STATE/secrets" "$STATE/backups"

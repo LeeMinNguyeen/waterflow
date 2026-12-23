@@ -58,7 +58,7 @@ if ! done_already web/node_modules/.wf-stamp web/package.json web/package-lock.j
   stamp web/node_modules/.wf-stamp web/package.json web/package-lock.json
 fi
 
-mapfile -t webfiles < <(git ls-files web)
+mapfile -t webfiles < <(git ls-files -co --exclude-standard web | while read -r f; do [ ! -f "$f" ] || echo "$f"; done)
 if [ ! -f web/dist/index.html ] || ! done_already web/dist/.wf-stamp "${webfiles[@]}"; then
   (cd web && npm run build --silent)
   stamp web/dist/.wf-stamp "${webfiles[@]}"
