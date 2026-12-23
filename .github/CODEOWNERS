@@ -8,7 +8,9 @@
 /backend/app/api/routes/v1/sign_in.py   @LeeMinNguyeen
 /backend/app/api/routes/v1/admin.py     @LeeMinNguyeen
 /backend/app/api/routes/v1/restore.py   @LeeMinNguyeen
+/backend/app/domain/assistant_book.py @LeeMinNguyeen
 /backend/app/domain/assistant_drafts.py @LeeMinNguyeen
+/backend/app/domain/assistant_edits.py @LeeMinNguyeen
 /backend/app/domain/transactions.py     @LeeMinNguyeen
 /backend/app/jobs/migrate.py            @LeeMinNguyeen
 /backend/app/jobs/backup.py             @LeeMinNguyeen

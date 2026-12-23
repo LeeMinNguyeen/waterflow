@@ -1,62 +1,31 @@
-"""What the Assistant may prepare when asked to add something: drafts, never saved here.
+"""What the Assistant may prepare when asked to add or edit something: drafts, never saved here, and never a delete.
 
-Each draft is the body of an existing /v1 create route, so saving one goes through that route's own checks, and its id
+Each draft is the body of an existing /v1 create or edit route, so saving one goes through that route's own checks, and its id
 makes saving it twice harmless. The model names accounts, categories and people; the ids come from the book, and every
 read runs read only as the signed-in user. Amounts arrive as written, "12.50", and become whole minor units here."""
 import json
 import logging
-import unicodedata
 import uuid
 from datetime import date
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Literal
 from uuid import UUID
 
 from fastapi import HTTPException
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import Field, ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.orm import Session
 
-from app.api.models import MAX_AMOUNT, CurrencyCode
+from app.api.models import CurrencyCode
 from app.api.routes.v1.books import get_book
 from app.core.db import user_session
+from app.domain import assistant_edits
+from app.domain.assistant_book import Amount, Arguments, Book, Day, Longer, Refused, Words, draft, entry
 
 log = logging.getLogger(__name__)
 
 TIME_LIMIT = "10s"
-NAMES_LISTED = 30
 LIABILITIES = ("credit_card", "loan", "other_liability")
-
-Day = Annotated[date, Field(ge=date(1900, 1, 1), le=date(2200, 1, 1))]
-PEOPLE = uuid.UUID("0c5b7a9e-3f21-4d6b-9a18-7e4f2c6d1b83")
-# Controls and direction overrides: the database refuses NUL, and an override makes a confirmation read as another.
-HIDDEN = {*map(chr, range(9)), *map(chr, range(11, 32)), *map(chr, range(127, 160)), *map(chr, range(0x202A, 0x202F)),
-          *map(chr, range(0x2066, 0x206A))}
-
-
-def _plain(value: str) -> str:
-    if HIDDEN.intersection(value):
-        raise ValueError("has control characters")
-    return value
-
-
-def _same(name: str) -> str:
-    return unicodedata.normalize("NFC", name).casefold()
-
-
-Words = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100), AfterValidator(_plain)]
-Longer = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500), AfterValidator(_plain)]
-Amount = Annotated[str, Field(pattern=r"^[0-9]{1,16}(\.[0-9]{1,4})?$",
-                              description="Digits, with '.' before decimals, no thousands separators: 45000 or 12.50")]
-
-
-class Refused(Exception):
-    """Said to the model, so it can ask the user instead of guessing."""
-
-
-class Arguments(BaseModel):
-    model_config = ConfigDict(extra="forbid")
 
 
 class Transaction(Arguments):
@@ -101,99 +70,18 @@ class Person(Arguments):
     currency: CurrencyCode | None = None
 
 
-class Book:
-    def __init__(self, db: Session, book_id: UUID):
-        self.db, self.id = db, book_id
-        row = db.execute(text("select base_currency, (now() at time zone timezone)::date from books where id = :b"),
-                         {"b": book_id}).first()
-        self.currency, self.today = row
-        self.units = dict(db.execute(text("select code, minor_unit from currencies")).all())
-
-    def rows(self, sql: str, **params) -> list:
-        return self.db.execute(text(sql), {"b": self.id, **params}).all()
-
-    def minor(self, written: str, currency: str) -> int:
-        unit = self.units.get(currency)
-        if unit is None:
-            raise Refused(f"there is no currency {currency}")
-        # The digits as written, not the value: "45.000" in a currency without decimals means forty-five thousand.
-        if len(written.partition(".")[2]) > unit:
-            raise Refused(f"{currency} takes {unit} decimals: write {written!r} again without thousands separators")
-        amount = int(Decimal(written).scaleb(unit))
-        if not 0 < amount <= MAX_AMOUNT:
-            raise Refused("the amount must be above zero and within what a book can hold")
-        return amount
-
-    def money(self, minor: int, currency: str) -> str:
-        unit = self.units[currency]
-        return f"{Decimal(minor).scaleb(-unit):,.{unit}f} {currency}"
-
-    def account(self, name: str):
-        rows = self.rows("select id, name, currency from accounts where book_id = :b and archived_at is null"
-                         " and kind <> 'person' order by name")
-        return _one(rows, name, "account")
-
-    def category(self, name: str, kind: str):
-        rows = self.rows("select c.id, case when p.id is null then c.name else p.name || ' > ' || c.name end as name,"
-                         " c.name as short from categories c left join categories p on p.id = c.parent_id"
-                         " where c.book_id = :b and c.kind = :k and c.archived_at is null order by 2", k=kind)
-        return _one(rows, name, f"{kind} category")
-
-    def person(self, name: str):
-        rows = self.rows("select c.id, c.name, a.currency from contacts c join accounts a on a.id = c.id"
-                         " where c.book_id = :b and c.archived_at is null")
-        rows = [r for r in rows if r.name == name] or [r for r in rows if _same(r.name) == _same(name)]
-        if len(rows) > 1:
-            raise Refused(f"several people match, say which: {', '.join(r.name for r in rows)}")
-        return rows[0] if rows else None
-
-    def name_is_free(self, name: str, among: str) -> None:
-        """among: 'accounts' or 'contacts'; a person and an account may share a name."""
-        sql = {"accounts": "select name from accounts where book_id = :b and kind <> 'person'",
-               "contacts": "select name from contacts where book_id = :b"}[among]
-        if any(_same(r.name) == _same(name) for r in self.rows(sql)):
-            raise Refused(f"there is already one called {name!r}")
-
-    def new_person_id(self, name: str, currency: str) -> str:
-        """The same for every draft of one new person, so their drafts save in any order; the currency is in it
-        because a second create with an id keeps the first's currency."""
-        key = f"{self.id}:{currency}:{_same(name)}"
-        made, n = uuid.uuid5(PEOPLE, key), 0
-        while self.rows("select 1 from contacts where book_id = :b and id = :i", i=made):  # a renamed person's
-            made, n = uuid.uuid5(PEOPLE, f"{key}\x00{n}"), n + 1
-        return str(made)
-
-
-def _one(rows: list, name: str, what: str):
-    wanted = _same(name)
-    found = ([r for r in rows if r.name == name] or [r for r in rows if _same(r.name) == wanted]
-             or [r for r in rows if _same(getattr(r, "short", r.name)) == wanted])
-    if len(found) == 1:
-        return found[0]
-    listed = ", ".join(r.name for r in (found or rows)[:NAMES_LISTED])
-    raise Refused(f"{'several match' if found else 'there is no'} {what} {name!r}; say which: {listed}")
-
-
-def _draft(create: str, body: dict, shows: dict) -> dict:
-    return {"create": create, "body": {k: v for k, v in body.items() if v not in (None, "")},
-            "shows": {k: v for k, v in shows.items() if v not in (None, "")}}
-
-
-def _entry(account_id: UUID, amount: int) -> dict:
-    return {"account_id": str(account_id), "amount": amount}
-
-
 def transaction(book: Book, a: Transaction) -> list[dict]:
     account = book.account(a.account)
     amount = book.minor(a.amount, account.currency)
     category = a.category and book.category(a.category, "income" if a.type == "income" else "expense")
     on = (a.date or book.today).isoformat()
+    note = book.marked("added", a.note)
     body = {"id": str(uuid.uuid4()), "type": a.type, "occurred_on": on, "category_id": category and str(category.id),
-            "payee": a.payee, "note": a.note,
-            "entries": [_entry(account.id, -amount if a.type == "expense" else amount)]}
-    return [_draft("transaction", body, {"type": a.type, "date": on, "amount": book.money(amount, account.currency),
+            "payee": a.payee, "note": note,
+            "entries": [entry(account.id, -amount if a.type == "expense" else amount)]}
+    return [draft("transaction", body, {"type": a.type, "date": on, "amount": book.money(amount, account.currency),
                                          "account": account.name, "category": category and category.name, "payee": a.payee,
-                                         "note": a.note})]
+                                         "note": note})]
 
 
 def _move(book: Book, out: tuple, into: tuple, other: str | None, note: str | None, on: date | None) -> dict:
@@ -206,9 +94,10 @@ def _move(book: Book, out: tuple, into: tuple, other: str | None, note: str | No
                       "both accounts have the same currency: give one amount")
     received = sent if other is None else book.minor(other, to_currency)
     day = (on or book.today).isoformat()
+    note = book.marked("added", note)
     body = {"id": str(uuid.uuid4()), "type": "transfer", "occurred_on": day, "note": note,
-            "entries": [_entry(from_id, -sent), _entry(to_id, received)]}
-    return _draft("transaction", body, {
+            "entries": [entry(from_id, -sent), entry(to_id, received)]}
+    return draft("transaction", body, {
         "type": "transfer", "date": day, "amount": book.money(sent, from_currency), "account": from_name,
         "to_account": to_name, "amount_received": other and book.money(received, to_currency), "note": note})
 
@@ -251,9 +140,11 @@ def account(book: Book, a: Account) -> list[dict]:
     held = book.minor(a.balance, currency) if a.balance and Decimal(a.balance) else 0
     opening = -held if a.kind in LIABILITIES else held
     body = {"id": str(uuid.uuid4()), "name": a.name, "kind": a.kind, "currency": currency,
-            "opening_balance": opening or None, "opened_on": book.today.isoformat()}
-    return [_draft("account", body, {"name": a.name, "kind": a.kind, "currency": currency,
-                                     "balance": book.money(opening, currency)})]
+            "opening_balance": opening or None, "opened_on": book.today.isoformat(),
+            "note": book.marked("added", None)}
+    return [draft("account", body, {"name": a.name, "kind": a.kind, "currency": currency,
+                                     "balance": book.money(opening, currency),
+                                     "note": body["note"]})]
 
 
 def person(book: Book, a: Person) -> list[dict]:
@@ -261,8 +152,9 @@ def person(book: Book, a: Person) -> list[dict]:
     currency = a.currency or book.currency
     if currency not in book.units:
         raise Refused(f"there is no currency {currency}")
-    return [_draft("contact", {"id": book.new_person_id(a.name, currency), "name": a.name, "currency": currency},
-                   {"name": a.name, "currency": currency})]
+    note = book.marked("added", None)
+    body = {"id": book.new_person_id(a.name, currency), "name": a.name, "currency": currency, "note": note}
+    return [draft("contact", body, {"name": a.name, "currency": currency, "note": note})]
 
 
 TOOLS = {
@@ -271,6 +163,7 @@ TOOLS = {
     "draft_lending": (Lending, lending, "Prepare money lent, borrowed or paid back. A new person is added with it."),
     "draft_account": (Account, account, "Prepare a new account."),
     "draft_person": (Person, person, "Prepare a new person to lend to or borrow from."),
+    **assistant_edits.TOOLS,
 }
 
 
@@ -311,5 +204,6 @@ def run(user_id: UUID, book_id: UUID, name: str, arguments: str) -> tuple[str, l
     except DBAPIError:
         log.exception("the %s tool failed", name)
         return refused("the query failed")
-    return json.dumps({"saved": False, "drafted": [d["shows"] | {"new": d["create"]} for d in steps]},
+    return json.dumps({"saved": False, "drafted": [d["shows"] | {"new" if "create" in d else "edit": d.get("create") or d["update"]}
+                                                for d in steps]},
                       ensure_ascii=False), steps

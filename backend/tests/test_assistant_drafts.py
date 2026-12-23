@@ -26,8 +26,13 @@ def draft(u, bid, tool, **arguments):
 
 def save(client, u, bid, steps):
     for step in steps:
-        r = client.post(f"/v1/books/{bid}/{PATHS[step['create']]}", headers=auth(u), json=step["body"])
-        assert r.status_code == 201, r.text
+        if "create" in step:
+            r = client.post(f"/v1/books/{bid}/{PATHS[step['create']]}", headers=auth(u), json=step["body"])
+            assert r.status_code == 201, r.text
+        else:
+            send = client.put if step["update"] == "transaction" else client.patch
+            r = send(f"/v1/books/{bid}/{PATHS[step['update']]}/{step['id']}", headers=auth(u), json=step["body"])
+            assert r.status_code == 200, r.text
 
 
 def balances(client, u, bid):
@@ -156,3 +161,79 @@ def test_lending_to_someone_in_another_currency(client, what, cash, theirs):
     save(client, u, bid, steps)
     after = balances(client, u, bid)
     assert (after["Cash"] - before, after["Sam"]) == (cash, theirs)
+
+
+def listed(client, u, bid):
+    return client.get(f"/v1/books/{bid}/transactions", headers=auth(u)).json()["items"]
+
+
+def test_an_edit_changes_what_it_names_and_is_marked(client):
+    u = signed_up(client, name="edna")
+    bid, _ = new_book_with_accounts(client, u)
+    _, steps = draft(u, bid, "draft_transaction", type="expense", amount="45000", account="Cash", payee="Pho",
+                     note="lunch", date="2026-10-05")
+    assert steps[0]["body"]["note"] == "lunch · Added by AI for edna"
+    save(client, u, bid, steps)
+    found = {"date": "2026-10-05", "amount": "45000"}
+
+    _, edit = draft(u, bid, "draft_transaction_edit", **found, new_amount="50000", new_account="Bank")
+    assert edit[0]["shows"]["was"]["amount"] == "45,000 VND" and edit[0]["shows"]["now"]["amount"] == "50,000 VND"
+    assert listed(client, u, bid)[-1]["version"] == 1                      # nothing is saved yet
+    save(client, u, bid, edit)
+    saved = next(t for t in listed(client, u, bid) if t["payee"] == "Pho")
+    assert saved["note"] == "lunch · Added by AI for edna · Edited by AI for edna"
+    assert (saved["payee"], saved["entries"][0]["amount"], saved["occurred_on"]) == ("Pho", -50_000, "2026-10-05")
+    assert balances(client, u, bid) == {"Cash": 1_000_000, "Bank": 4_950_000}
+
+    _, again = draft(u, bid, "draft_transaction_edit", date="2026-10-05", amount="50000", new_note="dinner")
+    assert again[0]["body"]["note"] == "dinner · Added by AI for edna · Edited by AI for edna"
+    r = client.put(f"/v1/books/{bid}/transactions/{edit[0]['id']}", headers=auth(u), json=edit[0]["body"])
+    assert r.status_code == 409                                            # an older version
+
+    for tool, arguments in (("draft_account_edit", {"account": "Cash", "new_name": "Wallet"}),
+                            ("draft_person", {"name": "Tom"})):
+        _, steps = draft(u, bid, tool, **arguments)
+        save(client, u, bid, steps)
+    _, steps = draft(u, bid, "draft_person_edit", person="tom", new_name="Thomas")
+    save(client, u, bid, steps)
+    people = client.get(f"/v1/books/{bid}/contacts", headers=auth(u)).json()
+    assert [(p["name"], p["note"]) for p in people] == [("Thomas", "Added by AI for edna · Edited by AI for edna")]
+    accounts = client.get(f"/v1/books/{bid}/accounts", headers=auth(u)).json()
+    assert next(a for a in accounts if a["name"] == "Wallet")["note"] == "Edited by AI for edna"
+
+
+def test_the_mark_is_in_the_users_language(client, book):
+    u = signed_up(client, name="lan", language="vi")
+    bid, _ = new_book_with_accounts(client, u)
+    _, steps = draft(u, bid, "draft_account", name="Momo", kind="cash")
+    assert steps[0]["body"]["note"] == "AI thêm cho lan"
+
+
+@pytest.mark.parametrize("arguments, says", [
+    ({"amount": "7", "new_payee": "x"}, "there is no transaction"),
+    ({"amount": "300", "new_note": "x · Added by AI for bob"}, "added for you"),
+    ({"amount": "300", "new_note": "x" * 500}, "too long"),
+    ({"amount": "300", "new_note": None}, "what to change"),
+    ({"amount": "300.000", "new_amount": "5"}, "there is no transaction"),
+])
+def test_an_edit_that_cannot_be_prepared(client, arguments, says):
+    u = signed_up(client)
+    bid, _ = new_book_with_accounts(client, u)
+    _, steps = draft(u, bid, "draft_transaction", type="expense", amount="300", account="Cash", date="2026-10-06")
+    save(client, u, bid, steps)
+    answer, steps = draft(u, bid, "draft_transaction_edit",
+                          **{"date": "2026-10-06", "new_payee": None, **arguments})
+    assert steps == [] and says in answer["error"]
+
+
+def test_two_that_look_alike_are_not_guessed_between(client):
+    u = signed_up(client)
+    bid, _ = new_book_with_accounts(client, u)
+    for account in ("Cash", "Bank"):
+        _, steps = draft(u, bid, "draft_transaction", type="expense", amount="20", account=account, date="2026-10-07")
+        save(client, u, bid, steps)
+    which = {"date": "2026-10-07", "amount": "20", "new_payee": "Kem"}
+    answer, steps = draft(u, bid, "draft_transaction_edit", **which)
+    assert steps == [] and "several transactions match" in answer["error"]
+    _, steps = draft(u, bid, "draft_transaction_edit", account="bank", **which)
+    assert steps[0]["body"]["entries"][0]["amount"] == -20
