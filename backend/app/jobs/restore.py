@@ -240,14 +240,15 @@ def _repurge(url: str, purge_log: str) -> None:
             conn.execute("select repurge_accounts(%s::uuid[])", (ids,))
 
 
-SIGN_IN_STATE = ("sessions", "remembered_devices", "password_resets", "calendar_feeds", "ai_user_keys")
+SIGN_IN_STATE = ("sessions", "remembered_devices", "password_resets", "calendar_feeds", "ai_user_keys",
+                 "mcp_connections", "mcp_clients")
 
 
 def _sign_everyone_out(url: str) -> None:
-    """The backup's sessions, remembered devices, reset links and calendar links would work again, even ones ended
-    after it, and so would an invite used or revoked after it, and an AI key removed after it. Sign-up open on the
-    backup's day would be open again to anyone. A backup from before a table existed lacks it: the migrations add it
-    after the restore."""
+    """The backup's sessions, remembered devices, reset links, calendar links and AI app connections would work
+    again, even ones ended after it, and so would an invite used or revoked after it, and an AI key removed after it.
+    Sign-up or AI app access on at the backup's day, and off since, would be on again. A backup from before a table
+    existed lacks it: the migrations add it after the restore."""
     with psycopg.connect(url, autocommit=True) as conn:
         for table in SIGN_IN_STATE:
             if conn.execute("select to_regclass(%s)", (f"public.{table}",)).fetchone()[0]:
@@ -259,6 +260,10 @@ def _sign_everyone_out(url: str) -> None:
         if conn.execute("select to_regclass('public.ai_server')").fetchone()[0]:
             conn.execute("update public.ai_server set provider_id = null, key_ciphertext = null, confirmed_at = null,"
                          " confirmed_by = null where key_ciphertext is not null")
+        if conn.execute("select to_regclass('public.mcp_connections')").fetchone()[0]:
+            conn.execute("update public.instance_settings set mcp_on = false")
+            conn.execute("update public.books set mcp_allowed_at = null, mcp_allowed_by = null"
+                         " where mcp_allowed_at is not null")
 
 
 def _purged_line(line: str) -> str | None:
