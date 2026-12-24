@@ -4,13 +4,15 @@ import Dialog from '@mui/material/Dialog'
 import DialogContent from '@mui/material/DialogContent'
 import DialogContentText from '@mui/material/DialogContentText'
 import DialogTitle from '@mui/material/DialogTitle'
-import Divider from '@mui/material/Divider'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
+import Typography from '@mui/material/Typography'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
+import { FormSection } from '../components/Page'
+import { primary, quiet } from '../components/quiet'
 import { CurrencyPicker } from '../components/CurrencyPicker'
 import { useErrorText } from '../components/errors'
 import { TimezonePicker } from '../components/TimezonePicker'
@@ -78,26 +80,26 @@ export function BookGeneral({ book }: { book: Book }) {
 
   return (
     <Stack spacing={2} sx={{ maxWidth: 560 }}>
-      {!owner && <Alert severity="info">{t('book.ownerOnly')}</Alert>}
-      <Stack component="form" spacing={2} onSubmit={save}>
-        <TextField label={t('book.name')} required value={name} onChange={(e) => setName(e.target.value)} disabled={!owner} />
-        <CurrencyPicker label={t('book.currency')} value={currency} onChange={setCurrency} helperText={t('book.currencyHint')} disabled={!owner} />
-        <TimezonePicker label={t('book.timezone')} value={timezone} onChange={setTimezone} disabled={!owner} />
-        {status.error ? <Alert severity="error">{errorText(status.error)}</Alert> : null}
-        {status.saved ? <Alert severity="success">{t('book.saved')}</Alert> : null}
-        {owner && (
-          <Button type="submit" variant="contained" loading={busy} disabled={!name.trim() || !currency || !timezone} sx={{ alignSelf: 'start' }}>
-            {t('book.save')}
-          </Button>
-        )}
-      </Stack>
+      <FormSection>
+        {!owner && <Alert severity="info">{t('book.ownerOnly')}</Alert>}
+        <Stack component="form" spacing={2} onSubmit={save}>
+          <TextField label={t('book.name')} required value={name} onChange={(e) => setName(e.target.value)} disabled={!owner} />
+          <CurrencyPicker label={t('book.currency')} value={currency} onChange={setCurrency} helperText={t('book.currencyHint')} disabled={!owner} />
+          <TimezonePicker label={t('book.timezone')} value={timezone} onChange={setTimezone} disabled={!owner} />
+          {status.error ? <Alert severity="error">{errorText(status.error)}</Alert> : null}
+          {status.saved ? <Alert severity="success">{t('book.saved')}</Alert> : null}
+          {owner && (
+            <Button type="submit" variant="contained" loading={busy} disabled={!name.trim() || !currency || !timezone} sx={primary}>
+              {t('book.save')}
+            </Button>
+          )}
+        </Stack>
+      </FormSection>
       {owner && (
-        <>
-          <Divider />
-          <Button color="error" variant="outlined" onClick={() => setConfirming(true)} sx={{ alignSelf: 'start' }}>
-            {t('book.delete')}
-          </Button>
-        </>
+        <FormSection title={t('book.delete')}>
+          <Typography color="textSecondary">{t('book.deleteHint')}</Typography>
+          <Button color="error" sx={quiet} onClick={() => setConfirming(true)}>{t('book.delete')}</Button>
+        </FormSection>
       )}
       <Dialog open={confirming} onClose={() => setConfirming(false)} fullWidth maxWidth="xs">
         <DialogTitle>{t('book.deleteTitle')}</DialogTitle>

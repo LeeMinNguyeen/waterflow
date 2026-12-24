@@ -31,11 +31,11 @@ export function Section({ title, action, children, ...props }: { title: string; 
   )
 }
 
-export function FormSection({ title, children }: { title: string; children: ReactNode }) {
+export function FormSection({ title, children }: { title?: string; children: ReactNode }) {
   const id = useId()
   return (
-    <Box component="section" aria-labelledby={id} sx={{ borderTop: 1, borderColor: 'divider', pt: 3, pb: 1 }}>
-      <Typography id={id} variant="h2" sx={{ mb: 2 }}>{title}</Typography>
+    <Box component={title ? 'section' : 'div'} aria-labelledby={title ? id : undefined} sx={{ borderTop: 1, borderColor: 'divider', pt: 3, pb: 1 }}>
+      {title && <Typography id={id} variant="h2" sx={{ mb: 2 }}>{title}</Typography>}
       <Stack spacing={2}>{children}</Stack>
     </Box>
   )

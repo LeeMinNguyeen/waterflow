@@ -208,3 +208,16 @@ describe('usage numbers on this server (waterflow#229)', () => {
     expect(screen.getByRole('heading', { name: 'Privacy on this server' })).toBeInTheDocument()
   })
 })
+
+describe('changing the password', () => {
+  it('opens its fields from one button', async () => {
+    server([laptop])
+    await renderApp(<SettingsScreen />, { route: settingsAt('you/security') })
+    const open = await screen.findByRole('button', { name: 'Change password' })
+    expect(screen.queryByLabelText(/^Current password/)).toBeNull()
+    await userEvent.click(open)
+    expect(screen.getByLabelText(/^Current password/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByLabelText(/^Current password/)).toBeNull()
+  })
+})

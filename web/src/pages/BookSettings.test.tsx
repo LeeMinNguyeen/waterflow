@@ -103,3 +103,18 @@ describe('calendar link', () => {
     expect(await screen.findByRole('button', { name: 'Turn on' })).toBeInTheDocument()
   })
 })
+
+describe('a calendar link turned on earlier', () => {
+  it('says since when and offers to replace it, without the link', async () => {
+    fakeApi({
+      'GET /v1/currencies': currencies,
+      'GET /v1/books': [book],
+      'GET /v1/me': me,
+      'GET /v1/books/b1/calendar-feed': { show_amounts: true, created_at: '2026-12-12T00:00:00Z', last_read_at: null },
+    })
+    await renderApp(<SettingsScreen book={book} />, { route: settingsAt('book/calendar', book) })
+    expect(await screen.findByText(/^On\. Made on 12 Dec 2026.*not read yet\./)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Replace link' })).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'Calendar link' })).toBeNull()
+  })
+})

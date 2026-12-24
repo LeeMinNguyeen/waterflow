@@ -1,6 +1,5 @@
 import Alert from '@mui/material/Alert'
 import Button from '@mui/material/Button'
-import Chip from '@mui/material/Chip'
 import Dialog from '@mui/material/Dialog'
 import DialogContent from '@mui/material/DialogContent'
 import DialogContentText from '@mui/material/DialogContentText'
@@ -24,6 +23,8 @@ import { personName } from '../lib/people'
 import { keys, useMembers } from '../lib/queries'
 import { useErrorText } from './errors'
 import { DialogFooter } from './DialogFooter'
+import { FormSection } from './Page'
+import { quiet } from './quiet'
 
 const ROLES: Role[] = ['owner', 'editor', 'viewer']
 
@@ -82,11 +83,11 @@ export function BookMembers({ book }: { book: Book }) {
   const me = members.data?.find((m) => m.me)
   return (
     <Stack spacing={2}>
-      <Typography variant="h6">{t('members.title')}</Typography>
+      <FormSection>
       <Typography color="textSecondary">{t('members.intro')}</Typography>
-      <List disablePadding>
+      <List disablePadding sx={{ '& > :last-child': { borderBottom: 0 } }}>
         {(members.data ?? []).map((m) => (
-          <ListItem key={m.user_id} disableGutters
+          <ListItem key={m.user_id} disableGutters divider
             secondaryAction={owner && !m.me && (
               <Tooltip title={m.pending ? t('members.cancelInvite') : t('members.remove')}>
                 <IconButton edge="end" aria-label={m.pending ? t('members.cancelInvite') : t('members.remove')}
@@ -96,9 +97,8 @@ export function BookMembers({ book }: { book: Book }) {
               </Tooltip>
             )}>
             <ListItemText sx={{ minWidth: 0 }}
-              primary={<>{personName(m.name, t)}{m.me && ` (${t('members.you')})`}{' '}
-                {m.pending && <Chip size="small" label={t('members.pending')} />}</>}
-              secondary={m.display_name}
+              primary={personName(m.name, t)}
+              secondary={[m.me && t('members.you'), m.display_name, m.pending && t('members.pending')].filter(Boolean).join(' · ') || null}
             />
             {owner ? (
               <TextField select size="small" value={m.role} disabled={busy} sx={{ width: 160, flexShrink: 0, mr: 5 }}
@@ -112,24 +112,29 @@ export function BookMembers({ book }: { book: Book }) {
           </ListItem>
         ))}
       </List>
+      {!owner && status.error ? <Alert severity="error">{errorText(status.error)}</Alert> : null}
+      </FormSection>
       {owner && (
-        <Stack component="form" direction={{ xs: 'column', sm: 'row' }} spacing={1} onSubmit={invite}>
-          <TextField size="small" label={t('members.username')} value={username} onChange={(e) => setUsername(e.target.value)}
-            autoComplete="off" sx={{ flex: 1, minWidth: 200 }} />
-          <TextField select size="small" label={t('members.roleLabel')} value={role} onChange={(e) => setRole(e.target.value as Role)}
-            sx={{ width: { sm: 160 }, flexShrink: 0 }}>
-            {ROLES.map((r) => <MenuItem key={r} value={r}>{t(`members.role.${r}`)}</MenuItem>)}
-          </TextField>
-          <Button type="submit" variant="outlined" loading={busy} disabled={!username.trim()}>{t('members.invite')}</Button>
-        </Stack>
+        <FormSection title={t('members.inviteTitle')}>
+          <Stack component="form" direction={{ xs: 'column', sm: 'row' }} spacing={1} onSubmit={invite}>
+            <TextField size="small" label={t('members.username')} value={username} onChange={(e) => setUsername(e.target.value)}
+              autoComplete="off" sx={{ flex: 1, minWidth: 200 }} />
+            <TextField select size="small" label={t('members.roleLabel')} value={role} onChange={(e) => setRole(e.target.value as Role)}
+              sx={{ width: { sm: 160 }, flexShrink: 0 }}>
+              {ROLES.map((r) => <MenuItem key={r} value={r}>{t(`members.role.${r}`)}</MenuItem>)}
+            </TextField>
+            <Button type="submit" variant="outlined" loading={busy} disabled={!username.trim()}>{t('members.invite')}</Button>
+          </Stack>
+          <Typography variant="body2" color="textSecondary">{t('members.roles')}</Typography>
+          {status.error ? <Alert severity="error">{errorText(status.error)}</Alert> : null}
+          {status.invited ? <Alert severity="success">{t('members.invited', { name: status.invited })}</Alert> : null}
+        </FormSection>
       )}
-      {owner && <Typography variant="body2" color="textSecondary">{t('members.roles')}</Typography>}
-      {status.error ? <Alert severity="error">{errorText(status.error)}</Alert> : null}
-      {status.invited ? <Alert severity="success">{t('members.invited', { name: status.invited })}</Alert> : null}
       {me && (
-        <Button color="error" variant="outlined" onClick={() => setRemoving(me)} sx={{ alignSelf: 'start' }}>
-          {t('members.leave')}
-        </Button>
+        <FormSection title={t('members.leave')}>
+          <Typography color="textSecondary">{t('members.leaveHint')}</Typography>
+          <Button color="error" sx={quiet} onClick={() => setRemoving(me)}>{t('members.leave')}</Button>
+        </FormSection>
       )}
       <Dialog open={!!removing} onClose={() => setRemoving(null)} fullWidth maxWidth="xs">
         <DialogTitle>{removing?.me ? t('members.leaveTitle') : t('members.removeTitle')}</DialogTitle>

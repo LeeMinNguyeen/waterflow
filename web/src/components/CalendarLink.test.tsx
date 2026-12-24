@@ -33,7 +33,7 @@ describe('Bills in your calendar', () => {
     await waitFor(() => expect(written).toEqual([link('tok1')]))
     expect(await screen.findByText('Copied')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open in calendar app' })).toHaveAttribute('href', `webcal://${window.location.host}/v1/calendar/tok1.ics`)
-    expect(screen.getByText(/shown only now/)).toBeInTheDocument()
+    expect(screen.getByText(/shown only this once/)).toBeInTheDocument()
     expect(screen.getByText(/Other calendars, From URL/)).toBeInTheDocument()
   })
 
@@ -43,8 +43,8 @@ describe('Bills in your calendar', () => {
       'POST /v1/books/b1/calendar-feed': () => made('tok2'),
     })
     await renderApp(<CalendarLink book={book} />)
-    expect(await screen.findByText(/Made on/)).toBeInTheDocument()
-    expect(screen.getByText(/Last read by a calendar/)).toBeInTheDocument()
+    expect(await screen.findByText(/^On\. Made on/)).toBeInTheDocument()
+    expect(screen.getByText(/last read /)).toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: 'Calendar link' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Replace link' }))
     const dialog = await screen.findByRole('dialog')
@@ -57,7 +57,7 @@ describe('Bills in your calendar', () => {
   it('says Not read yet', async () => {
     fakeApi({ 'GET /v1/books/b1/calendar-feed': feed })
     await renderApp(<CalendarLink book={book} />)
-    expect(await screen.findByText(/Not read yet/)).toBeInTheDocument()
+    expect(await screen.findByText(/not read yet/)).toBeInTheDocument()
   })
 
   it('turns off after a confirm', async () => {
@@ -110,7 +110,7 @@ describe('Bills in your calendar', () => {
     first.unmount()
     fakeApi({ 'GET /v1/books/b1/calendar-feed': feed })
     await renderApp(<CalendarLink book={book} />)
-    expect(await screen.findByText(/Made on/)).toBeInTheDocument()
+    expect(await screen.findByText(/^On\. Made on/)).toBeInTheDocument()
     expect(screen.queryByDisplayValue(/secret9/)).not.toBeInTheDocument()
   })
 })
