@@ -72,6 +72,15 @@ def session(database, access):
                          {"a": hashlib.sha256(access.encode()).digest(), "r": RESOURCE}).scalar()
 
 
+def test_the_setup_guide_is_the_project_s_page(client, monkeypatch):
+    user = signed_up(client)
+    monkeypatch.setenv("PROJECT_SITE_URL", "https://example.com/")
+    mine = client.get("/v1/me/mcp", headers=auth(user)).json()
+    assert mine["guide_url"] == "https://example.com/docs/how-it-works/ai-apps/"
+    monkeypatch.delenv("PROJECT_SITE_URL")
+    assert client.get("/v1/me/mcp", headers=auth(user)).json()["guide_url"] is None
+
+
 def set_up(client):
     user = signed_up(client)
     book = _book(client, user)

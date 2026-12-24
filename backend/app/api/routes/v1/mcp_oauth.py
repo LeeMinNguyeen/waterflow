@@ -294,7 +294,7 @@ def mine(request: Request, db: Session = Depends(get_db)) -> Mcp:
         "select c.id, c.client_name, c.redirect_uri, c.created_at, c.last_used_at,"
         " array(select b.book_id from mcp_connection_books b where b.connection_id = c.id) as books"
         " from mcp_connections c where c.activated_at is not null order by c.created_at, c.id"))
-    return Mcp(on=_on(db), address=resource(request), guide_url=updates.docs_url("ai-apps"), books=_books(db), connections=[
+    return Mcp(on=_on(db), address=resource(request), guide_url=updates.docs_url("how-it-works/ai-apps"), books=_books(db), connections=[
         Connection(id=r.id, app=r.client_name, sends_to=urlsplit(r.redirect_uri).hostname, created_at=r.created_at,
                    last_used_at=r.last_used_at, books=r.books) for r in rows])
 
