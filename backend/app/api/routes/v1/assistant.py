@@ -183,7 +183,9 @@ def chat(book_id: UUID, chat_id: UUID, db: Session = Depends(get_db)) -> ChatWit
                   records=[Record(type=kind, id=i, gone=r.auto and (kind, i) not in there) for kind, i in made]))
     rows = db.execute(text("select id, role, content, tools, error, created_at from ai_messages where chat_id = :c"
                            " order by seq"), {"c": chat_id}).mappings()
-    return ChatWithMessages(**one.model_dump(), messages=[Message(**r, drafts=drafts.get(r["id"], [])) for r in rows])
+    return ChatWithMessages(**one.model_dump(), messages=[
+        Message(**{**r, "tools": [{**t, "arguments": assistant_chat.shallow(t["arguments"])} for t in r["tools"]]},
+                drafts=drafts.get(r["id"], [])) for r in rows])
 
 
 class Rename(BaseModel):

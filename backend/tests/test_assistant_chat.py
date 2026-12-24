@@ -637,3 +637,17 @@ def test_text_before_and_after_a_tool_call_does_not_run_together(book):
     _, events = book.ask()
     whole = "Checking.\n\nYou have 6,000,000 VND."
     assert "".join(e["text"] for e in events if e["type"] == "text") == whole == book.messages()[-1]["content"]
+
+
+def test_deeply_nested_arguments_are_dropped_and_a_chat_that_holds_them_still_opens(book, database):
+    deep = json.loads('{"a":' * 300 + "1" + "}" * 300)
+    Fake.script = [call("totals", **deep), say("Nothing.")]
+    book.ask()
+    assert book.messages()[-1]["tools"][0]["arguments"] == {}
+    with database.connect() as c:
+        c.execute(text("update ai_messages set tools = cast(:t as jsonb) where role = 'assistant'"),
+                  {"t": json.dumps([{"name": "totals", "arguments": deep}])})
+    assert book.messages()[-1]["tools"] == [{"name": "totals", "arguments": {}}]
+    Fake.script = [say("ok")]
+    book.ask("And now?")
+    assert Fake.seen[-1][1]["messages"][2]["tool_calls"][0]["function"]["arguments"] == "{}"

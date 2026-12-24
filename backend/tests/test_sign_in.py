@@ -1,4 +1,5 @@
 """Tests that need a fresh server (setup, the migration runner) build their own database."""
+import asyncio
 import json
 import logging
 import os
@@ -1563,3 +1564,27 @@ def test_two_steps_are_not_turned_on_after_a_reset_that_overtakes_it(client, adm
     r = client.post("/v1/auth/two-factor/enable", headers=bearer(token), json={"secret": secret, "code": code})
     assert reset == [200] and r.status_code == 401
     assert sign_in(client, name, NEW_PASSWORD).status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/v1/auth/sign-in", "/v1/setup", "/v1/books"])
+def test_a_large_body_is_refused_whether_or_not_its_length_is_given(client, path):
+    body = b'"' + b"x" * 2**20 + b'"'
+    headers = {"content-type": "application/json"}
+    for content in (body, iter([body[:100], body[100:]])):
+        r = client.post(path, content=content, headers=headers)
+        assert (r.status_code, r.json()) == (413, {"detail": "request_too_large"})
+
+
+def test_a_body_sent_in_many_pieces_reaches_the_app_as_one():
+    from app.api import main
+    pieces = [{"type": "http.request", "body": b"x", "more_body": True}] * 5000 + [{"type": "http.request", "body": b"y"}]
+    got = []
+
+    async def app(scope, receive, send):
+        got.extend([await receive(), await receive()])
+
+    async def receive():
+        return pieces.pop(0) if pieces else {"type": "http.disconnect"}
+
+    asyncio.run(main.BodyLimit(app)({"type": "http", "method": "POST", "path": "/v1/setup"}, receive, None))
+    assert got == [{"type": "http.request", "body": b"x" * 5000 + b"y", "more_body": False}, {"type": "http.disconnect"}]

@@ -41,6 +41,12 @@ describe('AI changes on the Overview', () => {
     expect(within(coop).getByRole('button', { name: 'Discard' })).toBeInTheDocument()
   })
 
+  it('shows the note a change would save', async () => {
+    server([change('1', 'Pho', { steps: [{ type: 'expense', date: '2026-12-01', amount: '85,000 VND', account: 'Cash', category: 'Food', payee: 'Pho', note: 'two bowls' }] })])
+    await renderApp(<AiChanges book={book} accounts={[]} />)
+    expect(within(await screen.findByRole('group', { name: 'Pho' })).getByText('Note: two bowls')).toBeInTheDocument()
+  })
+
   it('sends a discard only after the time to undo it', async () => {
     const api = server([change('1', 'Pho')], { 'DELETE /v1/me/mcp/changes/1': undefined })
     vi.useFakeTimers({ shouldAdvanceTime: true })
