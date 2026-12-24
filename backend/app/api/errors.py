@@ -19,6 +19,7 @@ CODES = {
     "person_account": 409, "installment_invalid": 422,
     "transfer_currency": 422, "recurring_paid": 409, "recurring_limit": 409, "creator_left": 409,
     "ai_confirm_required": 422, "ai_limit": 429,
+    "mcp_off": 409, "mcp_request_invalid": 400, "mcp_books_invalid": 422, "mcp_confirm_required": 422, "rate_limited": 429,
 }
 UNIQUE = {
     "users_username_key": "username_taken",

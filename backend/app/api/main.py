@@ -18,7 +18,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES
 from app.api import errors
 from app.api.deps import get_public_db
 from app.api.routes.v1 import (accounts, admin, ai, assistant, books, budgets, calendar, categories, contacts, dashboard, installments, me,
-                               members, recurring, reference, restore, sign_in, transactions, upcoming)
+                               members, mcp_oauth, recurring, reference, restore, sign_in, transactions, upcoming)
 from app.core import updates, users
 from app.core.settings import settings
 
@@ -137,9 +137,10 @@ def instance(db: Session = Depends(get_public_db)) -> Instance:
 
 
 for module in (sign_in, admin, ai, assistant, restore, me, reference, books, members, accounts, contacts, categories, budgets,
-               recurring, transactions, installments, dashboard, upcoming, calendar):
+               recurring, transactions, installments, dashboard, upcoming, calendar, mcp_oauth):
     v1.include_router(module.router)
 app.include_router(v1)
+app.include_router(mcp_oauth.well_known)
 
 
 @app.api_route("/v1/{path:path}", methods=["GET", "POST", "PATCH", "PUT", "DELETE"], include_in_schema=False)
