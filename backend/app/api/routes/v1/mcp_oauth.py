@@ -52,7 +52,7 @@ def _return_address(uri: str) -> str | None:
         host, _ = u.hostname, u.port
     except ValueError:
         return None
-    if not host or u.fragment or "@" in u.netloc:
+    if not host or "%" in host or u.fragment or "@" in u.netloc:
         return None
     if u.scheme == "http" and host in LOOPBACK:
         return urlunsplit(("http", f"[{host}]" if ":" in host else host, u.path, u.query, ""))
@@ -94,7 +94,7 @@ def register(request: Request, body: Annotated[dict[str, Any], Body()], db: Sess
     if not _on(db):
         raise HTTPException(404, "not_found")
     if not registrations.allow(request.client.host if request.client else "unknown"):
-        raise HTTPException(429, "rate_limited")
+        return _oauth_error("slow_down", 429)
     uris = body.get("redirect_uris")
     if not (isinstance(uris, list) and 1 <= len(uris) <= 5 and all(isinstance(u, str) for u in uris)):
         return _oauth_error("invalid_redirect_uri")
@@ -207,6 +207,8 @@ def token(request: Request, grant_type: Annotated[str, Form()] = "", client_id: 
         return _oauth_error("invalid_client", 401)
     if db.execute(text("select 1 from mcp_client(:c)"), {"c": client}).first() is None:
         return _oauth_error("invalid_client", 401)
+    if asked and "\x00" in asked:
+        return _oauth_error("invalid_target")
     access, access_hash = si.new_token()
     refresh, refresh_hash = si.new_token()
     new = {"c": client, "res": asked, "a": access_hash, "f": refresh_hash}

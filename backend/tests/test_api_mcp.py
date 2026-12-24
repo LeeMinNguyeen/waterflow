@@ -183,7 +183,8 @@ def test_the_metadata_names_the_address_it_was_reached_at(client):
 
 @pytest.mark.parametrize("uri", ["http://app.example.com/cb", "javascript:alert(1)", "https://a@evil.example.com/cb",
                                  "https://app.example.com/cb#x", "https://evil.example.com\\@app.example.com/",
-                                 "https:///cb", "http://localhost.evil.example.com/cb", "https://app.example.com:x/"])
+                                 "https:///cb", "https://%65vil.example.com/cb",
+                                 "http://localhost.evil.example.com/cb", "https://app.example.com:x/"])
 def test_an_app_cannot_register_an_unsafe_return_address(client, uri):
     r = client.post("/v1/oauth/register", json={"redirect_uris": [uri]})
     assert (r.status_code, r.json()) == (400, {"error": "invalid_redirect_uri"})
@@ -218,3 +219,16 @@ def test_a_code_used_twice_ends_the_connection_for_good(client, database):
     tokens = exchange(client, app, code).json()
     assert exchange(client, app, code).json() == {"error": "invalid_grant"}
     assert session(database, tokens["access_token"]) is None
+
+
+@pytest.mark.parametrize("path", ["/v1/oauth/token", "/v1/oauth/register"])
+def test_a_large_or_unsized_body_is_refused_unread(client, path):
+    kind = {"content-type": "application/x-www-form-urlencoded" if path.endswith("token") else "application/json"}
+    assert client.post(path, headers=kind, content=b"x" * 17_000).status_code == 413
+    assert client.post(path, headers=kind, content=iter([b"x"])).status_code == 413
+    assert client.post(path, files={"code": ("a", b"x")}).status_code == 415
+
+
+def test_a_nul_in_the_resource_is_refused(client):
+    user, book, app = set_up(client)
+    assert exchange(client, app, "x", resource="a\x00").json() == {"error": "invalid_target"}
