@@ -35,7 +35,7 @@ or a new server, as its owner. tests/test_backup.py runs the `$` lines.
        for the server and every book: turn it on again where you want it.
        $ psql -v ON_ERROR_STOP=1 "$NEW_DB_URL" <<< "select format('delete from public.%I', t) from unnest(array['sessions', 'remembered_devices', 'password_resets', 'calendar_feeds', 'ai_user_keys', 'mcp_connections', 'mcp_clients']) t where to_regclass('public.' || t) is not null \gexec"
        $ psql -v ON_ERROR_STOP=1 "$NEW_DB_URL" <<< "update public.invites set revoked_at = now() where used_at is null and revoked_at is null and expires_at > now(); update public.instance_settings set signup = 'invite'"
-       $ psql -v ON_ERROR_STOP=1 "$NEW_DB_URL" <<< "select 'update public.ai_server set provider_id = null, key_ciphertext = null, confirmed_at = null, confirmed_by = null where key_ciphertext is not null' where to_regclass('public.ai_server') is not null \gexec"
+       $ psql -v ON_ERROR_STOP=1 "$NEW_DB_URL" <<< "select q from (values ('public.ai_server', 'update public.ai_server set provider_id = null, key_ciphertext = null, confirmed_at = null, confirmed_by = null where key_ciphertext is not null'), ('public.ai_server_keys', 'delete from public.ai_server_keys where key_ciphertext is not null')) v(t, q) where to_regclass(t) is not null \gexec"
        $ psql -v ON_ERROR_STOP=1 "$NEW_DB_URL" <<< "select unnest(array['update public.instance_settings set mcp_on = false', 'update public.books set mcp_allowed_at = null, mcp_allowed_by = null where mcp_allowed_at is not null']) where to_regclass('public.mcp_connections') is not null \gexec"
     4. Start the server. Before anyone uses it, redo the purges made since the
        dump, which brought those accounts back:

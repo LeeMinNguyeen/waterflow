@@ -1,8 +1,8 @@
 """The Assistant's providers and keys. A key can be saved or removed, never read back.
 
-The admin names the provider addresses. The server's own setting (a provider, with a key unless it needs none) is used
-when there is one; otherwise each user saves a key for one of those addresses. Saving either needs `confirmed`: the
-apps send true only after the user ticks the box under the warning."""
+The admin names the provider addresses, the models allowed on each and a default. A provider can have the server's key
+(none if it needs none), and each user their own key for it unless the admin turns own keys off. Saving a key needs
+`confirmed`: the apps send true only after the user ticks the box under the warning."""
 from typing import Annotated
 from uuid import UUID
 
@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db
 from app.core import ai_keys, ai_provider
 from app.core.auth import current_user
+from app.domain import ai_choice
 
 router = APIRouter()
 
@@ -30,17 +31,24 @@ ProviderName = Annotated[str, StringConstraints(strip_whitespace=True, min_lengt
 Model = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
+class ServerKey(BaseModel):
+    has_key: bool
+    usable: bool             # false: its key can't be read any more, and must be saved again
+
+
 class Provider(BaseModel):
     id: UUID
     name: str
     base_url: str
-    model: str
+    model: str               # one of `models`
+    models: list[str] = []
+    server_key: ServerKey | None = None
 
 
 class ServerAi(BaseModel):
     provider_id: UUID
     has_key: bool
-    usable: bool             # false: its key can't be read any more, and must be saved again
+    usable: bool
     monthly_limit: int       # questions per user
 
 
@@ -49,16 +57,41 @@ class OwnKey(BaseModel):
     usable: bool
 
 
+class Choice(BaseModel):
+    provider_id: UUID
+    model: Model
+    own_key: bool = False
+
+
+class Default(BaseModel):
+    provider_id: UUID
+    model: Model
+
+
 class Ai(BaseModel):
     providers: list[Provider]
-    server: ServerAi | None
-    own_key: OwnKey | None
+    server: ServerAi | None          # the default provider's server key, else another provider's
+    own_key: OwnKey | None           # the first of `own_keys`
+    own_keys: list[OwnKey]
+    own_keys_allowed: bool
+    default: Default | None
+    choice: Choice | None            # what the user's new chats start with
     monthly_limit: int
 
 
 def _providers(db: Session) -> dict[UUID, Provider]:
-    rows = db.execute(text("select id, name, base_url, model from ai_providers order by name")).mappings()
-    return {r["id"]: Provider(**r) for r in rows}
+    models: dict[UUID, list[str]] = {}
+    for provider_id, model in db.execute(text("select provider_id, model from ai_models order by model")):
+        models.setdefault(provider_id, []).append(model)
+    keys = {}
+    stored = dict(db.execute(text("select * from ai_server_key_list()")).all())
+    rows = db.execute(text("select id, name, base_url, model from ai_providers order by name")).mappings().all()
+    for r in rows:
+        if r["id"] in stored:
+            key = stored[r["id"]]
+            keys[r["id"]] = ServerKey(has_key=key is not None, usable=key is None
+                                      or ai_keys.decrypt(key, ai_keys.SERVER, r["base_url"]) is not None)
+    return {r["id"]: Provider(**r, models=models.get(r["id"], []), server_key=keys.get(r["id"])) for r in rows}
 
 
 def _provider(db: Session, provider_id: UUID) -> Provider:
@@ -68,13 +101,8 @@ def _provider(db: Session, provider_id: UUID) -> Provider:
     return provider
 
 
-def _server(db: Session) -> dict:
-    return dict(db.execute(text("select * from ai_server_settings()")).mappings().one())
-
-
-def _own(db: Session) -> dict | None:
-    row = db.execute(text("select provider_id, key_ciphertext from ai_user_keys")).mappings().first()
-    return dict(row) if row else None
+def _settings(db: Session) -> dict:
+    return dict(db.execute(text("select * from ai_settings()")).mappings().one())
 
 
 def _encrypted(key: SecretStr, owner: UUID | str, base_url: str) -> bytes:
@@ -86,26 +114,29 @@ def _encrypted(key: SecretStr, owner: UUID | str, base_url: str) -> bytes:
 
 @router.get("/ai")
 def settings(user_id: UUID = Depends(current_user), db: Session = Depends(get_db)) -> Ai:
-    providers, server, own = _providers(db), _server(db), _own(db)
-    server_ai = own_key = None
-    if server["provider_id"]:
-        stored = server["key_ciphertext"]
-        url = providers[server["provider_id"]].base_url
-        server_ai = ServerAi(
-            provider_id=server["provider_id"], has_key=stored is not None, monthly_limit=server["monthly_limit"],
-            usable=stored is None or ai_keys.decrypt(stored, ai_keys.SERVER, url) is not None)
-    if own:
-        url = providers[own["provider_id"]].base_url
-        own_key = OwnKey(provider_id=own["provider_id"],
-                         usable=ai_keys.decrypt(own["key_ciphertext"], user_id, url) is not None)
-    return Ai(providers=list(providers.values()), server=server_ai, own_key=own_key,
-              monthly_limit=server["monthly_limit"])
+    providers, server = _providers(db), _settings(db)
+    own = []
+    for r in db.execute(text("select k.provider_id, k.key_ciphertext from ai_user_keys k"
+                             " join ai_providers p on p.id = k.provider_id order by p.name")):
+        url = providers[r.provider_id].base_url
+        own.append(OwnKey(provider_id=r.provider_id,
+                          usable=ai_keys.decrypt(r.key_ciphertext, user_id, url) is not None))
+    keyed = sorted((p for p in providers.values() if p.server_key), key=lambda p: p.id != server["provider_id"])
+    choice = db.execute(text("select provider_id, model, own_key from ai_user_choice")).mappings().first()
+    return Ai(providers=list(providers.values()),
+              server=ServerAi(provider_id=keyed[0].id, monthly_limit=server["monthly_limit"],
+                              **keyed[0].server_key.model_dump()) if keyed else None,
+              own_key=own[0] if own else None, own_keys=own, own_keys_allowed=server["own_keys"],
+              default=Default(provider_id=server["provider_id"], model=server["default_model"])
+              if server["provider_id"] else None,
+              choice=Choice(**choice) if choice else None, monthly_limit=server["monthly_limit"])
 
 
 class SaveKey(BaseModel):
     provider_id: UUID
     key: Key
     confirmed: bool = False
+    keep_others: bool = False    # false: the user's keys for other providers are removed
 
 
 @router.put("/ai/key", status_code=204)
@@ -113,13 +144,27 @@ def save_key(body: SaveKey, user_id: UUID = Depends(current_user), db: Session =
     provider = _provider(db, body.provider_id)
     db.execute(text("select set_my_ai_key(:p, :k, :c)"), {
         "p": provider.id, "k": _encrypted(body.key, user_id, provider.base_url), "c": body.confirmed})
+    if not body.keep_others:
+        db.execute(text("delete from ai_user_keys where provider_id <> :p"), {"p": provider.id})
     db.commit()
     return Response(status_code=204)
 
 
 @router.delete("/ai/key", status_code=204)
-def remove_key(db: Session = Depends(get_db)) -> Response:
-    db.execute(text("delete from ai_user_keys"))
+def remove_key(provider_id: UUID | None = None, db: Session = Depends(get_db)) -> Response:
+    """Without a provider, every key of the user's."""
+    db.execute(text("delete from ai_user_keys where cast(:p as uuid) is null or provider_id = :p"), {"p": provider_id})
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.put("/ai/choice", status_code=204)
+def save_choice(body: Choice, user_id: UUID = Depends(current_user), db: Session = Depends(get_db)) -> Response:
+    if (body.provider_id, body.model, body.own_key) not in {o.id for o in ai_choice.options(db)}:
+        raise HTTPException(404, "not_found")
+    db.execute(text("insert into ai_user_choice (user_id, provider_id, model, own_key) values (:u, :p, :m, :o)"
+                    " on conflict (user_id) do update set provider_id = :p, model = :m, own_key = :o"),
+               {"u": user_id, "p": body.provider_id, "m": body.model, "o": body.own_key})
     db.commit()
     return Response(status_code=204)
 
@@ -164,6 +209,46 @@ def delete_provider(provider_id: UUID, db: Session = Depends(get_db)) -> Respons
     return Response(status_code=204)
 
 
+class SaveServerKey(BaseModel):
+    key: Key | None = None       # left out: the provider needs none (a model on the operator's own network)
+    confirmed: bool = False
+
+
+@router.put("/admin/ai/providers/{provider_id}/key", status_code=204)
+def save_server_key(provider_id: UUID, body: SaveServerKey, db: Session = Depends(get_db)) -> Response:
+    db.execute(text("select require_admin()"))
+    provider = _provider(db, provider_id)
+    stored = _encrypted(body.key, ai_keys.SERVER, provider.base_url) if body.key else None
+    db.execute(text("select admin_set_ai_key(:p, :k, :c)"), {"p": provider.id, "k": stored, "c": body.confirmed})
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.delete("/admin/ai/providers/{provider_id}/key", status_code=204)
+def remove_server_key(provider_id: UUID, db: Session = Depends(get_db)) -> Response:
+    db.execute(text("select admin_remove_ai_key(:p)"), {"p": provider_id})
+    db.commit()
+    return Response(status_code=204)
+
+
+class AllowedModels(BaseModel):
+    models: list[Model] = Field(min_length=1, max_length=100)
+
+
+@router.put("/admin/ai/providers/{provider_id}/models")
+def allow_models(provider_id: UUID, body: AllowedModels, db: Session = Depends(get_db)) -> Provider:
+    db.execute(text("select admin_set_ai_models(:p, :m)"), {"p": provider_id, "m": body.models})
+    db.commit()
+    return _provider(db, provider_id)
+
+
+@router.put("/admin/ai/default", status_code=204)
+def set_default(body: Default, db: Session = Depends(get_db)) -> Response:
+    db.execute(text("select admin_set_ai_default(:p, :m)"), {"p": body.provider_id, "m": body.model})
+    db.commit()
+    return Response(status_code=204)
+
+
 class SetServer(BaseModel):
     provider_id: UUID
     key: Key | None = None       # left out: the provider needs none (a model on the operator's own network)
@@ -188,18 +273,24 @@ def remove_server(db: Session = Depends(get_db)) -> Response:
 
 
 class ChangeLimit(BaseModel):
-    monthly_limit: int = Field(ge=0, le=100000)
+    monthly_limit: int | None = Field(None, ge=0, le=100000)
+    own_keys: bool | None = None          # false: saved keys are kept and not used
 
 
 @router.patch("/admin/ai/server", status_code=204)
 def change_limit(body: ChangeLimit, db: Session = Depends(get_db)) -> Response:
-    db.execute(text("select admin_set_ai_limit(:n)"), {"n": body.monthly_limit})
+    db.execute(text("select require_admin()"))
+    if body.monthly_limit is not None:
+        db.execute(text("select admin_set_ai_limit(:n)"), {"n": body.monthly_limit})
+    if body.own_keys is not None:
+        db.execute(text("select admin_set_ai_own_keys(:n)"), {"n": body.own_keys})
     db.commit()
     return Response(status_code=204)
 
 
 class Test(BaseModel):
-    key: Key | None = None       # left out: the server's saved key, if this is the server's provider
+    key: Key | None = None       # left out: the server's saved key for this provider
+    model: Model | None = None   # left out: the provider's first
 
 
 class Tested(BaseModel):
@@ -214,9 +305,9 @@ def test_provider(provider_id: UUID, body: Test, db: Session = Depends(get_db)) 
     provider = _provider(db, provider_id)
     key = body.key.get_secret_value() if body.key else None
     if key is None:
-        server = _server(db)
-        if server["provider_id"] == provider.id and server["key_ciphertext"] is not None:
-            key = ai_keys.decrypt(server["key_ciphertext"], ai_keys.SERVER, provider.base_url)
+        stored = dict(db.execute(text("select * from ai_server_key_list()")).all()).get(provider.id)
+        if stored is not None:
+            key = ai_keys.decrypt(stored, ai_keys.SERVER, provider.base_url)
     db.commit()                  # no database connection is held while the model answers
-    problem = ai_provider.check(provider.base_url, provider.model, key)
+    problem = ai_provider.check(provider.base_url, body.model or provider.model, key)
     return Tested(ok=problem is None, problem=problem)
