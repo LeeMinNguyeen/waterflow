@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from api_helpers import _account, _book, auth, signed_up
+from api_helpers import _account, _book, _expense, auth, signed_up
 from test_api_mcp import allow, approve, exchange, on, registered  # noqa: F401  (on: the server's switch)
 
 NEW = "2026-07-28"
@@ -84,7 +84,8 @@ def test_only_granted_and_still_allowed_books_are_read(client):
     _account(client, user, other, name="Secret")
     listed, _ = call(client, token, "list_books")
     assert {b["id"] for b in listed["books"]} == {first, second}
-    for wanted in (other, "nothing"):
+    someone, (theirs,), _ = connected(client)
+    for wanted in (other, theirs, "nothing"):
         answer, failed = call(client, token, "accounts", book=wanted)
         assert failed and "Secret" not in json.dumps(answer)
     assert call(client, token, "accounts")[1]                       # two books: which one
@@ -104,3 +105,25 @@ def test_an_app_is_slowed_down(client):
         assert rpc(client, token, "tools/list").status_code == 429
     finally:
         mcp.calls = saved
+
+
+def test_months_group_as_the_totals_do_and_list_the_empty_ones(client):
+    user, (book,), token = connected(client)
+    account = _account(client, user, book, opening_balance=10_000_000)
+    _expense(client, user, book, account, 500)
+    answer, failed = call(client, token, "monthly", months=3)
+    assert not failed
+    first, _, this = answer["months"]
+    assert (first["spent"], first["income"]) == ("0 VND", "0 VND")
+    assert this["spent"] == "500 VND"
+
+
+def test_a_user_with_many_reads_waiting_is_told_to_try_again(client):
+    from app.api.routes.v1 import mcp
+    user, books, token = connected(client)
+    saved, mcp.MAX_WAITING = mcp.MAX_WAITING, 0
+    try:
+        answer, failed = call(client, token, "list_books")
+    finally:
+        mcp.MAX_WAITING = saved
+    assert failed and "try again" in answer["error"]

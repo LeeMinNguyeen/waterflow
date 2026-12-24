@@ -336,12 +336,22 @@ def upcoming(db: Session, book_id: UUID, money: Money, a: Upcoming) -> dict:
 
 
 def monthly(db: Session, book_id: UUID, money: Money, a: Monthly) -> dict:
-    rows = _rows(db, """
-        select to_char(f.month, 'YYYY-MM') as month, f.spent, f.income, f.not_converted
-          from book_monthly_cashflow f join books b on b.id = f.book_id
-         where f.book_id = :b and f.month <= (now() at time zone b.timezone)::date
-           and f.month > date_trunc('month', now() at time zone b.timezone)::date - make_interval(months => :n)
-         order by f.month""", b=book_id, n=a.months)
+    today = db.execute(text("select (now() at time zone timezone)::date from books where id = :b"), {"b": book_id}).scalar()
+    this = today.year * 12 + today.month - 1
+    start, after = (date(m // 12, m % 12 + 1, 1) for m in (this - a.months + 1, this + 1))
+    # The period goes in as dates, not read from a join, so the index on occurred_on narrows what is converted.
+    rows = _rows(db, SPENT_OR_EARNED + """, g as (
+          select date_trunc('month', coalesce(counted_on, occurred_on))::date as month,
+                 coalesce(-sum(base_amount) filter (where type in ('expense', 'refund')), 0)::bigint as spent,
+                 coalesce(sum(base_amount) filter (where type = 'income'), 0)::bigint as income,
+                 count(*) filter (where base_amount is null) as not_converted
+            from v group by 1
+        )
+        select to_char(s, 'YYYY-MM') as month, coalesce(g.spent, 0) as spent, coalesce(g.income, 0) as income,
+               coalesce(g.not_converted, 0) as not_converted
+          from generate_series(cast(:from as timestamp), cast(:to as timestamp), interval '1 month') s
+          left join g on g.month = s::date order by s""",
+        b=book_id, **{"from": start, "to": after - timedelta(days=1)})
     return {"months": [{"month": r["month"], "spent": money(r["spent"]), "income": money(r["income"]),
                         "left_out_for_lack_of_a_rate": r["not_converted"]} for r in rows]}
 

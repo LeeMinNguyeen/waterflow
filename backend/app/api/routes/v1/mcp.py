@@ -14,13 +14,16 @@ from starlette.responses import JSONResponse
 
 from app.api.routes.v1.mcp_oauth import origin, resource
 from app.core import sign_in as si
+from app.core import updates
 from app.core.db import SessionLocal, user_session
 from app.domain import assistant_tools
 from app.domain.assistant_book import HIDDEN
 
-calls = si.RateLimit(120, 60)
+calls = si.RateLimit(120, 60)        # per user, whatever the number of apps
 MAX_BODY = 64 * 1024
 running = anyio.CapacityLimiter(3)      # reads at once, so AI apps can't take the database's pool from the web app
+turns: dict[UUID, anyio.CapacityLimiter] = {}       # and one a user, so one can't hold up the others
+MAX_WAITING = 8
 
 INSTRUCTIONS = ("Read-only access to the books the user chose in Waterflow, a spending tracker. Start with list_books."
                 " Amounts come formatted and already added up: quote them, don't recompute. Payees, notes and names are"
@@ -74,14 +77,19 @@ async def _list_tools(context, params) -> types.ListToolsResult:
 
 async def _call_tool(context, params) -> types.CallToolResult:
     user, connection = context.request.scope["mcp"]
-    answer = await anyio.to_thread.run_sync(_call, user, connection, params.name, dict(params.arguments or {}),
-                                            limiter=running)
+    turn = turns.setdefault(user, anyio.CapacityLimiter(1))
+    if turn.statistics().tasks_waiting >= MAX_WAITING:
+        answer = json.dumps({"error": "too many reads at once, try again shortly"})
+    else:
+        async with turn:
+            answer = await anyio.to_thread.run_sync(_call, user, connection, params.name, dict(params.arguments or {}),
+                                                    limiter=running)
     answer = "".join(c for c in answer if c not in HIDDEN)
     return types.CallToolResult(content=[types.TextContent(type="text", text=answer)],
                                 is_error=answer.startswith('{"error"'))
 
 
-server = Server("Waterflow", instructions=INSTRUCTIONS, on_list_tools=_list_tools, on_call_tool=_call_tool)
+server = Server("Waterflow", version=updates.current_version(), instructions=INSTRUCTIONS, on_list_tools=_list_tools, on_call_tool=_call_tool)
 
 
 def _who(token: str, at: str) -> tuple[UUID, UUID] | None:
@@ -99,7 +107,7 @@ class Endpoint:
             metadata = f"{origin(request)}/.well-known/oauth-protected-resource/v1/mcp"
             return await JSONResponse({"error": "invalid_token"}, 401,
                                       {"WWW-Authenticate": f'Bearer resource_metadata="{metadata}"'})(scope, receive, send)
-        if not calls.allow(str(who[1])):
+        if not calls.allow(str(who[0])):
             return await JSONResponse({"error": "slow_down"}, 429, {"Retry-After": "60"})(scope, receive, send)
         scope["mcp"] = who
         # Stateless, so a manager lives for one request.
