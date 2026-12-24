@@ -12,6 +12,7 @@ import { useTheme } from '@mui/material/styles'
 import { Fragment, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link as RouterLink, useNavigate } from 'react-router'
+import { AiChanges } from '../components/AiChanges'
 import { Bar } from '../components/Bar'
 import { BudgetBar } from '../components/BudgetBar'
 import { CashflowChart } from '../components/charts/CashflowChart'
@@ -281,6 +282,7 @@ export function Dashboard({ book }: { book: Book }) {
         <Stat label={t('dash.spentThisMonth')} value={money(d.spent_this_month)} notes={[t('dash.vsLastMonth', { amount: money(d.spent_last_month) })]} />
         <Stat label={t('dash.incomeThisMonth')} value={money(d.income_this_month)} />
       </Box>
+      <AiChanges key={book.id} book={book} accounts={d.accounts} />
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 2fr) minmax(0, 1fr)' }, columnGap: 8,
         mt: { xs: 3, md: 4 }, alignItems: 'start' }}>
