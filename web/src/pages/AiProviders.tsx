@@ -245,7 +245,7 @@ function ServerKey({ ai, onDone }: { ai: Ai; onDone: () => void }) {
   return (
     <>
       <Back title={t('aiServer.serverKey')} onClick={onDone} />
-      <AiKeyForm providers={ai.providers} initial={ai.server?.provider_id} confirmText={t('aiServer.confirm')} optional={!ai.server?.has_key}
+      <AiKeyForm providers={ai.providers} initial={ai.server?.provider_id} confirmText={t('aiServer.confirm')} optional={(id) => !(ai.server?.has_key && ai.server.provider_id === id)}
         onSave={async (provider_id, key) => {
           try {
             await send('PUT', '/v1/admin/ai/server', { provider_id, key: key || undefined, confirmed: true })

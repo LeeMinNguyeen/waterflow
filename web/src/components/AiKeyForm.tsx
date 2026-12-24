@@ -18,7 +18,7 @@ type Props = {
   providers: AiProvider[]
   initial?: string
   confirmText: string
-  optional?: boolean // the server's key: a model on the operator's network needs none
+  optional?: (providerId: string) => boolean // the server's key: a model on the operator's network needs none
   onSave: (providerId: string, key: string) => Promise<unknown>
   onCancel?: () => void
 }
@@ -33,9 +33,10 @@ export function AiKeyForm({ providers, initial, confirmText, optional, onSave, o
   const [ticked, setTicked] = useState<string | null>(null)
   const key = typed.for === provider.id ? typed.key : ''
   const understood = ticked === provider.id
+  const mayBeEmpty = !!optional?.(provider.id)
   const setKey = (value: string) => setTyped({ for: provider.id, key: value })
   const [state, setState] = useState<{ error?: unknown; busy?: boolean }>({})
-  const ready = understood && (optional || !!key.trim())
+  const ready = understood && (mayBeEmpty || !!key.trim())
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -57,7 +58,7 @@ export function AiKeyForm({ providers, initial, confirmText, optional, onSave, o
         {providers.map((p) => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
       </TextField>
       <TextField size="small" type="password" label={t('aiKey.key')} value={key} onChange={(e) => setKey(e.target.value)}
-        helperText={t(optional ? 'aiKey.goesToOptional' : 'aiKey.goesTo', { host: host(provider.base_url) })}
+        helperText={t(mayBeEmpty ? 'aiKey.goesToOptional' : 'aiKey.goesTo', { host: host(provider.base_url) })}
         slotProps={{ htmlInput: { autoComplete: 'new-password', maxLength: 500 } }} />
       <Box>
         <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>{t('aiKey.before')}</Typography>

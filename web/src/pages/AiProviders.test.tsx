@@ -69,6 +69,19 @@ describe('AI providers', () => {
     await waitFor(() => expect(api.writes()[0].body).toEqual({ provider_id: 'p', confirmed: true }))
   })
 
+  it('needs a key to replace a saved one, not to move to a model without one', async () => {
+    const local = { id: 'l', name: 'Local', base_url: 'http://10.0.0.2/v1', model: 'q' }
+    fakeApi(routes({ 'GET /v1/ai': ai({ providers: [local, openai], server }) }))
+    await renderApp(<AiProviders />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Replace' }))
+    await userEvent.click(screen.getByRole('checkbox'))
+    expect(screen.getByRole('button', { name: 'Save key' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('combobox', { name: 'Provider' }))
+    await userEvent.click(screen.getByRole('option', { name: 'Local' }))
+    await userEvent.click(screen.getByRole('checkbox'))
+    expect(screen.getByRole('button', { name: 'Save key' })).toBeEnabled()
+  })
+
   it('changes the monthly limit, within what the server takes', async () => {
     const api = fakeApi(routes({ 'GET /v1/ai': ai({ server }), 'PATCH /v1/admin/ai/server': undefined }))
     await renderApp(<AiProviders />)
