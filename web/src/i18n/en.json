@@ -1003,5 +1003,13 @@
     "people": "People",
     "maintenance": "Maintenance",
     "usage": "Usage"
+  },
+  "assistantSwitch": {
+    "label": "Assistant",
+    "hint": "Members can ask the AI chat about this book.",
+    "before": "Before you turn it on",
+    "warning": "Questions, the chat's earlier messages and whatever the Assistant reads in this book to answer them go to an AI provider: the one this server uses, or each member's own. That can include amounts, balances, accounts, categories, budgets, dates, payees, notes, people's names and what they owe, other members' records included. The provider's own rules decide how long it keeps them and whether it uses them for training.",
+    "confirm": "I understand what is sent, for every member of this book.",
+    "turnOn": "Turn on the Assistant"
   }
 }

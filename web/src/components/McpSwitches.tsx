@@ -11,7 +11,7 @@ import { mcpKey, useMcp } from '../lib/mcp'
 import { useErrorText } from './errors'
 import { FormSection } from './Page'
 
-function SwitchRow({ label, hint, checked, disabled, onChange }: { label: string; hint: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+export function SwitchRow({ label, hint, checked, disabled, onChange }: { label: string; hint: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
   return (
     <FormControlLabel disabled={disabled} sx={{ alignItems: 'flex-start', m: 0, gap: 1.5 }}
       control={<Switch checked={checked} onChange={(e) => onChange(e.target.checked)} />}

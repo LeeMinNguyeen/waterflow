@@ -38,6 +38,13 @@ describe('the settings menu', () => {
     expect(screen.queryByRole('list', { name: 'Server' })).not.toBeInTheDocument()
   })
 
+  it('keeps the book AI page for an owner while AI apps are off, for the Assistant switch', async () => {
+    server(false, false)
+    await renderApp(<SettingsScreen />, { route: settingsAt() })
+    await screen.findByRole('list', { name: 'You' })
+    expect(rows('Household')).toEqual(['General', 'Members', 'Calendar', 'AI'])
+  })
+
   it('opens one page on a phone, with a way back to the menu', async () => {
     server(true)
     await renderApp(<SettingsScreen />, { route: settingsAt() })
