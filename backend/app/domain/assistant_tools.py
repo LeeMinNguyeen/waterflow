@@ -64,7 +64,7 @@ class Transactions(Arguments):
     category: Words | None = Field(None, description="'Parent > Child' as other tools name it, a name alone, or 'No category';"
                                               " sub-categories are included")
     account: Words | None = Field(None, description="An account's name")
-    search: Words | None = Field(None, description="Text in the payee or note")
+    search: Words | None = Field(None, description="Text in the payee, note or category name")
     order: Literal["newest", "largest"] = Field("newest", description="'largest' only when asked for the biggest")
     limit: int = Field(50, ge=1, le=MAX_TRANSACTIONS, description="Most records listed; the totals cover all that match")
 
@@ -236,7 +236,9 @@ def transactions(db: Session, book_id: UUID, money: Money, a: Transactions) -> d
               "account": None, "categories": None}
     where = [IN_PERIOD, "(cast(:type as text) is null or t.type = cast(:type as txn_type))",
              "(cast(:search as text) is null or position(lower(cast(:search as text))"
-             " in lower(coalesce(t.payee, '') || ' ' || coalesce(t.note, ''))) > 0)"]
+             " in lower(coalesce(t.payee, '') || ' ' || coalesce(t.note, ''))) > 0 or t.category_id in"
+             f" (select c.id from {CATEGORIES} where c.book_id = :b"
+             f" and position(lower(cast(:search as text)) in lower({CATEGORY})) > 0))"]
     if a.account:
         params["account"] = _account(db, book_id, a.account)
         where.append("exists (select 1 from entries y where y.transaction_id = t.id and y.account_id = :account)")
@@ -300,7 +302,12 @@ def transactions(db: Session, book_id: UUID, money: Money, a: Transactions) -> d
         else:
             total["total"] = money(s["total"])
         summed.append(total)
-    return {"matching": sum(s["number"] for s in sums), "totals_of_all_matching": summed, "transactions": listed}
+    out = {"matching": sum(s["number"] for s in sums), "totals_of_all_matching": summed, "transactions": listed}
+    if a.search and not listed:
+        names = _rows(db, f"select {CATEGORY} as path from {CATEGORIES} where c.book_id = :b and c.archived_at is null"
+                          " order by 1 limit :n", b=book_id, n=MAX_GROUPS)
+        out["not_proof_there_is_none"] = {"the_words_may_differ_try_a_category": [r["path"] for r in names]}
+    return out
 
 
 def accounts(db: Session, book_id: UUID, money: Money, a: Nothing) -> dict:
@@ -404,8 +411,8 @@ def card_installments(db: Session, book_id: UUID, money: Money, a: Nothing) -> d
 def people(db: Session, book_id: UUID, money: Money, a: Nothing) -> dict:
     rows = _rows(db, "select name, currency, owed_to_you, you_owe from contact_balances"
                      " where book_id = :b and (owed_to_you <> 0 or you_owe <> 0) order by name, currency", b=book_id)
-    return {"people": [{"name": r["name"], "owes_the_book": money(r["owed_to_you"], r["currency"]),
-                        "is_owed_by_the_book": money(r["you_owe"], r["currency"])} for r in rows]}
+    return {"people": [{"name": r["name"], "owes_you": money(r["owed_to_you"], r["currency"]),
+                        "you_owe": money(r["you_owe"], r["currency"])} for r in rows]}
 
 
 TOOLS = {
@@ -428,16 +435,12 @@ TOOLS = {
                  "The balance now of each open account, and net worth. For 'how much money is in' an account or in all."),
     "budgets": (Nothing, budgets, "The budgets of the current period: limit, spent and remaining."),
     "upcoming": (Upcoming, upcoming, "Payments due from today on, and the repeating ones. For 'what do I have to pay'."),
-    "people": (Nothing, people, "Who owes the user money and whom the user owes, now."),
-}
-
-
-# Offered to AI apps over MCP, not to the Assistant.
-MCP_TOOLS = TOOLS | {
-    "loans": (Nothing, loans, "Loans, money lent and credit cards now: balance, yearly interest, monthly installment and"
-                              " payment days."),
+    "people": (Nothing, people, "Who owes the user money (owes_you) and whom the user owes (you_owe), now."),
+    "loans": (Nothing, loans, "Loans, money lent and credit cards now: balance owed, yearly interest rate, monthly"
+                              " installment and payment days."),
     "card_installments": (Nothing, card_installments,
-                          "Credit card purchases being paid off monthly: the amount each month and what is left."),
+                          "Purchases on a credit card being paid off monthly: the amount each month, what is left and"
+                          " when it was bought. For 'when will it be paid off'."),
 }
 
 
@@ -453,7 +456,9 @@ def compact(schema):
         return schema
     options = [x for x in schema.get("anyOf", []) if x != {"type": "null"}]
     if len(options) == 1:
-        schema = {**{k: v for k, v in schema.items() if k != "anyOf"}, **options[0]}
+        said = " ".join(x["description"] + "." for x in (schema, options[0]) if "description" in x)
+        schema = {**{k: v for k, v in schema.items() if k != "anyOf"}, **options[0],
+                  **({"description": said.replace("..", ".")} if said else {})}
     return {k: compact(v) for k, v in schema.items()
             if not (k in UNSENT and not isinstance(v, dict)) and not (k == "default" and v is None)}
 
@@ -467,11 +472,11 @@ def definitions() -> list[dict]:
     return out
 
 
-def run(user_id: UUID, book_id: UUID, name: str, arguments: str, tools: dict = TOOLS) -> str:
+def run(user_id: UUID, book_id: UUID, name: str, arguments: str) -> str:
     """The tool's answer as JSON. A mistake of the model's (no such tool, bad arguments) is an answer saying so."""
-    if name not in tools:
+    if name not in TOOLS:
         return json.dumps({"error": "there is no such tool"})
-    kind, tool, _ = tools[name]
+    kind, tool, _ = TOOLS[name]
     try:
         given = kind.model_validate_json(arguments or "{}")
     except ValidationError as e:

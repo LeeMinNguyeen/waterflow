@@ -74,9 +74,14 @@ class Person(Arguments):
 
 
 def transaction(book: Book, a: Transaction) -> list[dict]:
-    account = book.account(a.account)
+    account = book.account(a.account, paid_with=True)
     amount = book.minor(a.amount, account.currency)
-    category = a.category and book.category(a.category, "income" if a.type == "income" else "expense")
+    category = None
+    if a.category:
+        try:
+            category = book.category(a.category, "income" if a.type == "income" else "expense")
+        except Refused as e:
+            book.notes.append(f"drafted without a category, tell the user: {e}")
     on = (a.date or book.today).isoformat()
     note = a.note
     body = {"id": str(uuid.uuid4()), "type": a.type, "occurred_on": on, "category_id": category and str(category.id),
@@ -206,7 +211,8 @@ def run(user_id: UUID, book_id: UUID, name: str, arguments: str) -> tuple[str, l
             db.execute(text(f"set local statement_timeout = '{TIME_LIMIT}'"))
             if get_book(db, book_id).role == "viewer":
                 return refused("this user can only read this book")
-            steps = tool(Book(db, book_id), given)
+            book = Book(db, book_id)
+            steps = tool(book, given)
     except HTTPException:
         return refused("this book can't be read")
     except Refused as e:
@@ -214,6 +220,6 @@ def run(user_id: UUID, book_id: UUID, name: str, arguments: str) -> tuple[str, l
     except DBAPIError:
         log.exception("the %s tool failed", name)
         return refused("the query failed")
-    return json.dumps({"saved": False, "drafted": [d["shows"] | {"new" if "create" in d else "edit": d.get("create") or d["update"]}
-                                                for d in steps]},
+    drafted = [d["shows"] | {"new" if "create" in d else "edit": d.get("create") or d["update"]} for d in steps]
+    return json.dumps({"saved": False, "drafted": drafted} | ({"note": book.notes} if book.notes else {}),
                       ensure_ascii=False), steps

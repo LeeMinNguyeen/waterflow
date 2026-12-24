@@ -55,6 +55,7 @@ class Arguments(BaseModel):
 class Book:
     def __init__(self, db: Session, book_id: UUID):
         self.db, self.id = db, book_id
+        self.notes: list[str] = []
         row = db.execute(text("select base_currency, (now() at time zone timezone)::date from books where id = :b"),
                          {"b": book_id}).first()
         self.currency, self.today = row
@@ -79,19 +80,18 @@ class Book:
         unit = self.units[currency]
         return f"{Decimal(minor).scaleb(-unit):,.{unit}f} {currency}"
 
-    def account(self, name: str):
-        rows = self.rows("select id, name, currency from accounts where book_id = :b and archived_at is null"
-                         " and kind <> 'person' order by name")
-        return _one(rows, name, "account")
+    def account(self, name: str, paid_with: bool = False):
+        """paid_with: a refusal lists only the accounts money is usually paid from or into."""
+        rows = self.rows("select id, name, currency, kind::text as kind from accounts where book_id = :b"
+                         " and archived_at is null and kind <> 'person' order by name")
+        usual = [r for r in rows if r.kind in ("cash", "checking", "savings", "credit_card")] if paid_with else []
+        return _one(rows, name, "account", usual)
 
     def category(self, name: str, kind: str):
         rows = self.rows("select c.id, case when p.id is null then c.name else p.name || ' > ' || c.name end as name,"
                          " c.name as short from categories c left join categories p on p.id = c.parent_id"
                          " where c.book_id = :b and c.kind = :k and c.archived_at is null order by 2", k=kind)
-        try:
-            return _one(rows, name, f"{kind} category")
-        except Refused as e:
-            raise Refused(f"{e}. If the user named no category, call again without one") from None
+        return _one(rows, name, f"{kind} category")
 
     def person(self, name: str):
         rows = self.rows("select c.id, c.name, a.currency from contacts c join accounts a on a.id = c.id"
@@ -118,13 +118,13 @@ class Book:
         return str(made)
 
 
-def _one(rows: list, name: str, what: str):
+def _one(rows: list, name: str, what: str, usual: list | None = None):
     wanted = _same(name)
     found = ([r for r in rows if r.name == name] or [r for r in rows if _same(r.name) == wanted]
              or [r for r in rows if _same(getattr(r, "short", r.name)) == wanted])
     if len(found) == 1:
         return found[0]
-    listed = ", ".join(r.name for r in (found or rows)[:NAMES_LISTED])
+    listed = ", ".join(r.name for r in (found or usual or rows)[:NAMES_LISTED])
     raise Refused(f"{'several match' if found else 'there is no'} {what} {name!r}; say which: {listed}")
 
 

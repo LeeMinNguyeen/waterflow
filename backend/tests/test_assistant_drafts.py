@@ -71,7 +71,6 @@ def test_drafting_saves_nothing_and_each_draft_saves_as_it_is(client, book):
     ("draft_transaction", {"type": "expense", "amount": "9999999999999999", "account": "Cash"}, "above zero"),
     ("draft_transaction", {"type": "expense", "amount": "-5", "account": "Cash"}, "amount"),
     ("draft_transaction", {"type": "expense", "amount": "5", "account": "Wallet"}, "there is no account"),
-    ("draft_transaction", {"type": "income", "amount": "5", "account": "Cash", "category": "Food"}, "income category"),
     ("draft_transfer", {"amount": "5", "from_account": "Cash", "to_account": "Cash"}, "two different"),
     ("draft_transfer", {"amount": "5", "from_account": "Cash", "to_account": "Bank", "received": "6"}, "one amount"),
     ("draft_lending", {"what": "they_repaid_me", "person": "Nobody", "amount": "5", "account": "Cash"}, "nobody"),
@@ -84,6 +83,19 @@ def test_drafting_saves_nothing_and_each_draft_saves_as_it_is(client, book):
 def test_a_wrong_request_drafts_nothing(book, tool, arguments, says):
     answer, steps = draft(*book, tool, **arguments)
     assert steps == [] and says in answer["error"]
+
+
+def test_an_unknown_category_drafts_without_one_and_says_so(book):
+    answer, steps = draft(*book, "draft_transaction", type="income", amount="5", account="Cash", category="Food")
+    assert "category" not in steps[0]["body"] and "income category" in answer["note"][0]
+
+
+def test_a_blank_new_value_still_clears_in_an_edit():
+    from app.domain.assistant_drafts import Transaction
+    from app.domain.assistant_edits import TransactionEdit
+    edit = TransactionEdit(date="2026-01-01", amount="5", new_note="", account="")
+    assert edit.new_note == "" and edit.account is None
+    assert Transaction(type="expense", amount="5", account="Cash", category="", date="").category is None
 
 
 def test_two_currencies_take_both_amounts(client, book):

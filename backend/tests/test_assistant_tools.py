@@ -60,6 +60,35 @@ def test_a_blank_argument_is_left_out(client, made):
     assert blank["matching"] == run(u, bid, "transactions")["matching"] > 0
 
 
+def test_who_owes_whom_is_named_from_the_users_side(client, made):
+    u, bid = made
+    person, bank = str(uuid.uuid4()), client.get(f"/v1/books/{bid}/accounts", headers=auth(u)).json()[0]["id"]
+    client.post(f"/v1/books/{bid}/contacts", headers=auth(u), json={"id": person, "name": "Minh"})
+    client.post(f"/v1/books/{bid}/transactions", headers=auth(u), json={
+        "id": str(uuid.uuid4()), "type": "transfer", "occurred_on": date.today().isoformat(),
+        "entries": [{"account_id": bank, "amount": -500}, {"account_id": person, "amount": 500}]})
+    [minh] = run(u, bid, "people")["people"]
+    assert (minh["owes_you"], minh["you_owe"]) == ("500 VND", "0 VND")
+
+
+def test_search_reads_category_names_and_an_empty_one_lists_them(client, made):
+    u, bid = made
+    assert run(u, bid, "transactions", search="cafe")["matching"] == 1
+    nothing = run(u, bid, "transactions", search="bonus")
+    assert nothing["matching"] == 0 and nothing["not_proof_there_is_none"]["the_words_may_differ_try_a_category"]
+
+
+def test_compacting_keeps_every_description():
+    from app.domain import assistant_drafts, assistant_tools
+    for tools, sent in ((assistant_tools.TOOLS, assistant_tools.definitions()),
+                        (assistant_drafts.TOOLS, assistant_drafts.definitions())):
+        for (kind, _, _), definition in zip(tools.values(), sent):
+            properties = definition["function"]["parameters"]["properties"]
+            for name, field in kind.model_json_schema(by_alias=True)["properties"].items():
+                for part in (field, *field.get("anyOf", [])):
+                    assert part.get("description", "").rstrip(".") in properties[name].get("description", "")
+
+
 def test_the_period_before():
     from app.domain.assistant_tools import _previous
     assert _previous(date(2026, 3, 1), date(2026, 3, 31)) == (date(2026, 2, 1), date(2026, 2, 28))
