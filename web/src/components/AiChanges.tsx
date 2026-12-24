@@ -23,7 +23,7 @@ const PAGES = { transaction: 'transactions', account: 'accounts', contact: 'peop
 const without = <T,>(o: Record<string, T>, id: string) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== id))
 
 // The Overview's list of what AI apps prepared for this book. A discard is sent only once it can't be undone any more,
-// or on leaving; closing the tab before that leaves the change waiting.
+// or on leaving the page.
 export function AiChanges({ book, accounts }: { book: Book; accounts: Dashboard['accounts'] }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
@@ -41,7 +41,7 @@ export function AiChanges({ book, accounts }: { book: Book; accounts: Dashboard[
   const sendDiscard = useCallback((id: string) => {
     timers.current.delete(id)
     qc.setQueryData<McpChange[]>([...mcpKey, 'changes'], (list) => list?.filter((c) => c.id !== id))
-    return send('DELETE', `/v1/me/mcp/changes/${id}`)
+    return api(`/v1/me/mcp/changes/${id}`, { method: 'DELETE', keepalive: true })
   }, [qc])
   async function discardNow(id: string) {
     setRows((r) => ({ ...r, [id]: 'discarding' }))
@@ -56,12 +56,16 @@ export function AiChanges({ book, accounts }: { book: Book; accounts: Dashboard[
   useEffect(() => {
     const waiting = timers.current
     const shown = later.current
+    const flush = () => waiting.forEach((timer, id) => {
+      window.clearTimeout(timer)
+      drop(id)
+      void sendDiscard(id).catch(() => {}).then(() => qc.invalidateQueries({ queryKey: mcpKey }))
+    })
+    window.addEventListener('pagehide', flush)        // a reload or a closed tab unmounts nothing
     return () => {
+      window.removeEventListener('pagehide', flush)
       shown.forEach((timer) => window.clearTimeout(timer))
-      waiting.forEach((timer, id) => {
-        window.clearTimeout(timer)
-        void sendDiscard(id).catch(() => {}).then(() => qc.invalidateQueries({ queryKey: mcpKey }))
-      })
+      flush()
     }
   }, [qc, sendDiscard])
 

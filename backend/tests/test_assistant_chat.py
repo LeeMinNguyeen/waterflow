@@ -630,3 +630,10 @@ def test_an_earlier_draft_call_that_made_no_draft_is_not_reported_as_one(book):
     book.ask("And now?")
     sent = Fake.seen[-1][1]["messages"]
     assert [json.loads(m["content"]) for m in sent if m["role"] == "tool"] == [{"drafted": False}, {"drafted": True}]
+
+
+def test_text_before_and_after_a_tool_call_does_not_run_together(book):
+    Fake.script = [say("Checking.") + call("accounts"), say("You have ", "6,000,000 VND.")]
+    _, events = book.ask()
+    whole = "Checking.\n\nYou have 6,000,000 VND."
+    assert "".join(e["text"] for e in events if e["type"] == "text") == whole == book.messages()[-1]["content"]

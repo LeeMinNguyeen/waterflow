@@ -63,6 +63,17 @@ describe('AI changes on the Overview', () => {
     await waitFor(() => expect(api.writes().map((c) => c.method)).toEqual(['DELETE']))
   })
 
+  it('sends a pending discard when the page is closed or reloaded, in a request that outlives it', async () => {
+    const api = server([change('1', 'Pho')], { 'DELETE /v1/me/mcp/changes/1': undefined })
+    const fetched = vi.spyOn(window, 'fetch')
+    await renderApp(<AiChanges book={book} accounts={[]} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard' }))
+    act(() => { window.dispatchEvent(new Event('pagehide')) })
+    await waitFor(() => expect(api.writes().map((c) => c.method)).toEqual(['DELETE']))
+    expect(fetched.mock.calls.find(([, init]) => init?.method === 'DELETE')?.[1]?.keepalive).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  })
+
   it('offers no undo once the discard is sent, and leaves a failed discard out of save all', async () => {
     let fail = () => {}
     const api = server([change('1', 'Pho'), change('2', 'Coop'), change('5', 'Tea')], {
