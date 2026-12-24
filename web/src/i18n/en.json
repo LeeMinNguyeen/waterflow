@@ -996,7 +996,9 @@
     "yourKey": "your key",
     "free": "Doesn’t count toward your {{limit}} questions",
     "yourKeys": "Your AI keys",
-    "modelGone": "{{old}} isn’t allowed here any more. This chat now uses {{model}}."
+    "modelGone": "{{old}} isn’t allowed here any more. This chat now uses {{model}}.",
+    "nowYourKey": "This chat now uses {{model}} with your own key.",
+    "nowServerKey": "This chat now uses {{model}} with the server’s key."
   },
   "mcp": {
     "title": "AI apps",
@@ -1123,7 +1125,8 @@
     "saveTest": "Save and test",
     "works": "It works.",
     "newChats": "New chats use",
-    "pickInChat": "You can pick another one in any chat."
+    "pickInChat": "You can pick another one in any chat.",
+    "testing": "Testing…"
   },
   "aiServer": {
     "providers": "Providers",

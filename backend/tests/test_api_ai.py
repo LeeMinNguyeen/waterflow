@@ -460,5 +460,8 @@ def test_a_user_tests_their_own_saved_key(client, admin, fake):
     assert ai(client, u).json()["own_keys"][0]["saved_at"]
     assert test().json() == {"ok": True, "problem": None} and Fake.seen[-1][1] == "Bearer sk-mine"
     assert test(signed_up(client)).status_code == 409
+    client.put(f"/v1/admin/ai/providers/{p}/key", headers=auth(admin), json={"confirmed": True})
+    assert test().status_code == 409                              # used without a key: no own one
+    client.delete(f"/v1/admin/ai/providers/{p}/key", headers=auth(admin))
     client.patch("/v1/admin/ai/server", headers=auth(admin), json={"own_keys": False})
     assert test().status_code == 409

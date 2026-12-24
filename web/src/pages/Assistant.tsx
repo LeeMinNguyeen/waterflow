@@ -68,8 +68,9 @@ export function Assistant({ book }: { book: Book }) {
   const [error, setError] = useState<unknown>(null)
   const [list, setList] = useState(false)
   const [menu, setMenu] = useState<HTMLElement | null>(null)
-  const [picked, setPicked] = useState<AssistantModel | null>(null)
-  const [dropped, setDropped] = useState<string | null>(null) // a model this chat could no longer use
+  // Both belong to one chat: Back or the sidebar can change the chat under them.
+  const [pick, setPick] = useState<{ chat: string | null; model: AssistantModel } | null>(null)
+  const [drop, setDrop] = useState<{ chat: string; old: string } | null>(null) // a model it could no longer use
   const [dialog, setDialog] = useState<'rename' | 'share' | 'delete' | null>(null)
   const end = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -104,6 +105,8 @@ export function Assistant({ book }: { book: Book }) {
   const ai = useAi().data
   const noProvider = ai?.providers.length === 0 || ai?.own_keys_allowed === false
   const kept = current?.provider_id && current.model ? { provider_id: current.provider_id, model: current.model, own_key: !!current.own_key } : null
+  const picked = pick && pick.chat === chatId ? pick.model : null
+  const dropped = drop && drop.chat === chatId ? drop.old : null
   const find = (want: typeof kept) => s?.models.find((m) => sameChoice(m, want))
   const model = find(picked) ?? find(kept) ?? s?.default ?? undefined
   const lost = dropped ?? (kept && s && !picked && !find(kept) && !theirs ? kept.model : null)
@@ -116,8 +119,8 @@ export function Assistant({ book }: { book: Book }) {
   const open = (id: string | null) => {
     setList(false)
     setError(null)
-    setPicked(null)
-    setDropped(null)
+    setPick(null)
+    setDrop(null)
     setParams(id ? { chat: id } : {})
   }
   const refresh = () => qc.invalidateQueries({ queryKey: key })
@@ -134,15 +137,18 @@ export function Assistant({ book }: { book: Book }) {
     let accepted = false
     let saved = false
     const choice = find(picked) && { provider_id: picked!.provider_id, model: picked!.model, own_key: picked!.own_key }
+    const used = picked?.model ?? kept?.model
     try {
       await stream(`${url}/chats/${id}/messages`, { content, ...choice }, (event) => {
-        if (event.type === 'model') setDropped(picked?.model ?? kept?.model ?? null)
+        if (event.type === 'model' && used) setDrop({ chat: id, old: used })
         if (event.type === 'text') setLive((l) => l && { ...l, text: l.text + event.text })
         if (event.type === 'tool') setLive((l) => l && { ...l, tools: [...l.tools, event] })
         if (event.type === 'draft') saved ||= event.saved
       }, () => {
         accepted = true
-        if (!chatId) setParams({ chat: id }, { replace: true })
+        if (chatId) return
+        setPick((p) => p && p.chat === null ? { ...p, chat: id } : p)
+        setParams({ chat: id }, { replace: true })
       })
     } catch (err) {
       setError(err)
@@ -310,7 +316,8 @@ export function Assistant({ book }: { book: Book }) {
         </Box>
         <Box sx={{ ...column, flexShrink: 0, pb: 'calc(8px + env(safe-area-inset-bottom))' }}>
           {error ? <Alert severity="error" sx={{ mb: 1 }}>{errorText(error)}</Alert> : null}
-          {lost && model && <Alert severity="info" sx={{ mb: 1 }}>{t('assistant.modelGone', { old: lost, model: model.model })}</Alert>}
+          {lost && model && <Alert severity="info" sx={{ mb: 1 }}>{lost !== model.model ? t('assistant.modelGone', { old: lost, model: model.model })
+            : t(model.own_key ? 'assistant.nowYourKey' : 'assistant.nowServerKey', { model: model.model })}</Alert>}
           {theirs && <Typography color="textSecondary" variant="body2" sx={{ py: 1 }}>{t('assistant.onlyAuthor', { name: theirs.author })}</Typography>}
           {!notReady && !theirs && !gone && !unknown && (
             <Box component="form" onSubmit={ask}>
@@ -325,7 +332,7 @@ export function Assistant({ book }: { book: Book }) {
                   }} />
                 <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'flex-end', gap: 1 }}>
                   {model && s && <ModelMenu models={s.models} value={model} fallback={s.default} limit={s.monthly_limit}
-                    keysTo={`/books/${book.id}/settings/you/ai-apps`} onPick={(m) => { setPicked(m); setDropped(null) }} />}
+                    keysTo={`/books/${book.id}/settings/you/ai-apps`} onPick={(m) => { setPick({ chat: chatId, model: m }); setDrop(null) }} />}
                   <IconButton type="submit" aria-label={t('assistant.send')} disabled={!canAsk || !text.trim() || !!live}
                     sx={{ bgcolor: 'primary.main', color: 'primary.contrastText', '&:hover': { bgcolor: 'primary.dark' },
                       '&.Mui-disabled': { bgcolor: 'action.disabledBackground' } }}>

@@ -50,7 +50,8 @@ function Keys({ ai: { providers, own_keys, own_keys_allowed, monthly_limit } }: 
   const changed = useAiChanged()
   const remove = useAiRun()
   const [editing, setEditing] = useState<string | null>(null)
-  const [tests, setTests] = useState<Record<string, string | null>>({}) // the problem's text, null when it worked
+  const [tests, setTests] = useState<Record<string, string | null | undefined>>({}) // the problem's text, null when it worked
+  const [testing, setTesting] = useState<string | null>(null)
   // A provider the server uses without a key has no use for one.
   const open = providers.filter((p) => own_keys.some((k) => k.provider_id === p.id)
     || (own_keys_allowed && !(p.server_key && !p.server_key.has_key)))
@@ -59,6 +60,8 @@ function Keys({ ai: { providers, own_keys, own_keys_allowed, monthly_limit } }: 
     await send('PUT', '/v1/ai/key', { provider_id: p.id, key, confirmed: true, keep_others: true })
     await changed()
     setEditing(null)
+    setTests((all) => ({ ...all, [p.id]: undefined }))
+    setTesting(p.id)
     let problem: string | null
     try {
       const result = await send<Tested>('POST', '/v1/ai/key/test', { provider_id: p.id })
@@ -67,6 +70,7 @@ function Keys({ ai: { providers, own_keys, own_keys_allowed, monthly_limit } }: 
       problem = errorText(error)
     }
     setTests((all) => ({ ...all, [p.id]: problem }))
+    setTesting(null)
   }
 
   if (!open.length) return null
@@ -82,11 +86,12 @@ function Keys({ ai: { providers, own_keys, own_keys_allowed, monthly_limit } }: 
               {!saved ? t(p.server_key ? 'aiKey.serverHas' : 'aiKey.serverLacks')
                 : !saved.usable ? t('aiKey.unreadable')
                 : t('aiKey.savedOn', { date: new Date(saved.saved_at).toLocaleDateString(currentLanguage(), { day: 'numeric', month: 'short' }) })}
+              {testing === p.id && <Typography variant="inherit" component="span" role="status" sx={{ display: 'block' }}>{t('aiKey.testing')}</Typography>}
               {saved && test !== undefined && <Typography variant="inherit" component="span" role="status" sx={{ display: 'block', color: test ? 'error.main' : 'success.main' }}>
                 {test ?? t('aiKey.works')}
               </Typography>}
             </>}>
-              {own_keys_allowed && <Button sx={{ color: 'primary.main' }} aria-label={t(saved ? 'aiKey.replaceFor' : 'aiKey.addFor', { name: p.name })}
+              {own_keys_allowed && !(p.server_key && !p.server_key.has_key) && <Button sx={{ color: 'primary.main' }} disabled={testing !== null} aria-label={t(saved ? 'aiKey.replaceFor' : 'aiKey.addFor', { name: p.name })}
                 onClick={() => setEditing(p.id)}>{t(saved ? 'aiKey.replace' : 'aiKey.add')}</Button>}
               {saved && <Button color="error" disabled={remove.busy} aria-label={t('aiKey.removeFor', { name: p.name })}
                 onClick={() => remove.run(() => send('DELETE', `/v1/ai/key?provider_id=${p.id}`))}>{t('aiKey.remove')}</Button>}
@@ -114,9 +119,10 @@ function NewChats({ ai }: { ai: Ai }) {
   if (options.length < 2) return null
   const wanted = [ai.choice, ai.default && { ...ai.default, own_key: false }, ai.default && { ...ai.default, own_key: true }]
   const value = wanted.map((w) => options.findIndex((o) => sameChoice(o, w))).find((i) => i >= 0)
+    ?? Math.max(options.findIndex((o) => !o.own_key), 0)
   return (
     <FormSection title={t('aiKey.newChats')}>
-      <TextField select size="small" label={t('aiServer.model')} value={value ?? ''} disabled={busy} sx={{ maxWidth: 480 }} helperText={t('aiKey.pickInChat')}
+      <TextField select size="small" label={t('aiServer.model')} value={value} disabled={busy} sx={{ maxWidth: 480 }} helperText={t('aiKey.pickInChat')}
         onChange={(e) => {
           const { provider_id, model, own_key } = options[Number(e.target.value)]
           void run(() => send('PUT', '/v1/ai/choice', { provider_id, model, own_key }))

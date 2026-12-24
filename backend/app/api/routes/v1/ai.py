@@ -181,7 +181,7 @@ def test_own_key(body: OwnTest, user_id: UUID = Depends(current_user), db: Sessi
     stored = db.execute(text("select key_ciphertext from ai_user_keys where provider_id = :p"),
                         {"p": provider.id}).scalar()
     key = stored and ai_keys.decrypt(stored, user_id, provider.base_url)
-    if not key or not _settings(db)["own_keys"]:
+    if not key or not _settings(db)["own_keys"] or (provider.server_key and not provider.server_key.has_key):
         raise HTTPException(409, "ai_no_key")
     db.commit()
     with testing_lock:

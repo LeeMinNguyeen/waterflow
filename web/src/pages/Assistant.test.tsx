@@ -74,6 +74,22 @@ describe('Assistant', () => {
     await waitFor(() => expect(api.writes()[0].body).toEqual({ content: 'Hi', provider_id: 'q', model: 'g1', own_key: true }))
   })
 
+  it('keeps a picked model to the chat it was picked in', async () => {
+    const mine = { provider_id: 'q', provider: 'Gemini', model: 'g1', own_key: true }
+    const api = fakeApi(routes({
+      [`GET ${base}`]: { ...status, models: [model, mine] },
+      [`POST ${base}/chats/c1/messages`]: () => sse({ type: 'done', message_id: 'm2' }),
+    }))
+    const user = userEvent.setup()
+    await renderApp(<Assistant book={book} />, { history: ['/?chat=c1', '/'] })
+    await user.click(await screen.findByRole('button', { name: 'Model: m1' }))
+    await user.click(screen.getByRole('menuitemradio', { name: 'g1' }))
+    await user.click(screen.getByRole('button', { name: /March spending/ }))
+    await user.type(await box(), 'Hi')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(api.writes()[0].body).toEqual({ content: 'Hi' }))
+  })
+
   it('says when the chat’s model isn’t allowed any more', async () => {
     fakeApi(routes({ [`GET ${base}/chats/c1`]: { ...reply(), provider_id: 'p', model: 'old', own_key: false } }))
     await renderApp(<Assistant book={book} />, { route: '/?chat=c1' })

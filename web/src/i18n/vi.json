@@ -996,7 +996,9 @@
     "yourKey": "khóa của bạn",
     "free": "Không tính vào {{limit}} câu của bạn",
     "yourKeys": "Khóa AI của bạn",
-    "modelGone": "{{old}} không còn được phép ở đây. Cuộc trò chuyện này giờ dùng {{model}}."
+    "modelGone": "{{old}} không còn được phép ở đây. Cuộc trò chuyện này giờ dùng {{model}}.",
+    "nowYourKey": "Cuộc trò chuyện này giờ dùng {{model}} bằng khóa của bạn.",
+    "nowServerKey": "Cuộc trò chuyện này giờ dùng {{model}} bằng khóa của máy chủ."
   },
   "mcp": {
     "title": "Ứng dụng AI",
@@ -1123,7 +1125,8 @@
     "saveTest": "Lưu và kiểm tra",
     "works": "Dùng được.",
     "newChats": "Cuộc trò chuyện mới dùng",
-    "pickInChat": "Bạn có thể chọn mô hình khác trong từng cuộc trò chuyện."
+    "pickInChat": "Bạn có thể chọn mô hình khác trong từng cuộc trò chuyện.",
+    "testing": "Đang kiểm tra…"
   },
   "aiServer": {
     "providers": "Nhà cung cấp",
