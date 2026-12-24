@@ -42,6 +42,7 @@ class Chat(BaseModel):
     title: str
     shared: bool
     mine: bool
+    author: str
     created_at: datetime
     last_message_at: datetime
 
@@ -74,8 +75,10 @@ class ChatWithMessages(Chat):
     messages: list[Message]
 
 
-CHAT = ("select id, title, shared, user_id = current_app_user() as mine, created_at, last_message_at from ai_chats"
-        " where book_id = :b")
+CHAT = ("select id, title, shared, user_id = current_app_user() as mine, created_at, last_message_at,"
+        " (select coalesce(p.display_name, p.name) from book_people p"
+        "   where p.book_id = c.book_id and p.user_id = c.user_id) as author"
+        " from ai_chats c where book_id = :b")
 
 
 LIVE = """
@@ -177,6 +180,18 @@ def rename(book_id: UUID, chat_id: UUID, body: Rename, db: Session = Depends(get
     db.execute(text("update ai_chats set title = :t where id = :c"), {"t": body.title, "c": chat_id})
     db.commit()
     return _chat(db, book_id, chat_id)
+
+
+class Share(BaseModel):
+    on: bool
+
+
+@router.put("/chats/{chat_id}/shared", status_code=204)
+def share(book_id: UUID, chat_id: UUID, body: Share, db: Session = Depends(get_db)) -> Response:
+    _own_chat(db, book_id, chat_id)
+    db.execute(text("update ai_chats set shared = :s where id = :c"), {"s": body.on, "c": chat_id})
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.delete("/chats/{chat_id}", status_code=204)

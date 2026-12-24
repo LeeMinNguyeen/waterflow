@@ -191,7 +191,7 @@ export type Ai = {
 export type AssistantStatus = {
   on: boolean; key: 'server' | 'own' | null; questions_used: number; monthly_limit: number; auto_save: boolean
 }
-export type AssistantChat = { id: string; title: string; shared: boolean; mine: boolean; last_message_at: string }
+export type AssistantChat = { id: string; title: string; shared: boolean; mine: boolean; author: string; last_message_at: string }
 export type AssistantTool = { name: string; arguments: Record<string, unknown> }
 export type AssistantShows = Record<string, string | undefined> & { was?: never; now?: never }
 export type AssistantStep = AssistantShows | { was: Record<string, string | undefined>; now: Record<string, string | undefined> }

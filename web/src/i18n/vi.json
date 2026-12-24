@@ -893,7 +893,7 @@
     "newChat": "Cuộc trò chuyện mới",
     "chats": "Trò chuyện",
     "noChats": "Chưa có cuộc trò chuyện nào.",
-    "shared": "Chia sẻ với cả sổ",
+    "shared": "Đã chia sẻ với sổ",
     "chatActions": "Thao tác với cuộc trò chuyện",
     "rename": "Đổi tên",
     "delete": "Xoá cuộc trò chuyện",
@@ -949,7 +949,17 @@
     "offAction": "Bật trong Cài đặt",
     "keyTitle": "Trợ lý cần một khóa",
     "keyText": "Máy chủ này không có khóa riêng. Thêm khóa của bạn để bắt đầu hỏi.",
-    "keyAction": "Thêm khóa của bạn"
+    "keyAction": "Thêm khóa của bạn",
+    "sharedBy": "{{name}} chia sẻ",
+    "onlyAuthor": "Chỉ {{name}} được hỏi trong cuộc trò chuyện này.",
+    "yours": "Của bạn",
+    "others": "Người khác chia sẻ",
+    "share": "Chia sẻ với sổ",
+    "stopSharing": "Ngừng chia sẻ",
+    "shareTitle": "Chia sẻ cuộc trò chuyện này với {{book}}?",
+    "shareWho": "Mọi thành viên đọc được toàn bộ, cả những gì bạn hỏi sau này, kể cả người chỉ xem và người tham gia sau.",
+    "shareAsk": "Chỉ bạn được hỏi trong đó. Bạn có thể ngừng chia sẻ bất cứ lúc nào.",
+    "shareChat": "Chia sẻ"
   },
   "mcp": {
     "title": "Ứng dụng AI",

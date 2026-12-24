@@ -11,6 +11,7 @@ import Drawer from '@mui/material/Drawer'
 import FormControlLabel from '@mui/material/FormControlLabel'
 import IconButton from '@mui/material/IconButton'
 import List from '@mui/material/List'
+import ListSubheader from '@mui/material/ListSubheader'
 import ListItemButton from '@mui/material/ListItemButton'
 import ListItemText from '@mui/material/ListItemText'
 import Menu from '@mui/material/Menu'
@@ -39,6 +40,14 @@ import { newId } from '../lib/uuid'
 type Live = { chat: string; fresh: boolean; question: string; text: string; tools: AssistantTool[] }
 const ANSWER_MS = 600_000
 
+function dayLabel(at: string, language: string) {
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())
+  const when = new Date(at)
+  const ago = (day(new Date()) - day(when)) / 86_400_000
+  return ago <= 1 ? new Intl.RelativeTimeFormat(language, { numeric: 'auto' }).format(-Math.max(ago, 0), 'day')
+    : when.toLocaleDateString(language, { day: 'numeric', month: 'short' })
+}
+
 export function Assistant({ book }: { book: Book }) {
   const { t } = useTranslation()
   const errorText = useErrorText()
@@ -53,7 +62,7 @@ export function Assistant({ book }: { book: Book }) {
   const [error, setError] = useState<unknown>(null)
   const [list, setList] = useState(false)
   const [menu, setMenu] = useState<HTMLElement | null>(null)
-  const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null)
+  const [dialog, setDialog] = useState<'rename' | 'share' | 'delete' | null>(null)
   const end = useRef<HTMLDivElement>(null)
 
   const url = `/v1/books/${book.id}/assistant`
@@ -70,13 +79,16 @@ export function Assistant({ book }: { book: Book }) {
       return last?.role === 'user' && Date.now() - Date.parse(last.created_at) < ANSWER_MS ? 3_000 : false
     },
   })
-  const current = chatId ? chat.data : undefined
+  // Stopped being shared, or deleted, while it was open.
+  const gone = chat.error instanceof ApiError && chat.error.status === 404
+  const current = chatId && !gone ? chat.data : undefined
+  const theirs = current && !current.mine ? current : null
   const shown = live && (live.chat === chatId || (!chatId && live.fresh)) ? live : null
   let messages = current?.messages ?? []
   const last = messages.at(-1)
   if (shown && last?.role === 'user' && last.content === shown.question) messages = messages.slice(0, -1)
   const s = status.data
-  const canAsk = !!s?.on && !!s.key && (!current || current.mine)
+  const canAsk = !!s?.on && !!s.key && !gone && !theirs
   const canEdit = book.role !== 'viewer'
   const noProvider = useAi().data?.providers.length === 0
   const notReady = chatId || shown || !s ? null : !s.on ? (book.role === 'owner' ? 'off' as const : null) : !s.key ? 'key' as const : null
@@ -150,15 +162,25 @@ export function Assistant({ book }: { book: Book }) {
     </Stack>
   )
 
+  const rows = (mine: boolean) => chats.data?.filter((c) => c.mine === mine).map((c) => (
+    <ListItemButton key={c.id} selected={c.id === chatId} onClick={() => open(c.id)} sx={{ borderRadius: 1 }}>
+      <ListItemText primary={c.title} slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
+        secondary={[mine ? c.shared && t('assistant.shared') : c.author, dayLabel(c.last_message_at, currentLanguage())].filter(Boolean).join(' · ')} />
+    </ListItemButton>
+  ))
+  const others = chats.data?.some((c) => !c.mine)
   const chatList = (
-    <List disablePadding aria-label={t('assistant.chats')}>
-      {chats.data?.map((c) => (
-        <ListItemButton key={c.id} selected={c.id === chatId} onClick={() => open(c.id)} sx={{ borderRadius: 1 }}>
-          <ListItemText primary={c.title} secondary={c.mine ? null : t('assistant.shared')} slotProps={{ primary: { noWrap: true } }} />
-        </ListItemButton>
-      ))}
-      {chats.data?.length === 0 && <Typography variant="body2" color="textSecondary" sx={{ px: 2, py: 1 }}>{t('assistant.noChats')}</Typography>}
-    </List>
+    <>
+      <List disablePadding aria-label={t('assistant.chats')} subheader={others ? <ListSubheader disableSticky>{t('assistant.yours')}</ListSubheader> : undefined}>
+        {rows(true)}
+        {chats.data?.every((c) => !c.mine) && <Typography variant="body2" color="textSecondary" sx={{ px: 2, py: 1 }}>{t('assistant.noChats')}</Typography>}
+      </List>
+      {others && (
+        <List disablePadding aria-label={t('assistant.others')} subheader={<ListSubheader disableSticky>{t('assistant.others')}</ListSubheader>}>
+          {rows(false)}
+        </List>
+      )}
+    </>
   )
 
   return (
@@ -173,7 +195,14 @@ export function Assistant({ book }: { book: Book }) {
         <Stack spacing={2} sx={{ flex: 1, minWidth: 0, maxWidth: 760, minHeight: '60dvh' }}>
           {current && (
             <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
-              <Typography variant="h2" noWrap sx={{ flex: 1, minWidth: 0 }}>{current.title}</Typography>
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography variant="h2" noWrap>{current.title}</Typography>
+                {(theirs || current.shared) && (
+                  <Typography variant="caption" color="textSecondary">
+                    {theirs ? t('assistant.sharedBy', { name: theirs.author }) : t('assistant.shared')}
+                  </Typography>
+                )}
+              </Box>
               {current.mine && (
                 <IconButton size="small" aria-label={t('assistant.chatActions')} onClick={(e) => setMenu(e.currentTarget)}>
                   <MoreVertIcon fontSize="small" />
@@ -190,15 +219,15 @@ export function Assistant({ book }: { book: Book }) {
               </Button>}
             </Stack>
           )}
-          {!notReady && s?.on && canEdit && (
+          {!notReady && s?.on && canEdit && !theirs && (
             <Box>
               <FormControlLabel label={t('assistant.autoSave')} control={
                 <Switch size="small" checked={s.auto_save} onChange={(e) => act(() => send('PUT', `${url}/auto-save`, { on: e.target.checked }))} />} />
               <Typography variant="caption" color="textSecondary" component="div">{t('assistant.autoSaveHint')}</Typography>
             </Box>
           )}
-          {!notReady && s && !s.on && <Alert severity="info">{t('errors.ai_off')}</Alert>}
-          {!notReady && s?.on && !s.key && <Alert severity="info">{t('errors.ai_no_key')}</Alert>}
+          {!notReady && !theirs && s && !s.on && <Alert severity="info">{t('errors.ai_off')}</Alert>}
+          {!notReady && !theirs && s?.on && !s.key && <Alert severity="info">{t('errors.ai_no_key')}</Alert>}
           {chat.error ? <Alert severity="error">{errorText(chat.error)}</Alert> : null}
           {!notReady && !chatId && !shown && <Typography color="textSecondary">{t('assistant.intro')}</Typography>}
           <Stack spacing={2} sx={{ flex: 1 }} aria-live="polite">
@@ -206,7 +235,7 @@ export function Assistant({ book }: { book: Book }) {
               <Stack key={m.id} spacing={1}>
                 {m.role === 'user' ? question(m.content) : answer(m.content, reads(m.tools), (
                   <>
-                    {m.drafts.map((d) => <DraftCard key={d.id} bookId={book.id} chatId={chatId!} draft={d} canSave={canEdit && !!current?.mine} onChanged={changed} />)}
+                    {m.drafts.map((d) => <DraftCard key={d.id} bookId={book.id} chatId={chatId!} draft={d} canSave={canEdit && !theirs} onChanged={changed} />)}
                     {m.error && <Alert severity="error">{errorText(new ApiError(0, m.error))}</Alert>}
                   </>
                 ))}
@@ -220,7 +249,8 @@ export function Assistant({ book }: { book: Book }) {
             )}
           </Stack>
           {error ? <Alert severity="error">{errorText(error)}</Alert> : null}
-          {!notReady && <Box component="form" onSubmit={ask} sx={{ position: 'sticky', bottom: { xs: 'calc(64px + env(safe-area-inset-bottom))', md: 0 }, bgcolor: 'background.default', py: 1 }}>
+          {theirs && <Typography color="textSecondary" variant="body2">{t('assistant.onlyAuthor', { name: theirs.author })}</Typography>}
+          {!notReady && !theirs && !gone && <Box component="form" onSubmit={ask} sx={{ position: 'sticky', bottom: { xs: 'calc(64px + env(safe-area-inset-bottom))', md: 0 }, bgcolor: 'background.default', py: 1 }}>
             <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end' }}>
               <TextField fullWidth multiline maxRows={6} size="small" value={text} disabled={!canAsk}
                 placeholder={t('assistant.ask')} slotProps={{ htmlInput: { 'aria-label': t('assistant.ask'), maxLength: 4000 } }}
@@ -248,6 +278,9 @@ export function Assistant({ book }: { book: Book }) {
         {chatList}
       </Drawer>
       <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
+        {current?.shared
+          ? <MenuItem onClick={() => { setMenu(null); void act(() => send('PUT', `${url}/chats/${current.id}/shared`, { on: false })) }}>{t('assistant.stopSharing')}</MenuItem>
+          : <MenuItem onClick={() => { setMenu(null); setDialog('share') }}>{t('assistant.share')}</MenuItem>}
         <MenuItem onClick={() => { setMenu(null); setDialog('rename') }}>{t('assistant.rename')}</MenuItem>
         <MenuItem sx={{ color: 'error.main' }} onClick={() => { setMenu(null); setDialog('delete') }}>{t('assistant.delete')}</MenuItem>
       </Menu>
@@ -258,22 +291,25 @@ export function Assistant({ book }: { book: Book }) {
             const title = String(new FormData(e.currentTarget).get('title') ?? '').trim()
             void act(async () => {
               if (dialog === 'rename') await send('PATCH', `${url}/chats/${current.id}`, { title })
+              else if (dialog === 'share') await send('PUT', `${url}/chats/${current.id}/shared`, { on: true })
               else {
                 await send('DELETE', `${url}/chats/${current.id}`)
                 open(null)
               }
             })
           }}>
-            <DialogTitle>{t(dialog === 'rename' ? 'assistant.rename' : 'assistant.delete')}</DialogTitle>
+            <DialogTitle>{dialog === 'share' ? t('assistant.shareTitle', { book: book.name }) : t(`assistant.${dialog}`)}</DialogTitle>
             <DialogContent>
               {dialog === 'rename'
                 ? <TextField autoFocus required fullWidth name="title" label={t('assistant.title')} defaultValue={current.title} margin="dense" slotProps={{ htmlInput: { maxLength: 100 } }} />
-                : <Typography>{t('assistant.deleteConfirm', { title: current.title })}</Typography>}
+                : dialog === 'share'
+                  ? <Stack spacing={1}><Typography>{t('assistant.shareWho')}</Typography><Typography>{t('assistant.shareAsk')}</Typography></Stack>
+                  : <Typography>{t('assistant.deleteConfirm', { title: current.title })}</Typography>}
             </DialogContent>
             <DialogFooter>
               <Box sx={{ flex: 1 }} />
               <Button color="inherit" onClick={() => setDialog(null)}>{t('common.cancel')}</Button>
-              <Button type="submit" variant="contained" color={dialog === 'delete' ? 'error' : 'primary'}>{t(dialog === 'rename' ? 'assistant.save' : 'assistant.delete')}</Button>
+              <Button type="submit" variant="contained" color={dialog === 'delete' ? 'error' : 'primary'}>{t(dialog === 'rename' ? 'assistant.save' : dialog === 'share' ? 'assistant.shareChat' : 'assistant.delete')}</Button>
             </DialogFooter>
           </Box>
         </Dialog>
