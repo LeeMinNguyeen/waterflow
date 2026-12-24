@@ -448,3 +448,68 @@ def test_waiting_changes_are_private_and_purged_after_seven_days(database):
     owner_sql(database, "update mcp_drafts set created_at = now() - interval '8 days'")
     owner_sql(database, "select purge_mcp()")
     assert waiting(user) == 0
+
+
+def test_a_demoted_members_app_loses_the_permission_for_good():
+    owner, book, _ = writing("demote_owner")
+    member = new_user(f"mcp_demoted_{uuid.uuid4().hex[:6]}")
+    share(owner, book, member, "editor")
+    run(member, "insert into sessions (token_sha256, user_id) values (:h, :u)", h=h(str(member)), u=member)
+    connection = call(member, WRITE, c=register(), r=BACK, res=RESOURCE, code=h(uuid.uuid4().hex), ch="x",
+                      books=[book], write=[book])
+    draft(member, connection, book)
+    for role in ("viewer", "editor"):
+        run(owner, f"update book_members set role = '{role}' where book_id = :b and user_id = :u", b=book, u=member)
+    assert waiting(member) == 0
+    assert refused(member, DRAFT, c=connection, u=member, b=book) == "InsufficientPrivilege"
+
+
+def test_an_approval_during_a_demotion_waits_and_gets_no_permission():
+    owner, book, _ = writing("demote_race")
+    member = new_user(f"mcp_racing_{uuid.uuid4().hex[:6]}")
+    share(owner, book, member, "editor")
+    run(member, "insert into sessions (token_sha256, user_id) values (:h, :u)", h=h(str(member)), u=member)
+    client, result = register(), []
+
+    def approving():
+        try:
+            call(member, WRITE, c=client, r=BACK, res=RESOURCE, code=h(uuid.uuid4().hex), ch="x", books=[book],
+                 write=[book])
+            result.append("approved")
+        except DBAPIError:
+            result.append("refused")
+
+    other = threading.Thread(target=approving)
+    with session_of(owner) as s:
+        s.execute(text("update book_members set role = 'viewer' where book_id = :b and user_id = :u"),
+                  {"b": book, "u": member})
+        other.start()
+        time.sleep(0.5)
+        assert result == []
+    other.join(10)
+    assert result == ["refused"]
+
+
+def test_a_change_drafted_as_the_permission_is_taken_back_does_not_survive():
+    user, book, connection = writing("draft_race")
+    done = threading.Event()
+
+    def revoking():
+        run(user, "select set_book_mcp_write(:b, false, false)", b=book)
+        done.set()
+
+    other = threading.Thread(target=revoking)
+    with session_of(user) as s:
+        s.execute(text(DRAFT), {"c": connection, "u": user, "b": book})
+        other.start()
+        assert not done.wait(0.5)
+    other.join(10)
+    assert done.is_set() and waiting(user) == 0
+
+
+def test_saving_is_one_way():
+    user, book, connection = writing("saved")
+    draft(user, connection, book)
+    run(user, "update mcp_drafts set saved_at = now()")
+    run(user, "update mcp_drafts set saved_at = null")
+    assert q(user, "select saved_at is not null from mcp_drafts") == [(True,)]

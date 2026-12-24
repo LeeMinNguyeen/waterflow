@@ -10,7 +10,8 @@ create table if not exists mcp_drafts (
   user_id        uuid not null,
   connection_id  uuid not null,
   book_id        uuid not null,
-  steps          jsonb not null check (jsonb_typeof(steps) = 'array'),
+  steps          jsonb not null check (jsonb_typeof(steps) = 'array' and jsonb_array_length(steps) <= 5
+                   and length(steps::text) <= 20000),
   created_at     timestamptz not null default now(),
   saved_at       timestamptz,
   foreign key (connection_id, book_id) references mcp_connection_books (connection_id, book_id) on delete cascade
@@ -24,8 +25,8 @@ create policy own_read on mcp_drafts for select using (user_id = current_app_use
 drop policy if exists own_delete on mcp_drafts;
 create policy own_delete on mcp_drafts for delete using (user_id = current_app_user());
 drop policy if exists own_saved on mcp_drafts;
-create policy own_saved on mcp_drafts for update using (user_id = current_app_user())
-  with check (user_id = current_app_user());
+create policy own_saved on mcp_drafts for update using (user_id = current_app_user() and saved_at is null)
+  with check (user_id = current_app_user() and saved_at is not null);
 drop policy if exists allowed_insert on mcp_drafts;
 create policy allowed_insert on mcp_drafts for insert with check (
   user_id = current_app_user() and mcp_on() and can_write_book(book_id)
@@ -46,6 +47,33 @@ end $$;
 drop trigger if exists mcp_connection_books_drop_drafts on mcp_connection_books;
 create trigger mcp_connection_books_drop_drafts after update of can_write on mcp_connection_books for each row
   when (old.can_write and not new.can_write) execute function drop_mcp_drafts();
+
+-- Holds the grant, so that a permission being taken back waits and then removes this draft.
+create or replace function hold_mcp_grant() returns trigger
+language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
+begin
+  perform 1 from mcp_connection_books
+   where connection_id = new.connection_id and book_id = new.book_id and user_id = current_app_user() and can_write
+     for share;
+  if not found then
+    raise exception 'this app may not prepare changes in this book' using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end $$;
+drop trigger if exists mcp_drafts_hold_grant on mcp_drafts;
+create trigger mcp_drafts_hold_grant before insert on mcp_drafts for each row execute function hold_mcp_grant();
+
+-- A viewer's app changes nothing, and becoming an editor again doesn't give the permission back.
+create or replace function stop_viewer_mcp_writes() returns trigger
+language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
+begin
+  update mcp_connection_books set can_write = false
+   where book_id = new.book_id and user_id = new.user_id and can_write;
+  return null;
+end $$;
+drop trigger if exists book_members_stop_mcp_writes on book_members;
+create trigger book_members_stop_mcp_writes after update of role on book_members for each row
+  when (new.role = 'viewer') execute function stop_viewer_mcp_writes();
 
 -- A book AI apps may not read, they may not change, whatever turned reading off.
 create or replace function stop_mcp_writes() returns trigger
@@ -124,6 +152,8 @@ begin
   if (p_write <@ p_books) is not true then
     raise exception 'mcp_books_invalid: changes only in a chosen book';
   end if;
+  -- Held so that a member made a viewer meanwhile waits, and then loses what this gives.
+  perform 1 from book_members where user_id = u and book_id = any (p_write) order by book_id for share;
   for b in select distinct unnest(p_books) loop
     perform 1 from books k join book_members m on m.book_id = k.id
       where k.id = b and m.user_id = u and m.accepted_at is not null and k.mcp_allowed_at is not null
@@ -163,6 +193,10 @@ begin
     raise exception 'mcp_books_invalid: changes only in a chosen book';
   end if;
   -- A kept book's row is touched only when its permission changes, after every lock, and removals come last: deleting first would deadlock with a revocation.
+  -- The memberships whose permission may change, held first: a removal or a demotion then waits instead of deadlocking.
+  perform 1 from book_members m where m.user_id = u and (m.book_id = any (p_write) or m.book_id in (
+    select g.book_id from mcp_connection_books g where g.connection_id = p_connection and g.can_write))
+   order by m.book_id for share;
   for b in select distinct unnest(p_books) loop
     perform 1 from books k join book_members m on m.book_id = k.id
       where k.id = b and m.user_id = u and m.accepted_at is not null and k.mcp_allowed_at is not null
@@ -196,7 +230,7 @@ begin
   return n;
 end $$;
 
-revoke execute on function drop_mcp_drafts(), stop_mcp_writes(), set_book_mcp_write(uuid, boolean, boolean),
+revoke execute on function drop_mcp_drafts(), hold_mcp_grant(), stop_viewer_mcp_writes(), stop_mcp_writes(), set_book_mcp_write(uuid, boolean, boolean),
   mcp_may_write(uuid), mcp_approve(uuid, text, text, bytea, text, uuid[], bytea, uuid[]),
   mcp_set_books(uuid, uuid[], uuid[]) from public;
 grant execute on function stop_mcp_writes(), set_book_mcp_write(uuid, boolean, boolean),
