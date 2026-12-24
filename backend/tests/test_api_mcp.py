@@ -83,7 +83,7 @@ def test_an_app_signs_in_and_is_listed_until_disconnected(client, database):
     user, book, app = set_up(client)
     seen = client.get("/v1/oauth/authorize", headers=auth(user), params=ask(app)).json()
     assert seen == {"app": "Claude", "sends_to": "app.example.com",
-                    "books": [{"id": book, "name": "B", "role": "owner", "allowed": True}]}
+                    "books": [{"id": book, "name": "B", "role": "owner", "allowed": True, "shared": False}]}
     back = approve(client, user, app, [book])
     assert back["state"] == ["s&1"] and back["iss"] == ["http://testserver"]
     tokens = exchange(client, app, back["code"][0])
@@ -232,3 +232,47 @@ def test_a_large_or_unsized_body_is_refused_unread(client, path):
 def test_a_nul_in_the_resource_is_refused(client):
     user, book, app = set_up(client)
     assert exchange(client, app, "x", resource="a\x00").json() == {"error": "invalid_target"}
+
+
+def test_the_owner_of_a_connection_changes_its_books(client, database):
+    user, book, app = set_up(client)
+    second = _book(client, user)
+    exchange(client, app, approve(client, user, app, [book])["code"][0])
+    [connection] = client.get("/v1/me/mcp", headers=auth(user)).json()["connections"]
+    path = f"/v1/me/mcp/connections/{connection['id']}"
+
+    def change(who, books):
+        return client.put(path, headers=auth(who), json={"books": books})
+
+    def read():
+        return client.get("/v1/me/mcp", headers=auth(user)).json()["connections"][0]["books"]
+
+    assert change(user, [second]).json() == {"detail": "mcp_books_invalid"}
+    assert change(user, []).json() == {"detail": "mcp_books_invalid"}
+    assert read() == [book]
+    allow(client, user, second)
+    other = signed_up(client)
+    assert change(other, [second]).status_code == 404
+    assert change(user, [second]).status_code == 204
+    assert read() == [second]
+    switch_server(database, False)
+    assert change(user, [second]).json() == {"detail": "mcp_off"}
+
+
+def test_a_book_with_another_member_says_it_is_shared(client, database):
+    user, book, app = set_up(client)
+    other = signed_up(client)
+    with database.connect() as c:
+        c.execute(text("insert into book_members (book_id, user_id, role, accepted_at) values (:b, :u, 'viewer', now())"),
+                  {"b": book, "u": other})
+    assert client.get("/v1/me/mcp", headers=auth(user)).json()["books"][0]["shared"] is True
+
+
+def test_an_ipv6_caller_is_limited_by_its_network():
+    from types import SimpleNamespace
+
+    from app.api.routes.v1.mcp_oauth import _network
+    of = lambda host: _network(SimpleNamespace(client=SimpleNamespace(host=host)))
+    assert of("2001:db8:1:2:aaaa::1") == of("2001:db8:1:2:bbbb::2") != of("2001:db8:1:3::1")
+    assert of("192.0.2.7") == of("::ffff:192.0.2.7") == "192.0.2.7" != of("::ffff:192.0.2.8")
+    assert of("x:y") == "x:y"

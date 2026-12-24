@@ -2,6 +2,7 @@
 it for chosen books. Also the server's and each book's switch, and a user's connections. The database checks codes,
 tokens and who may do what (the mcp_* functions)."""
 import base64
+import ipaddress
 import re
 from datetime import datetime
 from typing import Annotated, Any
@@ -59,6 +60,20 @@ def _return_address(uri: str) -> str | None:
     return uri if u.scheme == "https" else None
 
 
+def _network(request: Request) -> str:
+    """The caller's address, or its /64 for IPv6, where one caller has that many."""
+    host = request.client.host if request.client else "unknown"
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return host
+    if ip.version == 4:
+        return host
+    if ip.ipv4_mapped:
+        return str(ip.ipv4_mapped)
+    return str(ipaddress.ip_network((ip, 64), strict=False))
+
+
 def _on(db: Session) -> bool:
     return db.execute(text("select mcp_on()")).scalar()
 
@@ -93,7 +108,7 @@ def register(request: Request, body: Annotated[dict[str, Any], Body()], db: Sess
     """RFC 7591. Public clients only: PKCE stands in for a client secret."""
     if not _on(db):
         raise HTTPException(404, "not_found")
-    if not registrations.allow(request.client.host if request.client else "unknown"):
+    if not registrations.allow(_network(request)):
         return _oauth_error("slow_down", 429)
     uris = body.get("redirect_uris")
     if not (isinstance(uris, list) and 1 <= len(uris) <= 5 and all(isinstance(u, str) for u in uris)):
@@ -130,7 +145,9 @@ def _app_asking(db: Session, request: Request, ask: Ask) -> str:
     return row.name
 
 
-BOOKS = ("select b.id, b.name, m.role::text as role, b.mcp_allowed_at is not null as allowed"
+BOOKS = ("select b.id, b.name, m.role::text as role, b.mcp_allowed_at is not null as allowed,"
+         " exists (select 1 from book_members o where o.book_id = b.id and o.user_id <> m.user_id"
+         " and o.accepted_at is not null) as shared"
          " from books b join book_members m on m.book_id = b.id and m.user_id = current_app_user()"
          " where m.accepted_at is not null order by b.archived_at nulls first, b.created_at")
 
@@ -140,6 +157,7 @@ class McpBook(BaseModel):
     name: str
     role: str
     allowed: bool           # by an owner, for AI apps
+    shared: bool            # someone else is a member too
 
 
 class Consent(BaseModel):
@@ -277,6 +295,18 @@ def mine(request: Request, db: Session = Depends(get_db)) -> Mcp:
     return Mcp(on=_on(db), address=resource(request), books=_books(db), connections=[
         Connection(id=r.id, app=r.client_name, sends_to=urlsplit(r.redirect_uri).hostname, created_at=r.created_at,
                    last_used_at=r.last_used_at, books=r.books) for r in rows])
+
+
+class Books(BaseModel):
+    books: list[UUID] = Field(max_length=200)
+
+
+@router.put("/me/mcp/connections/{connection_id}", status_code=204)
+def change_books(connection_id: UUID, body: Books, db: Session = Depends(get_db)) -> Response:
+    if not db.execute(text("select mcp_set_books(:i, :b)"), {"i": connection_id, "b": body.books}).scalar():
+        raise HTTPException(404, "not_found")
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.delete("/me/mcp/connections/{connection_id}", status_code=204)

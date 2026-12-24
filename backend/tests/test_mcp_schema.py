@@ -323,3 +323,49 @@ def test_an_approval_that_arrives_during_a_password_reset_is_refused(database):
         time.sleep(0.5)
     other.join(10)
     assert result == [None] and connections(database, user) == 0
+
+
+def test_a_member_removed_while_books_change_is_not_held_up(database):
+    owner, (shared,) = setup("set_owner")
+    user, (own, added) = setup("set_member", books=2)
+    share(owner, shared, user, "viewer")
+    client = register()
+    code = uuid.uuid4().hex
+    connection = approve(user, client, [shared, own], code)
+    assert exchange(client, code, "a" + code, "f" + code)
+    left, result = threading.Event(), []
+
+    def change():
+        try:
+            result.append(call(user, "select mcp_set_books(:i, :b)", i=connection, b=[shared, own, added]))
+        except DBAPIError as e:
+            result.append(str(e))
+
+    def leave():
+        owner_sql(database, "delete from book_members where book_id = :b and user_id = :u", b=shared, u=user)
+        left.set()
+
+    changing, leaving = threading.Thread(target=change), threading.Thread(target=leave)
+    with database.connect().execution_options(isolation_level="READ COMMITTED") as blocker, blocker.begin():
+        blocker.execute(text("select 1 from books where id = :b for update"), {"b": added})
+        changing.start()
+        time.sleep(0.5)
+        leaving.start()
+        assert left.wait(5)
+    changing.join(10)
+    leaving.join(10)
+    assert result[0] is True or "mcp_books_invalid" in result[0]
+    assert owner_sql(database, "select 1 from mcp_connection_books where connection_id = :i and book_id = :b",
+                     i=connection, b=shared) == []
+
+
+def test_a_full_queue_of_apps_drops_the_oldest_after_ten_minutes(database):
+    owner_sql(database, "delete from mcp_clients")
+    owner_sql(database, "insert into mcp_clients (name, redirect_uris)"
+                        " select 'x', array['https://a.example/cb'] from generate_series(1, 500)")
+    with pytest.raises(DBAPIError, match="rate_limited"):
+        register()
+    owner_sql(database, "update mcp_clients set created_at = now() - interval '11 minutes'")
+    register()
+    assert owner_sql(database, "select count(*) from mcp_clients") == [(451,)]
+    owner_sql(database, "delete from mcp_clients")
