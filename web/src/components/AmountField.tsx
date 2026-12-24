@@ -19,6 +19,8 @@ type Props = Omit<TextFieldProps, 'value' | 'onChange'> & {
   ariaLabel?: string
   // The amount can be below zero: a ± button flips it, since a phone's number pad has no minus key.
   signed?: boolean
+  // For text carried into a new field: the decimals it was typed with.
+  typedMinorUnit?: number
 }
 
 // Far longer than any real sum; working out a sum costs the square of its length, so a huge paste would freeze the tab.
@@ -26,21 +28,21 @@ const MAX_TYPED = 64
 
 // Amount input: groups thousands while typing and reads the number by the
 // language's separators ("1.250" in Vietnamese is one thousand two hundred fifty).
-export function AmountField({ value, onChange, minorUnit, big = false, unit, ariaLabel, signed = false, sx, ...props }: Props) {
+export function AmountField({ value, onChange, minorUnit, big = false, unit, ariaLabel, signed = false, typedMinorUnit, sx, ...props }: Props) {
   const { t } = useTranslation()
   const { hidden } = useHideAmounts()
   const [focused, setFocused] = useState(false)
   const touch = useMediaQuery('(pointer: coarse)')
   const lang = currentLanguage()
   // Grouping reads a separator by the decimals of the moment, so text typed for fewer decimals may be a different amount.
-  const [mine, setMine] = useState('')
-  const [decimals, setDecimals] = useState(minorUnit)
+  const [mine, setMine] = useState(typedMinorUnit === undefined ? '' : value)
+  const [decimals, setDecimals] = useState(typedMinorUnit ?? minorUnit)
   const [stale, setStale] = useState('')
   if (decimals !== minorUnit) {
     setDecimals(minorUnit)
     setStale(minorUnit > decimals && value === mine ? value : '')
   }
-  const recheck = stale !== '' && value === stale
+  const recheck = stale !== '' && value === stale && !props.error
   const emit = (text: string) => {
     setMine(text)
     setStale('')

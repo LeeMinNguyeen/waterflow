@@ -67,6 +67,7 @@ type Form = {
   toAccount: string
   amount: string
   amountReceived: string
+  typedDecimals?: number // the amount's, when it came from another book
   category: string
   payee: string
   note: string
@@ -386,8 +387,9 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
   const owedOpening = openingBalance && !!from && liabilityKinds.includes(from.kind)
   const amountField = {
     value: owedOpening ? negated(form.amount) : form.amount,
-    onChange: (v: string) => set({ amount: owedOpening ? negated(v) : v }),
+    onChange: (v: string) => set({ amount: owedOpening ? negated(v) : v, typedDecimals: undefined }),
     minorUnit: amountMinor,
+    typedMinorUnit: form.typedDecimals,
     error: minus,
     signed: signed && !owedOpening,
   }
@@ -600,7 +602,7 @@ function TxnForm({ book, txn: initial, defaults, onClose, minorOf, carry, onSwit
             <ListItemButton key={b.id} selected={b.id === book.id} sx={{ px: 0, minHeight: 52, borderTop: 1, borderColor: 'divider' }}
               onClick={() => {
                 setSheet(null)
-                if (b.id !== book.id) onSwitchBook?.(b, { type: form.type, amount: form.amount, date: form.date, time: form.time, payee: form.payee,
+                if (b.id !== book.id) onSwitchBook?.(b, { type: form.type, amount: form.amount, typedDecimals: form.typedDecimals ?? amountMinor, date: form.date, time: form.time, payee: form.payee,
                   note: form.note, account: '', toAccount: '', amountReceived: '', category: '' })
               }}>
               {b.name}

@@ -822,6 +822,22 @@ describe("adding on a phone, the owner's concept (waterflow#143)", () => {
     expect(api.writes()[0].body).toMatchObject({ entries: [{ account_id: 'acb', amount: -300_000 }] })
   })
 
+  it('asks to check an amount carried into a book whose currency has more decimals (#201)', async () => {
+    fakeApi({
+      'GET /v1/currencies': currencies,
+      'GET /v1/books': [book, { ...book, id: 'b2', name: 'Trip', base_currency: 'USD' }],
+      'GET /v1/books/b1/accounts': [cash],
+      'GET /v1/books/b1/categories': [],
+      'GET /v1/books/b2/accounts': [{ ...cash, id: 'usd', name: 'Dollars', currency: 'USD' }],
+      'GET /v1/books/b2/categories': [],
+    })
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+    await userEvent.type(await screen.findByLabelText('Amount'), '125')
+    await userEvent.click(await screen.findByRole('button', { name: 'Book: Personal' }))
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Switch book' })).getByText('Trip'))
+    expect(await screen.findByText('Check the amount: the currency changed after you typed it.')).toBeInTheDocument()
+  })
+
   it('keeps edit history and delete in the ⋮ menu when editing', async () => {
     phoneServer()
     await renderApp(<TxnDialog book={book} txn={lunch} onClose={() => {}} />)
