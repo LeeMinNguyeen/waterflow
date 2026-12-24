@@ -40,6 +40,15 @@ def test_the_login_reads_and_nothing_else(login):
             c.exec_driver_sql(sql)
 
 
+def test_a_questions_file_marks_answers():
+    said = {"text": "October: 1,500.25 USD", "drafts": [{"now": {"amount": "120,000 VND", "account": "Cash"}}]}
+    assert bench.marked({"has": ["150025", "october"], "lacks": ["999"], "lang": "en", "drafts": 1,
+                         "draft": {"amount": "120000", "account": "cash"}}, said) is None
+    assert bench.marked({"has": ["999"], "drafts": 0, "draft": {"amount": "130000"}}, said) == (
+        "no 999; 1 drafts, not 0; no right draft")
+    assert bench.marked({"lang": "en"}, said) == bench.READ
+
+
 def test_a_bad_address_is_refused_without_echoing_it(monkeypatch):
     for value in ("postgresql://u:Sec@retPw@127.0.0.1/dev", "postgresql://u:p@s:retPw@localhost:5499/dev",
                   "postgresql://u:retPw/x@h/dev", "postgresql://u:x@localhost/dev?host=retPw"):

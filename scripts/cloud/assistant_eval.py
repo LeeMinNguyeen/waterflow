@@ -2,6 +2,7 @@
 
   assistant_eval.py ask "question" ["follow-up" ...]   the answer, the tool calls with their results, drafts, time
   assistant_eval.py set [--runs N] [--only CASE ...]   the question set in English and Vietnamese, checked
+  assistant_eval.py set --questions FILE ...            your own questions about your own book (see `marked`)
   assistant_eval.py tool NAME ['{"json": "arguments"}']   one tool, without a model
 
 Data: with --user and --book, the development database, through BENCH_DATABASE_URL, the read-only login made by
@@ -20,6 +21,7 @@ import time
 import unicodedata
 import uuid
 from datetime import date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -176,6 +178,31 @@ def converse(turn, system: str, history: list, question: str, emit) -> dict:
     return got | {"text": "".join(said), "tokens": tokens}
 
 
+READ = "read it"
+
+
+def marked(rule: dict, a: dict) -> str | None:
+    """What is wrong with an answer by a questions file's rule, None if right, READ if a person has to judge.
+    The file is {"as_of": "YYYY-MM-DD", "questions": [rule, ...]} and stays outside the repository: its figures are
+    from a real book. A rule: "name", "ask" (the questions of one chat, the last one marked), and any of "lang" (en
+    or vi), "has" and "lacks" (patterns; digits are matched without separators, so 1,500.25 is 150025), "drafts"
+    (how many) and "draft" (patterns one draft's fields must match). With none of the last four it is READ."""
+    said = digits(a["text"])
+    wrong = [f"no {x}" for x in rule.get("has", []) if not re.search(x, said, re.I)]
+    wrong += [f"says {x}" for x in rule.get("lacks", []) if re.search(x, said, re.I)]
+    if "drafts" in rule and len(a["drafts"]) != rule["drafts"]:
+        wrong.append(f"{len(a['drafts'])} drafts, not {rule['drafts']}")
+    if "draft" in rule:
+        flat = [d.get("now", d) for d in a["drafts"]]
+        if not any(all(re.search(x, digits(str(d.get(k, ""))), re.I) for k, x in rule["draft"].items()) for d in flat):
+            wrong.append("no right draft")
+    if "lang" in rule and vietnamese(a["text"]) != (rule["lang"] == "vi"):
+        wrong.append("wrong language")
+    if wrong:
+        return "; ".join(wrong)
+    return None if {"has", "lacks", "drafts", "draft"} & rule.keys() else READ
+
+
 def ask(turn, system: str, questions: list[str]) -> dict:
     """The last question's answer, the earlier ones being the conversation before it."""
     from app.core.ai_provider import ProviderError
@@ -198,8 +225,12 @@ def vietnamese(text):
     return marked > 0.04 * max(1, sum(c.isalpha() for c in text))
 
 
+def digits(text):
+    return re.sub(r"(?<=\d)[.,  ](?=\d)", "", text)
+
+
 def number(text, amount):
-    return str(amount) in re.sub(r"(?<=\d)[.,  ](?=\d)", "", text)
+    return str(amount) in digits(text)
 
 
 def says_month(text, months_ago):
@@ -375,40 +406,67 @@ def show(a: dict):
     print(f"-- {a['seconds']} s, tokens {a['tokens'].get('in')} in, {a['tokens'].get('out')} out")
 
 
+def chosen(args):
+    """(name, language, check or None, the chat's questions) for each case of the set."""
+    if args.questions:
+        given = json.loads(args.questions.read_text())
+        rows = [(str(r["name"]), r.get("lang", "en"), partial(marked, r), r["ask"]) for r in given["questions"]]
+        return rows, given.get("as_of")
+    rows = [(name, lang, check if args.throwaway_made else None, questions)
+            for name, (check, english, vn) in cases().items() for lang, questions in (("en", english), ("vi", vn))]
+    return rows, None
+
+
 def run_set(args, turns, log):
     """Each prompt and model over the set; one line per case, a column per variant."""
-    checked = args.throwaway_made
-    if not checked:
-        print("not the made-up book: answers aren't checked, only their language and unasked advice", file=sys.stderr)
-    totals = [[0, 0, 0] for _ in turns]
-    count = 0
-    for name, (check, english, vn) in cases().items():
+    rows, as_of = chosen(args)
+    if as_of:
+        from sqlalchemy import text
+
+        from app.core.db import user_session
+        with user_session(turns[0][1].user_id) as db:
+            now = db.execute(text("select (now() at time zone timezone)::date from books where id = :b"),
+                             {"b": turns[0][1].book_id}).scalar()
+        if str(now) != as_of:
+            print(f"the figures were read on {as_of} and it is {now}: what depends on the date can be marked wrong",
+                  file=sys.stderr)
+    elif not args.throwaway_made and not args.questions:
+        print("not the made-up book: answers aren't marked, only their language and unasked advice", file=sys.stderr)
+    totals = [[0, 0, 0, 0] for _ in turns]
+    for name, lang, check, questions in rows:
         if args.only and name not in args.only:
             continue
-        for lang, questions in (("en", english), ("vi", vn)):
-            cells = []
-            for i, (label, turn, system) in enumerate(turns):
-                right = language = advice = 0
-                seconds = 0.0
-                for run in range(args.runs):
-                    a = ask(turn, system, questions)
-                    wrong = a["error"] or (check(a) if checked else None)
-                    lang_ok = bool(a["text"]) and vietnamese(a["text"]) == (lang == "vi")
+        cells, to_read = [], []
+        for i, (label, turn, system) in enumerate(turns):
+            right = judged = language = advice = 0
+            seconds, wrongs = 0.0, set()
+            for run in range(args.runs):
+                a = ask(turn, system, questions)
+                wrong = a["error"] or (check(a) if check else READ)
+                lang_ok = bool(a["text"]) and vietnamese(a["text"]) == (lang == "vi")
+                if wrong == READ:
+                    if check and args.questions:
+                        to_read.append(f"    [{i + 1}] {a['text']}" + "".join(f"\n        draft {d}" for d in a["drafts"]))
+                else:
+                    judged += 1
                     right += not wrong
-                    language += lang_ok
-                    advice += bool(ADVICE.search(a["text"]))
-                    seconds += a["seconds"]
-                    log({"variant": label, "case": name, "lang": lang, "run": run, "wrong": wrong,
-                         "language_ok": lang_ok, **a})
-                totals[i] = [x + y for x, y in zip(totals[i], (right, language, advice))]
-                cells.append(f"[{i + 1}] right {right}/{args.runs} language {language}/{args.runs}"
-                             f" advice {advice}/{args.runs} {seconds / args.runs:.0f} s")
-            count += args.runs
-            print(f"{name:10} {lang}  " + "   ".join(cells), flush=True)
+                    wrongs |= {wrong} if wrong else set()
+                language += lang_ok
+                advice += bool(ADVICE.search(a["text"]))
+                seconds += a["seconds"]
+                log({"variant": label, "case": name, "lang": lang, "run": run, "wrong": wrong,
+                     "language_ok": lang_ok, **a})
+            totals[i] = [x + y for x, y in zip(totals[i], (right, judged, language, advice))]
+            cells.append(f"[{i + 1}] " + (f"right {right}/{judged}" if judged else "not marked")
+                         + f" language {language}/{args.runs} advice {advice}/{args.runs} {seconds / args.runs:.0f} s"
+                         + (f" ({' | '.join(sorted(wrongs))})" if wrongs else ""))
+        print(f"{name:10} {lang}  " + "   ".join(cells), flush=True)
+        if to_read:
+            print("\n".join(to_read), flush=True)
+    count = args.runs * sum(1 for r in rows if not args.only or r[0] in args.only)
     for i, (label, _, _) in enumerate(turns):
-        right, language, advice = totals[i]
-        print(f"[{i + 1}] {label}: right {right if checked else '-'}/{count}  language {language}/{count}"
-              f"  unasked advice {advice}/{count}")
+        right, judged, language, advice = totals[i]
+        print(f"[{i + 1}] {label}: right {right}/{judged}  language {language}/{count}  unasked advice {advice}/{count}")
 
 
 def main():
@@ -425,6 +483,7 @@ def main():
     p.add_argument("--prompt", action="append", type=Path)
     p.add_argument("--runs", type=int, default=5)
     p.add_argument("--only", nargs="*")
+    p.add_argument("--questions", type=Path, help="a set of your own, kept outside the repository")
     p.add_argument("--log", type=Path, help="keep every answer of a set, one JSON line each")
     args = p.parse_args()
     if args.command != "set" and not args.words:
