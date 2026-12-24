@@ -154,8 +154,7 @@ def chat(book_id: UUID, chat_id: UUID, db: Session = Depends(get_db)) -> ChatWit
     drafts: dict[UUID, list[Draft]] = {}
     found = db.execute(text("select id, message_id, saved_at, auto, steps from ai_drafts where chat_id = :c"
                             " order by seq"), {"c": chat_id}).all()
-    records = [[(s.get("create") or s["update"], UUID(s["id"] if "update" in s else s["body"]["id"]))
-                for s in r.steps] for r in found]
+    records = [assistant_save.records(r.steps) for r in found]
     there = {(kind, i) for kind, i in db.execute(text(LIVE), {
         "b": book_id, "i": [i for r, made in zip(found, records) if r.auto for _, i in made]})}
     for r, made in zip(found, records):

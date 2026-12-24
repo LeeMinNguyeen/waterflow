@@ -29,6 +29,29 @@ def currencies(db: Session, steps: list[dict]) -> list[dict]:
                                 if e["account_id"] in found}} for s in steps]
 
 
+def apply(db: Session, book_id: UUID, steps: list[dict]) -> None:
+    """Each step through its route, which commits. `db` must be a session that marks what it writes."""
+    for step in steps:
+        for account_id, currency in step["currencies"].items():
+            now = db.execute(text("select currency from accounts where id = :i"), {"i": account_id}).scalar()
+            if now != currency:
+                raise HTTPException(409, "conflict")
+        try:
+            if "create" in step:
+                model, route = CREATE[step["create"]]
+                route(book_id, body=model(**step["body"]), db=db)
+            else:
+                model, route = UPDATE[step["update"]]
+                route(book_id, UUID(step["id"]), body=model(**step["body"]), db=db)
+        except ValidationError:
+            raise HTTPException(422, "invalid") from None
+
+
+def records(steps: list[dict]) -> list[tuple[str, UUID]]:
+    """The record each step makes or changes."""
+    return [(s.get("create") or s["update"], UUID(s["id"] if "update" in s else s["body"]["id"])) for s in steps]
+
+
 def save(user_id: UUID, book_id: UUID, chat_id: UUID, draft_id: UUID, auto: bool = False) -> None:
     """Nothing happens to a draft saved already. HTTPException, as the routes raise it, when it can't be saved."""
     with request_session(user_id, ai_save=True) as db:
@@ -40,19 +63,6 @@ def save(user_id: UUID, book_id: UUID, chat_id: UUID, draft_id: UUID, auto: bool
             raise HTTPException(404, "not_found")
         if row.saved_at:
             return
-        for step in row.steps:
-            for account_id, currency in step["currencies"].items():
-                now = db.execute(text("select currency from accounts where id = :i"), {"i": account_id}).scalar()
-                if now != currency:
-                    raise HTTPException(409, "conflict")
-            try:
-                if "create" in step:
-                    model, route = CREATE[step["create"]]
-                    route(book_id, body=model(**step["body"]), db=db)
-                else:
-                    model, route = UPDATE[step["update"]]
-                    route(book_id, UUID(step["id"]), body=model(**step["body"]), db=db)
-            except ValidationError:
-                raise HTTPException(422, "invalid") from None
+        apply(db, book_id, row.steps)
         db.execute(text("update ai_drafts set saved_at = now(), auto = :a where id = :d"), {"a": auto, "d": draft_id})
         db.commit()

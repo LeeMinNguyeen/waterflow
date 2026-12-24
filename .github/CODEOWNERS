@@ -15,6 +15,8 @@
 /backend/app/api/routes/v1/assistant.py @LeeMinNguyeen
 /backend/app/api/routes/v1/mcp.py        @LeeMinNguyeen
 /backend/app/api/routes/v1/mcp_oauth.py  @LeeMinNguyeen
+/backend/app/api/routes/v1/mcp_changes.py @LeeMinNguyeen
+/backend/app/domain/mcp_changes.py      @LeeMinNguyeen
 /backend/app/domain/assistant_book.py @LeeMinNguyeen
 /backend/app/domain/assistant_chat.py @LeeMinNguyeen
 /backend/app/domain/assistant_save.py @LeeMinNguyeen
