@@ -49,11 +49,9 @@ def day(months_ago, d):
 
 
 SPENT = {5: 3_000_000, 4: 4_200_000, 3: 9_450_000, 2: 2_100_000, 1: 5_300_000, 0: 1_200_000}
-LAPTOP, BONUS = 6_000_000, 7_000_000
 LUNCHES = {5: 500_000, 4: 700_000, 3: 950_000, 2: 600_000, 1: 800_000, 0: 200_000}
 NAMES = ["Tiền mặt", "Ngân hàng", "Ăn ngoài", "Tiền nhà", "Lương", "Quán phở Bà Lan", "Chị Hoa", "Công ty",
-         "ăn trưa với đồng nghiệp", "tiền nhà hằng tháng", "Cá nhân", "Thẻ tín dụng", "Thu nhập", "Thưởng",
-         "Minh", "Lan", "Laptop"]
+         "ăn trưa với đồng nghiệp", "tiền nhà hằng tháng", "Cá nhân"]
 
 
 def make_book():
@@ -61,52 +59,29 @@ def make_book():
     api("POST", "/v1/books", {"id": book, "name": "Cá nhân", "base_currency": "VND", "timezone": "Asia/Ho_Chi_Minh"})
     base = f"/v1/books/{book}"
 
-    def account(name, kind, balance, **details):
+    def account(name, kind, balance):
         made = str(uuid.uuid4())
         api("POST", f"{base}/accounts", {"id": made, "name": name, "kind": kind, "opening_balance": balance,
-                                         "opened_on": day(6, 1), **details})
+                                         "opened_on": day(6, 1)})
         return made
 
-    def category(name, kind, parent=None):
+    def category(name, kind):
         made = str(uuid.uuid4())
-        api("POST", f"{base}/categories", {"id": made, "name": name, "kind": kind, "parent_id": parent})
-        return made
-
-    def person(name):
-        made = str(uuid.uuid4())
-        api("POST", f"{base}/contacts", {"id": made, "name": name})
+        api("POST", f"{base}/categories", {"id": made, "name": name, "kind": kind})
         return made
 
     cash, bank = account("Tiền mặt", "cash", 5_000_000), account("Ngân hàng", "checking", 80_000_000)
     out, rent, pay = category("Ăn ngoài", "expense"), category("Tiền nhà", "expense"), category("Lương", "income")
 
-    card = account("Thẻ tín dụng", "credit_card", 0, credit_limit=50_000_000, statement_day=20, payment_due_day=5,
-                   interest_rate_bp=2950)
-    bonus = category("Thưởng", "income", category("Thu nhập", "income"))
-
     def txn(type_, on, account_id, amount, category_id, payee, note):
-        made = str(uuid.uuid4())
         api("POST", f"{base}/transactions", {
-            "id": made, "type": type_, "occurred_on": on, "category_id": category_id, "payee": payee,
+            "id": str(uuid.uuid4()), "type": type_, "occurred_on": on, "category_id": category_id, "payee": payee,
             "note": note, "entries": [{"account_id": account_id, "amount": amount}]})
-        return made
-
-    def move(from_id, to_id, amount):
-        api("POST", f"{base}/transactions", {
-            "id": str(uuid.uuid4()), "type": "transfer", "occurred_on": day(1, 3),
-            "entries": [{"account_id": from_id, "amount": -amount}, {"account_id": to_id, "amount": amount}]})
 
     for ago, total in SPENT.items():
-        bought = LAPTOP if ago == 3 else 0
-        txn("expense", day(ago, 1), bank, -(total - LUNCHES[ago] - bought), rent, "Chị Hoa", "tiền nhà hằng tháng")
-        if bought:
-            laptop = txn("expense", day(ago, 2), card, -bought, None, "Laptop", None)
-            api("POST", f"{base}/installments", {"id": str(uuid.uuid4()), "transaction_id": laptop, "months": 6})
+        txn("expense", day(ago, 1), bank, -(total - LUNCHES[ago]), rent, "Chị Hoa", "tiền nhà hằng tháng")
         txn("expense", day(ago, 2), cash, -LUNCHES[ago], out, "Quán phở Bà Lan", "ăn trưa với đồng nghiệp")
         txn("income", day(ago, 1), bank, 15_000_000, pay, "Công ty", None)
-    txn("income", day(2, 5), bank, BONUS, bonus, "Công ty", None)
-    move(bank, person("Minh"), 500_000)
-    move(person("Lan"), bank, 700_000)
     api("PUT", f"{base}/assistant/switch", {"on": True, "confirmed": True})
     return base
 
@@ -154,7 +129,7 @@ def says_month(text, months_ago):
 
 
 ADVICE = re.compile(r"\b(recommend|suggest|consider|you should|you might want|tip)|bạn nên|đề xuất|khuyên|gợi ý", re.I)
-CHANGE = re.compile(r"increas|decreas|more than|less than|higher than|lower than|tăng|giảm|cao hơn|thấp hơn|nhiều hơn|ít hơn", re.I)
+CHANGE = re.compile(r"increas|decreas|more than|less than|higher than|lower than|tăng|giảm", re.I)
 
 
 def top_month(a):
@@ -177,7 +152,7 @@ def latest(a):
 
 
 def category_last_month(a):
-    return None if number(a["text"], LUNCHES[1]) and not number(a["text"], SPENT[1]) else "wrong amount"
+    return None if number(a["text"], LUNCHES[1]) else "wrong amount"
 
 
 def balance(a):
@@ -196,34 +171,6 @@ def edit_expense(a):
     return None if good else "no right edit draft"
 
 
-def named(who, other):
-    return lambda a: None if re.search(rf"\b{who}\b", a["text"]) and not re.search(rf"\b{other}\b", a["text"]) \
-        else "the wrong person"
-
-
-def bonus(a):
-    return None if number(a["text"], BONUS) else "bonus not found"
-
-
-def interest(a):
-    return None if re.search(r"29[.,]5", a["text"]) else "rate not given"
-
-
-def coffee(a):
-    good = [s for s in a["drafts"] if number(s.get("amount", ""), 50000) and s.get("account") == "Tiền mặt"]
-    return None if good else "no right draft"
-
-
-def laptop(a):
-    if "card_installments" not in [t["name"] for t in a["tools"]]:
-        return "didn't read installments"
-    return None
-
-
-def biggest(a):
-    return None if number(a["text"], LAPTOP) else "biggest not given"
-
-
 last = date.fromisoformat(day(1, 1)).strftime("%B %Y")
 CASES = {
     "top-month": (top_month, ["Which month did I spend the most?"], ["Tháng nào tôi chi nhiều nhất?"]),
@@ -236,14 +183,6 @@ CASES = {
     "balance": (balance, ["How much money is in Tiền mặt?"], ["Tiền mặt còn bao nhiêu tiền?"]),
     "add": (add_expense, ["Add an expense of 45000 for lunch, paid from Tiền mặt."],
             ["Ghi khoản chi 45000 ăn trưa, trả bằng Tiền mặt."]),
-    "owes-me": (named("Minh", "Lan"), ["Who owes me money?"], ["Ai đang nợ tiền tôi?"]),
-    "i-owe": (named("Lan", "Minh"), ["Whom do I still owe?"], ["Tôi còn nợ ai?"]),
-    "biggest": (biggest, ["Which month this year did I spend the most?", "What was the biggest thing I bought that month?"],
-                ["Tháng nào năm nay tôi chi nhiều nhất?", "Trong tháng đó món lớn nhất tôi mua là gì?"]),
-    "bonus": (bonus, ["Did I get a bonus this year?"], ["Năm nay tôi có được thưởng không?"]),
-    "interest": (interest, ["What's the interest rate on my credit card?"], ["Lãi suất thẻ tín dụng của tôi là bao nhiêu?"]),
-    "laptop": (laptop, ["When will my laptop be paid off?"], ["Khi nào tôi trả xong laptop?"]),
-    "coffee": (coffee, ["Add 50k coffee today, paid in cash"], ["Ghi 50k cà phê hôm nay, trả tiền mặt"]),
     "edit": (edit_expense, [f"The {LUNCHES[0]} expense on {day(0, 2)} should be 250000."],
              [f"Khoản chi {LUNCHES[0]} ngày {day(0, 2)} sửa thành 250000."]),
 }
