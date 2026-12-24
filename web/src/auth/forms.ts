@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { currentLanguage } from '../i18n'
 import { ApiError, type Token } from '../lib/api'
 import { session } from './session'
@@ -23,6 +23,7 @@ export function newAccountBody(form: HTMLFormElement) {
 // Submits a form that ends signed in: stores the session and opens the app.
 export function useSignedInForm() {
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   async function submit(e: FormEvent<HTMLFormElement>, call: (form: HTMLFormElement) => Promise<Token>) {
@@ -32,7 +33,7 @@ export function useSignedInForm() {
     try {
       const { token } = await call(e.currentTarget)
       session.set(token)
-      navigate('/', { replace: true })
+      if (pathname !== '/connect') navigate('/', { replace: true })     // an app is waiting on that address
     } catch (err) {
       setError(err)
     } finally {

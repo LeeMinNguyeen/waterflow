@@ -24,6 +24,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
+import { ServerAiApps } from '../components/McpSwitches'
 import { FormSection, PageHeader } from '../components/Page'
 import { useErrorText } from '../components/errors'
 import { currentLanguage } from '../i18n'
@@ -103,6 +104,7 @@ export function Admin() {
       {tab === 'usage' ? <AdminUsage /> : (
         <>
           <ServerSettings />
+          <ServerAiApps />
           <Updates />
           <Jobs timezone={me.data.profile.timezone} />
           <Invites />
