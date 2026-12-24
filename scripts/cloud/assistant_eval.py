@@ -11,6 +11,7 @@ dropped on a local PostgreSQL that trusts local connections, like the tests' (TE
 Model: --provider and --model (default: llm.sh's local one), a hosted one's key from AI_KEY. Give --model or
 --prompt (a file that replaces the system prompt, with the same {placeholders}) twice to compare."""
 import argparse
+import http.client
 import json
 import os
 import re
@@ -19,10 +20,13 @@ import subprocess
 import sys
 import time
 import unicodedata
+import urllib.request
 import uuid
 from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 BACKEND = Path(__file__).resolve().parents[2] / "backend"
@@ -482,6 +486,26 @@ def run_set(args, turns, log):
         print(f"[{i + 1}] {label}: right {right}/{judged}  language {language}/{count}  unasked advice {advice}/{count}")
 
 
+def through_proxy():
+    """The app's model client opens its own connections. Some machines, cloud sessions among them, only reach a hosted
+    model through HTTPS_PROXY, which may also add the key."""
+    proxy = urlsplit(urllib.request.getproxies().get("https", ""))
+    if not proxy.hostname:
+        return
+    from app.core import ai_provider
+
+    class Tunnelled(http.client.HTTPSConnection):
+        def __init__(self, host, port=None, **kwargs):
+            if urllib.request.proxy_bypass(host):
+                super().__init__(host, port, **kwargs)
+            else:
+                super().__init__(proxy.hostname, proxy.port, **kwargs)
+                self.set_tunnel(host, port or 443)
+
+    client = SimpleNamespace(**vars(http.client) | {"HTTPSConnection": Tunnelled})
+    ai_provider.http = SimpleNamespace(client=client)      # replacing it in http.client itself recurses
+
+
 def main():
     if sys.argv[1:] == ["seed"]:
         return seed()
@@ -518,6 +542,7 @@ def main():
             else:
                 result = assistant_tools.run(user, book, name, arguments)
             return print(json.dumps(json.loads(result), ensure_ascii=False, indent=2))
+        through_proxy()
         key = os.environ.get("AI_KEY")
         prompts = [(f.name, f.read_text()) for f in args.prompt or []] or [("the app's prompt", assistant_chat.SYSTEM)]
         turns = [(f"{model}, {label}", assistant_chat.Turn(user, book, uuid.uuid4(), args.provider, model, key), system)

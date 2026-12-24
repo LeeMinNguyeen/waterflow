@@ -10,6 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 
 from api_helpers import auth, new_book_with_accounts, signed_up
+from app.core import ai_provider
 from conftest import _url
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "cloud"))
@@ -50,6 +51,17 @@ def test_a_questions_file_marks_answers():
     assert bench.marked({"has": ["17895000"]}, {"text": "117,895,000", "drafts": []}) == "no 17895000"
     assert bench.marked({"has": ["17895000"]}, {"text": "In 2026 17 895 000", "drafts": []}) is None
     assert bench.marked({"edit": False, "draft": {"amount": "120000"}}, said) == "no right draft"
+
+
+def test_the_model_client_goes_through_the_https_proxy(monkeypatch):
+    monkeypatch.setattr(ai_provider, "http", ai_provider.http)      # put back afterwards
+    monkeypatch.setenv("https_proxy", "http://127.0.0.1:3128")
+    monkeypatch.setenv("no_proxy", "local.test")
+    bench.through_proxy()
+    hosted = ai_provider.http.client.HTTPSConnection("models.test", timeout=1)
+    assert (hosted.host, hosted.port, hosted._tunnel_host, hosted._tunnel_port) == ("127.0.0.1", 3128, "models.test", 443)
+    local = ai_provider.http.client.HTTPSConnection("local.test", 8443, timeout=1)
+    assert (local.host, local.port, local._tunnel_host) == ("local.test", 8443, None)
 
 
 def test_a_bad_address_is_refused_without_echoing_it(monkeypatch):
