@@ -624,8 +624,9 @@ def test_a_later_question_sends_the_earlier_calls_so_the_model_asks_for_a_draft_
 
 
 def test_an_earlier_draft_call_that_made_no_draft_is_not_reported_as_one(book):
-    Fake.script = [call("draft_transaction", type="nonsense"), say("I couldn't.")]
+    Fake.script = [call("draft_transaction", type="nonsense"), call("draft_transaction", **SPEND), say("Drafted.")]
     book.ask("Add something")
     Fake.script = [say("ok")]
     book.ask("And now?")
-    assert json.loads(Fake.seen[-1][1]["messages"][3]["content"]) == {"drafted": False}
+    sent = Fake.seen[-1][1]["messages"]
+    assert [json.loads(m["content"]) for m in sent if m["role"] == "tool"] == [{"drafted": False}, {"drafted": True}]

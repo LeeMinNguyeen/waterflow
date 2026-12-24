@@ -70,6 +70,10 @@ TITLE_CHARS = 60
 AMOUNT = re.compile(r"\d[.,]\d{3}|\d{5,}|[$₫€£¥]\s*\d|\d\s*(?:[$₫€£¥]|(?:k|đ|tr|triệu|nghìn|ngàn|tỷ|vnd|usd)\b)", re.IGNORECASE)
 
 
+KNOWN_TOOLS = {t["function"]["name"] for t in
+               assistant_tools.definitions() + assistant_calc.definitions() + assistant_drafts.definitions()}
+
+
 def _system(today: date, currency: str) -> str:
     first = today.replace(day=1)
     end = (first + timedelta(days=31)).replace(day=1) - timedelta(days=1)
@@ -93,36 +97,35 @@ def _history(db, chat_id: UUID, before: UUID) -> tuple[list[dict], bool]:
     """The earlier messages for the model, and whether the chat has read other people's words. An answer comes with
     the calls behind it: shown only its words, a model says the same again without making them."""
     rows = db.execute(text(
-        "select role, content, tools,"
-        " (select count(*) from ai_drafts d where d.message_id = m.id) as drafts"
-        " from ai_messages m where chat_id = :c and id <> :q order by seq desc"),
+        "select role, content, tools from ai_messages where chat_id = :c and id <> :q order by seq desc"),
         {"c": chat_id, "q": before}).all()
     read = any(t["name"] not in OWN_WORDS_ONLY for r in rows for t in r.tools)
     kept, size = [], 0
     for r in rows[:HISTORY_MESSAGES]:
-        size += len(r.content) + (len(json.dumps(r.tools)) if r.tools else 0)
+        if not r.content:
+            continue
+        size += len(r.content) + (len(json.dumps(r.tools, ensure_ascii=False)) if r.tools else 0)
         if size > HISTORY_CHARS:
             break
-        if r.content:
-            kept.append([*_earlier_calls(r.tools, r.drafts), {"role": r.role, "content": r.content}])
+        kept.append([*_earlier_calls(r.tools), {"role": r.role, "content": r.content}])
+    while kept and kept[-1][-1]["role"] != "user":      # some providers refuse a call that no question comes before
+        kept.pop()
     return [m for turn in reversed(kept) for m in turn], read
 
 
-def _earlier_calls(tools: list, drafts: int) -> list[dict]:
+def _earlier_calls(tools: list) -> list[dict]:
     """Results aren't kept, only whether a draft_ call left a draft."""
-    if not tools:
-        return []
     calls, results = [], []
     for t in tools:
+        if t["name"] not in KNOWN_TOOLS:
+            continue
         call_id = uuid.uuid4().hex[:9]       # the longest and shortest some providers take
         calls.append({"id": call_id, "type": "function",
                       "function": {"name": t["name"], "arguments": json.dumps(t["arguments"], ensure_ascii=False)}})
-        if t["name"] in assistant_drafts.TOOLS:
-            result, drafts = {"drafted": drafts > 0}, drafts - 1
-        else:
-            result = {"note": "The result isn't kept. Call the tool again for any figure not written in this chat."}
+        result = ({"drafted": t["drafted"]} if "drafted" in t else
+                  {"note": "The result isn't kept. Call the tool again for any figure not written in this chat."})
         results.append({"role": "tool", "tool_call_id": call_id, "content": json.dumps(result)})
-    return [{"role": "assistant", "content": None, "tool_calls": calls}, *results]
+    return [{"role": "assistant", "content": None, "tool_calls": calls}, *results] if calls else []
 
 
 def _look_up(user_id: UUID, book_id: UUID, name: str, arguments: str, places: dict) -> str:
@@ -242,6 +245,7 @@ def _converse(turn: Turn, question_id: UUID, message_id: UUID, said: list, used:
             emit({"type": "tool", **entry})
             if c["name"] in assistant_drafts.TOOLS:
                 result = _draft(turn, message_id, c["name"], c["arguments"], read, emit)
+                entry["drafted"] = "saved" in json.loads(result)
             else:
                 result = _look_up(turn.user_id, turn.book_id, c["name"], c["arguments"], places)
             used.append(entry)
