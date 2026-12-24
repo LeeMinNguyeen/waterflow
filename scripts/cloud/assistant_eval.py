@@ -186,21 +186,23 @@ def marked(rule: dict, a: dict) -> str | None:
     The file is {"as_of": "YYYY-MM-DD", "questions": [rule, ...]} and stays outside the repository: its figures are
     from a real book. A rule: "name", "ask" (the questions of one chat, the last one marked), and any of "lang" (en
     or vi), "has" and "lacks" (patterns; digits are matched without separators, so 1,500.25 is 150025), "drafts"
-    (how many) and "draft" (patterns one draft's fields must match). With none of the last four it is READ."""
+    (how many), "draft" (patterns one draft's fields must match) and "edit" (true: that draft changes a record, false:
+    it makes one). With none of has, lacks, drafts and draft it is READ. A pattern of digits alone is a whole number."""
     said = digits(a["text"])
-    wrong = [f"no {x}" for x in rule.get("has", []) if not re.search(x, said, re.I)]
-    wrong += [f"says {x}" for x in rule.get("lacks", []) if re.search(x, said, re.I)]
+    found = lambda x: re.search(rf"(?<!\d){x}(?!\d)" if x.isdigit() else x, said, re.I)
+    wrong = [f"no {x}" for x in rule.get("has", []) if not found(x)]
+    wrong += [f"says {x}" for x in rule.get("lacks", []) if found(x)]
     if "drafts" in rule and len(a["drafts"]) != rule["drafts"]:
         wrong.append(f"{len(a['drafts'])} drafts, not {rule['drafts']}")
     if "draft" in rule:
-        flat = [d.get("now", d) for d in a["drafts"]]
+        flat = [d.get("now", d) for d in a["drafts"] if rule.get("edit") in (None, "now" in d)]
         if not any(all(re.search(x, digits(str(d.get(k, ""))), re.I) for k, x in rule["draft"].items()) for d in flat):
             wrong.append("no right draft")
     if "lang" in rule and vietnamese(a["text"]) != (rule["lang"] == "vi"):
         wrong.append("wrong language")
-    if wrong:
-        return "; ".join(wrong)
-    return None if {"has", "lacks", "drafts", "draft"} & rule.keys() else READ
+    if not {"has", "lacks", "drafts", "draft"} & rule.keys():
+        return READ
+    return "; ".join(wrong) or None
 
 
 def ask(turn, system: str, questions: list[str]) -> dict:
@@ -219,14 +221,15 @@ def ask(turn, system: str, questions: list[str]) -> dict:
 
 
 def vietnamese(text):
-    for name in NAMES:
+    for name in sorted(NAMES, key=len, reverse=True):
         text = re.sub(re.escape(name), " ", text, flags=re.I)
     marked = sum(1 for c in unicodedata.normalize("NFD", text) if unicodedata.category(c) == "Mn" or c in "đĐ")
     return marked > 0.04 * max(1, sum(c.isalpha() for c in text))
 
 
 def digits(text):
-    return re.sub(r"(?<=\d)[.,  ](?=\d)", "", text)
+    """Numbers without their thousands and decimal separators; a space counts only before a group of three."""
+    return re.sub(r"(?<=\d)(?:[.,]|[ \u00a0\u202f](?=\d{3}(?!\d)))(?=\d)", "", text)
 
 
 def number(text, amount):
@@ -420,6 +423,16 @@ def chosen(args):
 def run_set(args, turns, log):
     """Each prompt and model over the set; one line per case, a column per variant."""
     rows, as_of = chosen(args)
+    if args.questions:                  # the book's own names aren't the answer's language
+        from sqlalchemy import text
+
+        from app.core.db import user_session
+        with user_session(turns[0][1].user_id) as db:
+            NAMES.extend(db.execute(text(
+                "select name from accounts where book_id = :b union select name from categories where book_id = :b"
+                " union select name from contacts where book_id = :b"
+                " union select payee from transactions where book_id = :b and payee <> ''"),
+                {"b": turns[0][1].book_id}).scalars())
     if as_of:
         from sqlalchemy import text
 

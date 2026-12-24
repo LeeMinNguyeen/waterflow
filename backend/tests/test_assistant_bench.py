@@ -47,6 +47,9 @@ def test_a_questions_file_marks_answers():
     assert bench.marked({"has": ["999"], "drafts": 0, "draft": {"amount": "130000"}}, said) == (
         "no 999; 1 drafts, not 0; no right draft")
     assert bench.marked({"lang": "en"}, said) == bench.READ
+    assert bench.marked({"has": ["17895000"]}, {"text": "117,895,000", "drafts": []}) == "no 17895000"
+    assert bench.marked({"has": ["17895000"]}, {"text": "In 2026 17 895 000", "drafts": []}) is None
+    assert bench.marked({"edit": False, "draft": {"amount": "120000"}}, said) == "no right draft"
 
 
 def test_a_bad_address_is_refused_without_echoing_it(monkeypatch):
