@@ -289,11 +289,17 @@ def throwaway(args):
             conn.execute(f"drop database if exists {name} with (force)")
             conn.execute(f"drop role if exists {seeder}")
             if made_login:
-                conn.execute(f"drop role if exists {LOGIN}")
+                try:
+                    conn.execute(f"drop role if exists {LOGIN}")
+                except psycopg.errors.DependentObjectsStillExist:        # another run is using it
+                    pass
 
-    with psycopg.connect(url(), autocommit=True) as conn:
-        conn.execute(f"create database {name}")
-        made_login = not conn.execute("select 1 from pg_roles where rolname = %s", (LOGIN,)).fetchone()
+    try:
+        with psycopg.connect(url(), autocommit=True) as conn:
+            conn.execute(f"create database {name}")
+            made_login = not conn.execute("select 1 from pg_roles where rolname = %s", (LOGIN,)).fetchone()
+    except psycopg.Error:                   # libpq quotes some passwords back
+        sys.exit("couldn't make the database with TEST_ADMIN_URL")
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))             # so the database is still dropped
     try:
         with psycopg.connect(url(database=name), autocommit=True) as conn:
