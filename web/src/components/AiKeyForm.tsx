@@ -21,9 +21,10 @@ type Props = {
   optional?: (providerId: string) => boolean // the server's key: a model on the operator's network needs none
   onSave: (providerId: string, key: string) => Promise<unknown>
   onCancel?: () => void
+  saveLabel?: string
 }
 
-export function AiKeyForm({ providers, initial, confirmText, optional, onSave, onCancel }: Props) {
+export function AiKeyForm({ providers, initial, confirmText, optional, onSave, onCancel, saveLabel }: Props) {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const [chosen, setChosen] = useState(initial ?? providers[0].id)
@@ -68,7 +69,7 @@ export function AiKeyForm({ providers, initial, confirmText, optional, onSave, o
       <FormControlLabel control={<Checkbox checked={understood} onChange={(e) => setTicked(e.target.checked ? provider.id : null)} />}
         label={<Typography variant="body2">{confirmText}</Typography>} />
       {state.error ? <Alert severity="error">{errorText(state.error)}</Alert> : null}
-      <Button type="submit" variant="contained" loading={state.busy} disabled={!ready} sx={primary}>{t('aiKey.save')}</Button>
+      <Button type="submit" variant="contained" loading={state.busy} disabled={!ready} sx={primary}>{saveLabel ?? t('aiKey.save')}</Button>
       {onCancel && <Button sx={primary} disabled={state.busy} onClick={onCancel}>{t('common.cancel')}</Button>}
     </Stack>
   )

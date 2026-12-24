@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { api, type Ai } from './api'
+import { api, type Ai, type AiChoice } from './api'
 
 export const aiKey = ['ai'] as const
 
@@ -35,3 +35,15 @@ export function useAiRun() {
   }
   return { ...state, run }
 }
+
+// Every allowed model with each key this user may use for it: the server's rule (ai_choice.py).
+export function aiOptions({ providers, own_keys, own_keys_allowed }: Ai) {
+  return providers.flatMap((p) => {
+    const own = own_keys_allowed && own_keys.some((k) => k.provider_id === p.id) && !(p.server_key && !p.server_key.has_key)
+    return p.models.flatMap((model) => [...(p.server_key ? [false] : []), ...(own ? [true] : [])]
+      .map((own_key) => ({ provider_id: p.id, provider: p.name, model, own_key })))
+  })
+}
+
+export const sameChoice = (a: AiChoice | null | undefined, b: AiChoice | null | undefined) =>
+  !!a && !!b && a.provider_id === b.provider_id && a.model === b.model && a.own_key === b.own_key

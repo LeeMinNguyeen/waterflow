@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useNavigate } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Book } from '../lib/api'
 import { currencies, fakeApi } from '../test/fakeApi'
@@ -10,7 +11,8 @@ vi.mock('../lib/uuid', () => ({ newId: () => 'c9' }))
 
 const book = { id: 'b', name: 'Home', role: 'owner', base_currency: 'VND', timezone: 'UTC' } as Book
 const base = '/v1/books/b/assistant'
-const status = { on: true, key: 'server', questions_used: 3, monthly_limit: 100, auto_save: false }
+const model = { provider_id: 'p', provider: 'Groq', model: 'm1', own_key: false }
+const status = { on: true, key: 'server', questions_used: 3, monthly_limit: 100, auto_save: false, models: [model], default: model }
 const chat = { id: 'c1', title: 'March spending', shared: false, mine: true, author: 'me', created_at: '2026-12-01T00:00:00Z', last_message_at: '2026-12-01T00:00:00Z' }
 const reply = (drafts: unknown[] = [], tools: unknown[] = []) => ({
   ...chat,
@@ -45,6 +47,11 @@ async function box() {
   return found
 }
 
+function Back() {
+  const navigate = useNavigate()
+  return <button onClick={() => navigate(-1)}>history back</button>
+}
+
 describe('Assistant', () => {
   it('always says AI can make mistakes, in both languages', async () => {
     fakeApi(routes())
@@ -53,6 +60,46 @@ describe('Assistant', () => {
     unmount()
     await renderApp(<Assistant book={book} />, { lang: 'vi' })
     expect(await screen.findByText('AI có thể mắc lỗi. Đừng xem câu trả lời là lời khuyên tài chính.')).toBeInTheDocument()
+  })
+
+  it('asks with the model picked from the menu, grouped by whose key it is', async () => {
+    const mine = { provider_id: 'q', provider: 'Gemini', model: 'g1', own_key: true }
+    const api = fakeApi(routes({
+      [`GET ${base}`]: { ...status, models: [model, mine] },
+      [`POST ${base}/chats/c1/messages`]: () => sse({ type: 'done', message_id: 'm2' }),
+    }))
+    const user = userEvent.setup()
+    await renderApp(<Assistant book={book} />, { route: '/?chat=c1' })
+    await box()
+    await user.click(await screen.findByRole('button', { name: 'Model: m1' }))
+    expect(screen.getByText('Gemini · your key')).toBeInTheDocument()
+    expect(screen.getByText('Doesn’t count toward your 100 questions')).toBeInTheDocument()
+    await user.click(screen.getByRole('menuitemradio', { name: 'g1' }))
+    await user.type(await box(), 'Hi')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(api.writes()[0].body).toEqual({ content: 'Hi', provider_id: 'q', model: 'g1', own_key: true }))
+  })
+
+  it('keeps a picked model to the chat it was picked in', async () => {
+    const mine = { provider_id: 'q', provider: 'Gemini', model: 'g1', own_key: true }
+    const api = fakeApi(routes({
+      [`GET ${base}`]: { ...status, models: [model, mine] },
+      [`POST ${base}/chats/c1/messages`]: () => sse({ type: 'done', message_id: 'm2' }),
+    }))
+    const user = userEvent.setup()
+    await renderApp(<><Assistant book={book} /><Back /></>, { history: ['/?chat=c1', '/'] })
+    await user.click(await screen.findByRole('button', { name: 'Model: m1' }))
+    await user.click(screen.getByRole('menuitemradio', { name: 'g1' }))
+    await user.click(screen.getByRole('button', { name: 'history back' }))
+    await user.type(await box(), 'Hi')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(api.writes()[0].body).toEqual({ content: 'Hi' }))
+  })
+
+  it('says when the chat’s model isn’t allowed any more', async () => {
+    fakeApi(routes({ [`GET ${base}/chats/c1`]: { ...reply(), provider_id: 'p', model: 'old', own_key: false } }))
+    await renderApp(<Assistant book={book} />, { route: '/?chat=c1' })
+    expect(await screen.findByText('old isn’t allowed here any more. This chat now uses m1.')).toBeInTheDocument()
   })
 
   it('asks a question in a new chat, shows the answer as it comes, then the kept one', async () => {

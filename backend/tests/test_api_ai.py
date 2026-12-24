@@ -162,7 +162,7 @@ def test_a_key_needs_the_confirmation_and_is_never_read_back(client, admin, data
     assert stored(database, user=u) is None
     assert save(client, u, p).status_code == 204
     got = ai(client, u)
-    assert got.json()["own_key"] == {"provider_id": p, "usable": True}
+    assert got.json()["own_key"].items() >= {"provider_id": p, "usable": True}.items()
     assert "sk-mine" not in got.text and b"sk-mine" not in bytes(stored(database, user=u))
     assert "sk-mine" not in client.get("/v1/me/export", headers=auth(u)).text
     assert client.delete("/v1/ai/key", headers=auth(u)).status_code == 204
@@ -447,3 +447,21 @@ def test_a_model_is_tested_before_its_provider_is_saved_and_several_are_added_at
     assert (r.status_code, r.json()["models"], r.json()["model"]) == (201, ["a", "b"], "b")
     r = client.post("/v1/admin/ai/providers", headers=auth(admin), json={"name": "none", "base_url": fake})
     assert r.status_code == 422
+
+
+def test_a_user_tests_their_own_saved_key(client, admin, fake):
+    p, u = add(client, admin, fake), signed_up(client)
+
+    def test(user=u):
+        return client.post("/v1/ai/key/test", headers=auth(user), json={"provider_id": p})
+
+    assert test().json() == {"detail": "ai_no_key"} and Fake.seen == []
+    save(client, u, p)
+    assert ai(client, u).json()["own_keys"][0]["saved_at"]
+    assert test().json() == {"ok": True, "problem": None} and Fake.seen[-1][1] == "Bearer sk-mine"
+    assert test(signed_up(client)).status_code == 409
+    client.put(f"/v1/admin/ai/providers/{p}/key", headers=auth(admin), json={"confirmed": True})
+    assert test().status_code == 409                              # used without a key: no own one
+    client.delete(f"/v1/admin/ai/providers/{p}/key", headers=auth(admin))
+    client.patch("/v1/admin/ai/server", headers=auth(admin), json={"own_keys": False})
+    assert test().status_code == 409

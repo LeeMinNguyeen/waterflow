@@ -990,7 +990,15 @@
       "month": "Tháng nào tôi chi nhiều nhất?",
       "bills": "Sắp tới có hóa đơn nào?",
       "coffee": "Thêm ly cà phê 45k, tiền mặt"
-    }
+    },
+    "model": "Mô hình: {{model}}",
+    "serverKey": "khóa của máy chủ",
+    "yourKey": "khóa của bạn",
+    "free": "Không tính vào {{limit}} câu của bạn",
+    "yourKeys": "Khóa AI của bạn",
+    "modelGone": "{{old}} không còn được phép ở đây. Cuộc trò chuyện này giờ dùng {{model}}.",
+    "nowYourKey": "Cuộc trò chuyện này giờ dùng {{model}} bằng khóa của bạn.",
+    "nowServerKey": "Cuộc trò chuyện này giờ dùng {{model}} bằng khóa của máy chủ."
   },
   "mcp": {
     "title": "Ứng dụng AI",
@@ -1084,7 +1092,6 @@
     "turnOn": "Bật Trợ lý"
   },
   "aiKey": {
-    "title": "Khóa cho Trợ lý",
     "provider": "Nhà cung cấp",
     "key": "Khóa",
     "goesTo": "Được gửi đến {{host}}. Khóa sẽ không bao giờ hiện lại.",
@@ -1097,15 +1104,29 @@
     "replace": "Thay khóa",
     "remove": "Xóa",
     "noProvider": "Trợ lý chưa sẵn sàng trên máy chủ này. Quản trị viên cần thêm một nhà cung cấp AI trước.",
-    "needed": "Máy chủ không có khóa riêng, nên Trợ lý cần khóa của bạn.",
-    "serverUsed": "Đang dùng khóa của máy chủ, nên bạn không cần khóa.",
     "asked": "Bạn đã hỏi {{used}} trên {{limit}} câu trong tháng này.",
     "limit": "Mỗi người được hỏi {{limit}} câu mỗi tháng.",
-    "unused": "Khóa của bạn vẫn được lưu, nhưng không dùng đến",
-    "own": "Khóa của bạn · {{host}}",
-    "unreadable": "Không đọc được khóa này nữa. Hãy nhập lại để tiếp tục dùng Trợ lý.",
+    "own": "Khóa riêng của bạn",
+    "unreadable": "Không đọc được khóa này nữa. Hãy nhập lại.",
     "enterAgain": "Nhập lại khóa",
-    "serverUnreadable": "Không đọc được khóa của máy chủ nữa, nên Trợ lý đã ngừng. Quản trị viên cần lưu lại khóa."
+    "serverUnreadable": "Không đọc được khóa của máy chủ nữa, nên Trợ lý đã ngừng. Quản trị viên cần lưu lại khóa.",
+    "server": "Khóa của máy chủ",
+    "ready": "{{names}} dùng được cho mọi người ở đây.",
+    "ownHint": "Dùng tài khoản riêng của bạn ở nhà cung cấp. Các câu hỏi đó không tính vào giới hạn tháng.",
+    "ownOff": "Quản trị viên đã tắt khóa riêng. Khóa đã lưu vẫn được giữ nhưng không dùng đến.",
+    "serverHas": "Máy chủ đã có khóa. Bạn vẫn thêm khóa riêng được.",
+    "serverLacks": "Máy chủ không có khóa cho nhà cung cấp này. Thêm khóa của bạn để dùng.",
+    "savedOn": "Khóa của bạn, lưu ngày {{date}}",
+    "add": "Thêm khóa",
+    "addFor": "Thêm khóa cho {{name}}",
+    "replaceFor": "Thay khóa {{name}} của bạn",
+    "removeFor": "Xóa khóa {{name}} của bạn",
+    "yours": "Khóa {{name}} của bạn",
+    "saveTest": "Lưu và kiểm tra",
+    "works": "Dùng được.",
+    "newChats": "Cuộc trò chuyện mới dùng",
+    "pickInChat": "Bạn có thể chọn mô hình khác trong từng cuộc trò chuyện.",
+    "testing": "Đang kiểm tra…"
   },
   "aiServer": {
     "providers": "Nhà cung cấp",

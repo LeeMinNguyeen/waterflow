@@ -990,7 +990,15 @@
       "month": "Which month did I spend the most?",
       "bills": "What bills are coming up?",
       "coffee": "Add a coffee for 45k, cash"
-    }
+    },
+    "model": "Model: {{model}}",
+    "serverKey": "server’s key",
+    "yourKey": "your key",
+    "free": "Doesn’t count toward your {{limit}} questions",
+    "yourKeys": "Your AI keys",
+    "modelGone": "{{old}} isn’t allowed here any more. This chat now uses {{model}}.",
+    "nowYourKey": "This chat now uses {{model}} with your own key.",
+    "nowServerKey": "This chat now uses {{model}} with the server’s key."
   },
   "mcp": {
     "title": "AI apps",
@@ -1084,7 +1092,6 @@
     "turnOn": "Turn on the Assistant"
   },
   "aiKey": {
-    "title": "Key for the Assistant",
     "provider": "Provider",
     "key": "Key",
     "goesTo": "Goes to {{host}}. The key is never shown again.",
@@ -1097,15 +1104,29 @@
     "replace": "Replace",
     "remove": "Remove",
     "noProvider": "The Assistant isn’t ready on this server. An admin needs to add an AI provider first.",
-    "needed": "The server has no key of its own, so the Assistant needs yours.",
-    "serverUsed": "The server’s key is used, so you don’t need one.",
     "asked": "You’ve asked {{used}} of {{limit}} questions this month.",
     "limit": "Each person can ask {{limit}} questions a month.",
-    "unused": "Your own key is still saved, but not used",
-    "own": "Your own key · {{host}}",
-    "unreadable": "This key can’t be read any more. Enter it again to keep using the Assistant.",
+    "own": "Your own keys",
+    "unreadable": "This key can’t be read any more. Enter it again.",
     "enterAgain": "Enter the key again",
-    "serverUnreadable": "The server’s key can’t be read any more, so the Assistant has stopped. An admin needs to save it again."
+    "serverUnreadable": "The server’s key can’t be read any more, so the Assistant has stopped. An admin needs to save it again.",
+    "server": "Server’s key",
+    "ready": "{{names}} is ready for everyone here.",
+    "ownHint": "Use your own account with a provider. Those questions don’t count toward the monthly limit.",
+    "ownOff": "An admin turned own keys off. Saved ones are kept, but not used.",
+    "serverHas": "The server has a key. You can add your own too.",
+    "serverLacks": "The server has no key for it. Add yours to use it.",
+    "savedOn": "Your key, saved on {{date}}",
+    "add": "Add key",
+    "addFor": "Add a key for {{name}}",
+    "replaceFor": "Replace your {{name}} key",
+    "removeFor": "Remove your {{name}} key",
+    "yours": "Your {{name}} key",
+    "saveTest": "Save and test",
+    "works": "It works.",
+    "newChats": "New chats use",
+    "pickInChat": "You can pick another one in any chat.",
+    "testing": "Testing…"
   },
   "aiServer": {
     "providers": "Providers",

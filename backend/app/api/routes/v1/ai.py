@@ -3,6 +3,8 @@
 The admin names the provider addresses, the models allowed on each and a default. A provider can have the server's key
 (none if it needs none), and each user their own key for it unless the admin turns own keys off. Saving a key needs
 `confirmed`: the apps send true only after the user ticks the box under the warning."""
+import threading
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -55,6 +57,7 @@ class ServerAi(BaseModel):
 class OwnKey(BaseModel):
     provider_id: UUID
     usable: bool
+    saved_at: datetime
 
 
 class Choice(BaseModel):
@@ -116,10 +119,10 @@ def _encrypted(key: SecretStr, owner: UUID | str, base_url: str) -> bytes:
 def settings(user_id: UUID = Depends(current_user), db: Session = Depends(get_db)) -> Ai:
     providers, server = _providers(db), _settings(db)
     own = []
-    for r in db.execute(text("select k.provider_id, k.key_ciphertext from ai_user_keys k"
+    for r in db.execute(text("select k.provider_id, k.key_ciphertext, k.confirmed_at from ai_user_keys k"
                              " join ai_providers p on p.id = k.provider_id order by p.name")):
         url = providers[r.provider_id].base_url
-        own.append(OwnKey(provider_id=r.provider_id,
+        own.append(OwnKey(provider_id=r.provider_id, saved_at=r.confirmed_at,
                           usable=ai_keys.decrypt(r.key_ciphertext, user_id, url) is not None))
     keyed = sorted((p for p in providers.values() if p.server_key), key=lambda p: p.id != server["provider_id"])
     choice = db.execute(text("select provider_id, model, own_key from ai_user_choice")).mappings().first()
@@ -158,6 +161,40 @@ def remove_key(provider_id: UUID | None = None, db: Session = Depends(get_db)) -
     return Response(status_code=204)
 
 
+class Tested(BaseModel):
+    ok: bool
+    problem: str | None          # a ProviderError code, or ai_no_tools
+
+
+class OwnTest(BaseModel):
+    provider_id: UUID
+
+
+testing: set[UUID] = set()      # one test at a time for a user: each holds a thread while the provider answers
+testing_lock = threading.Lock()
+
+
+@router.post("/ai/key/test")
+def test_own_key(body: OwnTest, user_id: UUID = Depends(current_user), db: Session = Depends(get_db)) -> Tested:
+    """The same test as the admin's, with the user's saved key on the provider's first allowed model."""
+    provider = _provider(db, body.provider_id)
+    stored = db.execute(text("select key_ciphertext from ai_user_keys where provider_id = :p"),
+                        {"p": provider.id}).scalar()
+    key = stored and ai_keys.decrypt(stored, user_id, provider.base_url)
+    if not key or not _settings(db)["own_keys"] or (provider.server_key and not provider.server_key.has_key):
+        raise HTTPException(409, "ai_no_key")
+    db.commit()
+    with testing_lock:
+        if user_id in testing:
+            raise HTTPException(429, "rate_limited")
+        testing.add(user_id)
+    try:
+        problem = ai_provider.check(provider.base_url, provider.model, key)
+    finally:
+        testing.discard(user_id)
+    return Tested(ok=problem is None, problem=problem)
+
+
 @router.put("/ai/choice", status_code=204)
 def save_choice(body: Choice, user_id: UUID = Depends(current_user), db: Session = Depends(get_db)) -> Response:
     if (body.provider_id, body.model, body.own_key) not in {o.id for o in ai_choice.options(db)}:
@@ -167,11 +204,6 @@ def save_choice(body: Choice, user_id: UUID = Depends(current_user), db: Session
                {"u": user_id, "p": body.provider_id, "m": body.model, "o": body.own_key})
     db.commit()
     return Response(status_code=204)
-
-
-class Tested(BaseModel):
-    ok: bool
-    problem: str | None          # a ProviderError code, or ai_no_tools
 
 
 class Target(BaseModel):

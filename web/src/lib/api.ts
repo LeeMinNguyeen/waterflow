@@ -182,7 +182,8 @@ export type AiMarked = { ai_added_for?: string | null; ai_edited_for?: string | 
 
 export type AiProvider = { id: string; name: string; base_url: string; model: string; models: string[]; server_key: { has_key: boolean; usable: boolean } | null }
 export type AiChoice = { provider_id: string; model: string; own_key: boolean }
-export type AiOwnKey = { provider_id: string; usable: boolean }
+export type AiOwnKey = { provider_id: string; usable: boolean; saved_at: string }
+export type AssistantModel = { provider_id: string; provider: string; model: string; own_key: boolean }
 export type Ai = {
   providers: AiProvider[]
   server: { provider_id: string; has_key: boolean; usable: boolean; monthly_limit: number } | null
@@ -196,8 +197,9 @@ export type Ai = {
 
 export type AssistantStatus = {
   on: boolean; key: 'server' | 'own' | null; questions_used: number; monthly_limit: number; auto_save: boolean
+  models: AssistantModel[]; default: AssistantModel | null
 }
-export type AssistantChat = { id: string; title: string; shared: boolean; mine: boolean; author: string; last_message_at: string }
+export type AssistantChat = { id: string; title: string; shared: boolean; mine: boolean; author: string; last_message_at: string; provider_id: string | null; model: string | null; own_key: boolean | null }
 export type AssistantTool = { name: string; arguments: Record<string, unknown> }
 export type AssistantShows = Record<string, string | undefined> & { was?: never; now?: never }
 export type AssistantStep = AssistantShows | { was: Record<string, string | undefined>; now: Record<string, string | undefined> }
@@ -216,6 +218,7 @@ export type AssistantEvent =
   | { type: 'text'; text: string }
   | ({ type: 'tool' } & AssistantTool)
   | { type: 'draft'; saved: boolean }
+  | { type: 'model' }
   | { type: 'done' }
   | { type: 'error'; code: string }
 
