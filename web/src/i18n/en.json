@@ -181,7 +181,8 @@
     "viewTransactions": "View transactions",
     "refresh": "Refresh",
     "optional": "Optional",
-    "flipSign": "Change sign"
+    "flipSign": "Change sign",
+    "amountRecheck": "Check the amount: the currency changed after you typed it."
   },
   "crashed": {
     "home": "Start page"

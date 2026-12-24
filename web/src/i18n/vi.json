@@ -181,7 +181,8 @@
     "viewTransactions": "Xem giao dịch",
     "refresh": "Làm mới",
     "optional": "Không bắt buộc",
-    "flipSign": "Đổi dấu"
+    "flipSign": "Đổi dấu",
+    "amountRecheck": "Hãy kiểm tra số tiền: loại tiền đã đổi sau khi bạn nhập."
   },
   "crashed": {
     "home": "Trang đầu"
