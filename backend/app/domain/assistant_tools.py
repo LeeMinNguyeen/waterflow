@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.api.routes.v1.upcoming import book_upcoming
 from app.core.db import user_session
+from app.domain.bills import installment_plans
 from app.domain.dashboard import dashboard
 
 log = logging.getLogger(__name__)
@@ -68,6 +69,10 @@ class Upcoming(Arguments):
 
 class Nothing(Arguments):
     pass
+
+
+class Monthly(Arguments):
+    months: int = Field(12, ge=1, le=60, description="How many months back, this one included")
 
 
 class Money:
@@ -330,6 +335,57 @@ def upcoming(db: Session, book_id: UUID, money: Money, a: Upcoming) -> dict:
     }
 
 
+def monthly(db: Session, book_id: UUID, money: Money, a: Monthly) -> dict:
+    today = db.execute(text("select (now() at time zone timezone)::date from books where id = :b"), {"b": book_id}).scalar()
+    this = today.year * 12 + today.month - 1
+    start, after = (date(m // 12, m % 12 + 1, 1) for m in (this - a.months + 1, this + 1))
+    # The period goes in as dates, not read from a join, so the index on occurred_on narrows what is converted.
+    rows = _rows(db, SPENT_OR_EARNED + """, g as (
+          select date_trunc('month', coalesce(counted_on, occurred_on))::date as month,
+                 coalesce(-sum(base_amount) filter (where type in ('expense', 'refund')), 0)::bigint as spent,
+                 coalesce(sum(base_amount) filter (where type = 'income'), 0)::bigint as income,
+                 count(*) filter (where base_amount is null) as not_converted
+            from v group by 1
+        )
+        select to_char(s, 'YYYY-MM') as month, coalesce(g.spent, 0) as spent, coalesce(g.income, 0) as income,
+               coalesce(g.not_converted, 0) as not_converted
+          from generate_series(cast(:from as timestamp), cast(:to as timestamp), interval '1 month') s
+          left join g on g.month = s::date order by s""",
+        b=book_id, **{"from": start, "to": after - timedelta(days=1)})
+    return {"months": [{"month": r["month"], "spent": money(r["spent"]), "income": money(r["income"]),
+                        "left_out_for_lack_of_a_rate": r["not_converted"]} for r in rows]}
+
+
+def loans(db: Session, book_id: UUID, money: Money, a: Nothing) -> dict:
+    rows = _rows(db, """
+        select a.name, a.kind::text as kind, a.currency, b.balance, a.interest_rate_bp, a.installment, a.installment_fee,
+               a.statement_day, a.payment_due_day, a.credit_limit
+          from accounts a join account_balances b on b.account_id = a.id
+         where a.book_id = :b and a.archived_at is null and a.kind in ('loan', 'lent', 'credit_card')
+         order by a.kind, a.name""", b=book_id)
+    amounts = ("balance", "installment", "installment_fee", "credit_limit")
+    out = []
+    for r in rows:
+        item = {"name": r["name"], "kind": r["kind"], **{k: money(r[k], r["currency"]) for k in amounts},
+                "yearly_interest_percent": None if r["interest_rate_bp"] is None else r["interest_rate_bp"] / 100,
+                "statement_day": r["statement_day"], "payment_day": r["payment_due_day"]}
+        out.append({k: v for k, v in item.items() if v is not None})
+    return {"loans_and_cards": out}
+
+
+def card_installments(db: Session, book_id: UUID, money: Money, a: Nothing) -> dict:
+    today = db.execute(text("select (now() at time zone timezone)::date from books where id = :b"), {"b": book_id}).scalar()
+    cards = {r["id"]: r for r in _rows(db, "select id, name, currency from accounts where book_id = :b", b=book_id)}
+    out = []
+    for p in installment_plans(db, book_id, today):
+        card = cards[p["account_id"]]
+        out.append({"card": card["name"], "payee": p["payee"], "bought_on": p["occurred_on"],
+                    "amount": money(p["amount"], card["currency"]), "months": p["months"],
+                    "each_month": money(p["installment"], card["currency"]), "months_billed": p["billed"],
+                    "left_to_bill": money(p["left_to_bill"], card["currency"]), "ended_on": p["ended_on"]})
+    return {"installment_plans": out}
+
+
 def people(db: Session, book_id: UUID, money: Money, a: Nothing) -> dict:
     rows = _rows(db, "select name, currency, owed_to_you, you_owe from contact_balances"
                      " where book_id = :b and (owed_to_you <> 0 or you_owe <> 0) order by name, currency", b=book_id)
@@ -350,6 +406,14 @@ TOOLS = {
 }
 
 
+# Offered to AI apps over MCP, not to the Assistant.
+MCP_TOOLS = TOOLS | {
+    "monthly": (Monthly, monthly, "Spending and income for each month, oldest first."),
+    "loans": (Nothing, loans, "Loans, money lent and credit cards: balance, yearly interest, installment and payment days."),
+    "card_installments": (Nothing, card_installments, "Credit card purchases being paid in monthly installments."),
+}
+
+
 def definitions() -> list[dict]:
     """The tools as an OpenAI-compatible request names them."""
     out = []
@@ -360,11 +424,11 @@ def definitions() -> list[dict]:
     return out
 
 
-def run(user_id: UUID, book_id: UUID, name: str, arguments: str) -> str:
+def run(user_id: UUID, book_id: UUID, name: str, arguments: str, tools: dict = TOOLS) -> str:
     """The tool's answer as JSON. A mistake of the model's (no such tool, bad arguments) is an answer saying so."""
-    if name not in TOOLS:
+    if name not in tools:
         return json.dumps({"error": "there is no such tool"})
-    kind, tool, _ = TOOLS[name]
+    kind, tool, _ = tools[name]
     try:
         given = kind.model_validate_json(arguments or "{}")
     except ValidationError as e:
