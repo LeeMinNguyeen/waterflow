@@ -1,6 +1,7 @@
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import ButtonBase from '@mui/material/ButtonBase'
 import Dialog from '@mui/material/Dialog'
 import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
@@ -10,6 +11,7 @@ import Typography from '@mui/material/Typography'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link as RouterLink } from 'react-router'
 import { DialogFooter } from '../components/DialogFooter'
 import { useErrorText } from '../components/errors'
 import { McpAbilities, McpChoices } from '../components/McpParts'
@@ -38,6 +40,16 @@ export function AiApps() {
         </>
       )}
     </Stack>
+  )
+}
+
+function WaitingBanner({ count }: { count: number }) {
+  const { t } = useTranslation()
+  return (
+    <ButtonBase component={RouterLink} to="/waiting" sx={{ display: 'block', textAlign: 'left', border: 1, borderColor: 'primary.main', borderRadius: 2, p: 2 }}>
+      <Typography variant="body2" sx={{ fontWeight: 600 }}>{t('waiting.banner', { count })}</Typography>
+      <Typography variant="body2" color="textSecondary">{t('waiting.bannerHint')}</Typography>
+    </ButtonBase>
   )
 }
 
@@ -88,6 +100,7 @@ function Connected({ mcp }: { mcp: Mcp }) {
 
   return (
     <FormSection title={t('mcp.title')}>
+      {mcp.waiting > 0 && <WaitingBanner count={mcp.waiting} />}
       <Box>
         {mcp.connections.map((c) => (
           <Stack key={c.id} direction="row" sx={{ flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, py: 1.5,

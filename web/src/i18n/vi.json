@@ -1104,5 +1104,49 @@
     "limitHint": "Tính các câu hỏi dùng khóa của máy chủ, từ 0 đến 100.000. Số 0 là không cho hỏi.",
     "testNoKey": "Nhà cung cấp đòi khóa nhưng không có khóa nào được gửi. Kiểm tra chỉ gửi khóa của máy chủ cho đúng nhà cung cấp của khóa đó.",
     "nameTaken": "Đã có nhà cung cấp mang tên này."
+  },
+  "waiting": {
+    "title": "Thay đổi đang chờ",
+    "intro": "Ứng dụng AI của bạn đã soạn những mục này. Kiểm tra từng mục trước khi lưu.",
+    "empty": "Không có gì đang chờ. Khi ứng dụng AI soạn một thay đổi, nó hiện ở đây để bạn kiểm tra.",
+    "kept": "Thay đổi bạn không lưu sẽ bị xóa sau 7 ngày.",
+    "discard": "Bỏ",
+    "open": "Mở",
+    "savedNew": "Đã lưu, và đánh dấu là AI thêm cho bạn.",
+    "savedEdit": "Đã lưu, và đánh dấu là AI sửa cho bạn.",
+    "stale": "Mục này đã thay đổi sau khi ứng dụng AI soạn. Hãy bỏ nó và hỏi lại ứng dụng.",
+    "viewOnly": "Bạn chỉ được xem sổ này, nên không lưu được.",
+    "notFound": "Không tìm thấy thay đổi",
+    "notFoundWhy": "Nó đã được lưu, bị bỏ, hoặc bị xóa sau 7 ngày.",
+    "seeAll": "Xem các mục đang chờ",
+    "yesterdayAt": "hôm qua lúc {{time}}",
+    "banner_one": "{{count}} thay đổi đang chờ bạn",
+    "banner_other": "{{count}} thay đổi đang chờ bạn",
+    "bannerHint": "Chưa lưu gì cho đến khi bạn kiểm tra.",
+    "newPersonNamed": "{{name}} (người mới)",
+    "new": {
+      "expense": "Khoản chi mới",
+      "income": "Khoản thu mới",
+      "refund": "Khoản hoàn tiền mới",
+      "transfer": "Lần chuyển tiền mới",
+      "opening_balance": "Số dư đầu kỳ",
+      "account": "Tài khoản mới",
+      "contact": "Người mới"
+    },
+    "edit": {
+      "expense": "Sửa một khoản chi",
+      "income": "Sửa một khoản thu",
+      "refund": "Sửa một khoản hoàn tiền",
+      "transfer": "Sửa một lần chuyển tiền",
+      "account": "Sửa một tài khoản",
+      "contact": "Sửa một người"
+    },
+    "lending": {
+      "i_lent": "Cho vay",
+      "i_borrowed": "Đi vay",
+      "they_repaid_me": "Được trả nợ",
+      "i_repaid_them": "Trả nợ"
+    },
+    "from": "Từ"
   }
 }
