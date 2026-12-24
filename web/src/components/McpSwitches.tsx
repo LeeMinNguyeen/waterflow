@@ -1,6 +1,8 @@
 import Alert from '@mui/material/Alert'
+import Button from '@mui/material/Button'
 import Checkbox from '@mui/material/Checkbox'
 import FormControlLabel from '@mui/material/FormControlLabel'
+import Stack from '@mui/material/Stack'
 import Switch from '@mui/material/Switch'
 import Typography from '@mui/material/Typography'
 import { useQueryClient } from '@tanstack/react-query'
@@ -75,6 +77,39 @@ export function BookAiApps({ bookId }: { bookId: string }) {
         onChange={(on) => { setUnderstood(false); void save(`/v1/books/${bookId}/mcp`, { on, confirm: on }) }} />
       {error ? <Alert severity="error">{errorText(error)}</Alert> : null}
       <Typography variant="caption" color="textSecondary">{t('mcp.bookNote')}</Typography>
+      {book.allowed && <Changes bookId={bookId} on={book.changes} />}
     </FormSection>
+  )
+}
+
+function Changes({ bookId, on }: { bookId: string; on: boolean }) {
+  const { t } = useTranslation()
+  const errorText = useErrorText()
+  const { save, busy, error } = useSave()
+  const [asking, setAsking] = useState(false)
+  const [understood, setUnderstood] = useState(false)
+  const set = (next: boolean) => {
+    setAsking(false)
+    void save(`/v1/books/${bookId}/mcp-changes`, { on: next, confirm: next })
+  }
+  return (
+    <Stack spacing={1.5}>
+      <SwitchRow label={t('mcp.changesSwitch')} hint={t('mcp.changesHint')} checked={on} disabled={busy}
+        onChange={(next) => { setUnderstood(false); if (next) setAsking(true); else set(false) }} />
+      {asking && !on && (
+        <Stack spacing={1} sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 1.5 }}>
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>{t('mcp.changesBefore')}</Typography>
+          <Typography variant="body2" color="textSecondary">{t('mcp.changesWarning')}</Typography>
+          <FormControlLabel control={<Checkbox checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />}
+            label={<Typography variant="body2">{t('mcp.changesConfirm')}</Typography>} />
+          <Stack direction="row" spacing={1}>
+            <Button variant="contained" loading={busy} disabled={!understood} onClick={() => set(true)}>{t('mcp.changesAllow')}</Button>
+            <Button onClick={() => setAsking(false)}>{t('common.cancel')}</Button>
+          </Stack>
+        </Stack>
+      )}
+      {error ? <Alert severity="error">{errorText(error)}</Alert> : null}
+      <Typography variant="caption" color="textSecondary">{t('mcp.changesNote')}</Typography>
+    </Stack>
   )
 }

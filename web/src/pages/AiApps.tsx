@@ -12,12 +12,12 @@ import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DialogFooter } from '../components/DialogFooter'
 import { useErrorText } from '../components/errors'
-import { McpAbilities, McpBookChecks } from '../components/McpParts'
+import { McpAbilities, McpChoices } from '../components/McpParts'
 import { FormSection } from '../components/Page'
 import { currentLanguage } from '../i18n'
 import { ApiError, send, type Mcp, type McpConnection } from '../lib/api'
 import { copyText } from '../lib/clipboard'
-import { isPublicAddress, mcpKey, useMcp } from '../lib/mcp'
+import { abilities, access, isPublicAddress, mcpKey, useMcp, type McpAccess } from '../lib/mcp'
 import { useToast } from '../lib/toast'
 
 export function AiApps() {
@@ -53,12 +53,17 @@ function Connected({ mcp }: { mcp: Mcp }) {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const qc = useQueryClient()
-  const [changing, setChanging] = useState<{ id: string; books: string[] } | null>(null)
+  const [changing, setChanging] = useState<(McpAccess & { id: string; app: string; wrote: boolean }) | null>(null)
   const [state, setState] = useState<{ error?: unknown; busy?: boolean }>({})
   const names = new Map(mcp.books.map((b) => [b.id, b.name]))
   const list = new Intl.ListFormat(currentLanguage())
-  // Only what can still be read: a book turned off while the dialog is open is dropped.
-  const ticked = mcp.books.filter((b) => b.allowed && changing?.books.includes(b.id)).map((b) => b.id)
+  // Only what's still allowed: a book turned off while the dialog is open is dropped.
+  const ticked = changing ? access(mcp.books, changing) : { books: [], write: [] }
+  const change = (c: McpConnection) => {
+    setState({})
+    setChanging({ id: c.id, app: c.app, books: c.books, wrote: c.write.length > 0, prepare: c.write.length > 0,
+      not: c.write.length ? c.books.filter((id) => !c.write.includes(id)) : [] })
+  }
 
   async function run(call: () => Promise<unknown>) {
     setState({ busy: true })
@@ -77,8 +82,8 @@ function Connected({ mcp }: { mcp: Mcp }) {
     if (!(e instanceof ApiError && e.status === 404)) throw e
   })
   const reads = (c: McpConnection) => {
-    const books = c.books.flatMap((id) => names.get(id) ?? [])
-    return books.length ? t('mcp.readsBooks', { books: list.format(books) }) : t('mcp.readsNone')
+    const [books, write] = [c.books, c.write].map((ids) => list.format(ids.flatMap((id) => names.get(id) ?? [])))
+    return !books ? t('mcp.readsNone') : write ? t('mcp.preparesIn', { books, write }) : t('mcp.readsBooks', { books })
   }
 
   return (
@@ -95,7 +100,7 @@ function Connected({ mcp }: { mcp: Mcp }) {
               </Typography>
             </Box>
             <Stack direction="row" spacing={1}>
-              <Button sx={{ color: 'primary.main' }} onClick={() => { setState({}); setChanging({ id: c.id, books: c.books }) }}>{t('mcp.changeBooks')}</Button>
+              <Button sx={{ color: 'primary.main' }} onClick={() => change(c)}>{t('mcp.changeAccess')}</Button>
               <Button color="error" disabled={state.busy} onClick={() => run(() => disconnect(c.id))}>
                 {t('mcp.disconnect')}
               </Button>
@@ -106,15 +111,21 @@ function Connected({ mcp }: { mcp: Mcp }) {
       {state.error && !changing ? <Alert severity="error">{errorText(state.error)}</Alert> : null}
       <Typography variant="caption" color="textSecondary">{t('mcp.note')}</Typography>
       <Dialog open={!!changing} onClose={() => setChanging(null)} fullWidth maxWidth="xs">
-        <DialogTitle>{t('mcp.changeBooks')}</DialogTitle>
+        <DialogTitle>{t('mcp.changeAccess')}</DialogTitle>
         <DialogContent>
-          {changing && <McpBookChecks books={mcp.books} chosen={ticked} onChange={(books) => setChanging({ ...changing, books })} />}
-          {state.error ? <Alert severity="error">{errorText(state.error)}</Alert> : null}
+          {changing && (
+            <Stack spacing={2}>
+              <McpChoices books={mcp.books} value={changing} onChange={(a) => setChanging({ ...changing, ...a })} />
+              <McpAbilities may={abilities(changing.prepare, ticked)} />
+              {changing.wrote && <Typography variant="caption" color="textSecondary">{t('mcp.backToRead', { app: changing.app })}</Typography>}
+              {state.error ? <Alert severity="error">{errorText(state.error)}</Alert> : null}
+            </Stack>
+          )}
         </DialogContent>
         <DialogFooter>
           <Button onClick={() => setChanging(null)}>{t('common.cancel')}</Button>
-          <Button variant="contained" loading={state.busy} disabled={!ticked.length}
-            onClick={() => changing && run(() => send('PUT', `/v1/me/mcp/connections/${changing.id}`, { books: ticked }))}>
+          <Button variant="contained" loading={state.busy} disabled={!ticked.books.length}
+            onClick={() => changing && run(() => send('PUT', `/v1/me/mcp/connections/${changing.id}`, ticked))}>
             {t('profile.save')}
           </Button>
         </DialogFooter>

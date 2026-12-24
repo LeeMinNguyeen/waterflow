@@ -5,7 +5,7 @@ import { fakeApi } from '../test/fakeApi'
 import { renderApp } from '../test/render'
 import { Connect } from './Connect'
 
-const book = (id: string, name: string, over: object = {}) => ({ id, name, role: 'owner', allowed: true, shared: false, ...over })
+const book = (id: string, name: string, over: object = {}) => ({ id, name, role: 'owner', allowed: true, changes: false, shared: false, ...over })
 const route = '/connect?client_id=c1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fcb&response_type=code&code_challenge=x&code_challenge_method=S256&state=s&extra=1'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -34,7 +34,18 @@ describe('an AI app asking to read', () => {
     await userEvent.click(allow)
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://claude.ai/cb?code=1'))
     expect(api.writes()[0].body).toEqual({ client_id: 'c1', redirect_uri: 'https://claude.ai/cb', response_type: 'code',
-      code_challenge: 'x', code_challenge_method: 'S256', state: 's', approve: true, books: ['b'] })
+      code_challenge: 'x', code_challenge_method: 'S256', state: 's', approve: true, books: ['b'], write: [] })
+  })
+
+  it('asks to prepare changes only when chosen', async () => {
+    const { api } = server()
+    api.routes['GET /v1/oauth/authorize'] = { app: 'Claude', sends_to: 'claude.ai', books: [book('a', 'Personal', { changes: true })] }
+    await renderApp(<Connect />, { route })
+    expect(await screen.findByRole('radio', { name: /Read only/ })).toBeChecked()
+    await userEvent.click(screen.getByRole('checkbox', { name: /Personal/ }))
+    await userEvent.click(screen.getByRole('radio', { name: /Read and prepare changes/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Allow Claude to read and prepare' }))
+    await waitFor(() => expect(api.writes()[0].body).toMatchObject({ books: ['a'], write: ['a'] }))
   })
 
   it('points an owner to the switch of a book that is off', async () => {

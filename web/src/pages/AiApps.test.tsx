@@ -6,9 +6,9 @@ import { fakeApi } from '../test/fakeApi'
 import { renderApp } from '../test/render'
 import { AiApps } from './AiApps'
 
-const books = [{ id: 'a', name: 'Personal', role: 'owner', allowed: true, shared: false },
-  { id: 'b', name: 'Household', role: 'owner', allowed: true, shared: true }]
-const connection = { id: 'k', app: 'Claude', sends_to: 'claude.ai', created_at: '2026-01-01T00:00:00Z', last_used_at: '2026-01-02T00:00:00Z', books: ['a', 'b'] }
+const books = [{ id: 'a', name: 'Personal', role: 'owner', allowed: true, changes: true, shared: false },
+  { id: 'b', name: 'Household', role: 'owner', allowed: true, changes: false, shared: true }]
+const connection = { id: 'k', app: 'Claude', sends_to: 'claude.ai', created_at: '2026-01-01T00:00:00Z', last_used_at: '2026-01-02T00:00:00Z', books: ['a', 'b'], write: [] }
 const mcp = (over: object = {}) => ({ on: true, address: 'https://money.example.com/v1/mcp', guide_url: 'https://site.example/docs/ai-apps/', books, connections: [], ...over })
 
 describe('AI apps', () => {
@@ -30,13 +30,36 @@ describe('AI apps', () => {
       'PUT /v1/me/mcp/connections/k': undefined, 'DELETE /v1/me/mcp/connections/k': undefined })
     await renderApp(<AiApps />)
     expect(await screen.findByText('Reads Personal and Household')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Change books' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Change access' }))
     await userEvent.click(screen.getByRole('checkbox', { name: /Household/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(api.writes()[0]).toMatchObject({ method: 'PUT', body: { books: ['a'] } }))
+    await waitFor(() => expect(api.writes()[0]).toMatchObject({ method: 'PUT', body: { books: ['a'], write: [] } }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }))
     await waitFor(() => expect(api.writes()[1].method).toBe('DELETE'))
+  })
+
+  it('lets an app prepare changes only where the book allows it, and says where', async () => {
+    const api = fakeApi({ 'GET /v1/me/mcp': mcp({ connections: [connection] }), 'PUT /v1/me/mcp/connections/k': undefined })
+    await renderApp(<AiApps />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Change access' }))
+    expect(screen.queryByRole('checkbox', { name: /May prepare changes/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: /Read and prepare changes/ }))
+    expect(screen.getByRole('checkbox', { name: 'May prepare changes: Personal' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'May prepare changes: Household' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes()[0].body).toEqual({ books: ['a', 'b'], write: ['a'] }))
+  })
+
+  it('warns that going back to read only drops what waits', async () => {
+    const api = fakeApi({ 'GET /v1/me/mcp': mcp({ connections: [{ ...connection, write: ['a'] }] }), 'PUT /v1/me/mcp/connections/k': undefined })
+    await renderApp(<AiApps />)
+    expect(await screen.findByText('Reads Personal and Household. Prepares changes in Personal')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Change access' }))
+    expect(screen.getByText(/deletes the changes still waiting from Claude/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: /Read only/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes()[0].body).toEqual({ books: ['a', 'b'], write: [] }))
   })
 
   it('drops a book that was turned off from what it saves', async () => {
@@ -44,9 +67,9 @@ describe('AI apps', () => {
     const api = fakeApi({ 'GET /v1/me/mcp': mcp({ books: off, connections: [connection] }), 'PUT /v1/me/mcp/connections/k': undefined,
       'DELETE /v1/me/mcp/connections/k': new Response('{"detail":"not_found"}', { status: 404 }) })
     await renderApp(<AiApps />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Change books' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Change access' }))
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(api.writes()[0].body).toEqual({ books: ['a'] }))
+    await waitFor(() => expect(api.writes()[0].body).toEqual({ books: ['a'], write: [] }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }))
     await waitFor(() => expect(api.writes()).toHaveLength(2))
