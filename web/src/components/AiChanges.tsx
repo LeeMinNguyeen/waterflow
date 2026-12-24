@@ -6,7 +6,7 @@ import Typography from '@mui/material/Typography'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import { useTheme } from '@mui/material/styles'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link as RouterLink } from 'react-router'
 import { currentLanguage } from '../i18n'
@@ -18,6 +18,7 @@ import { useErrorText } from './errors'
 import { Money } from './Money'
 
 export const UNDO_MS = 5000
+type State = 'saving' | 'saved' | 'discarded' | 'discarding'
 const PAGES = { transaction: 'transactions', account: 'accounts', contact: 'people' }
 const without = <T,>(o: Record<string, T>, id: string) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== id))
 
@@ -29,19 +30,25 @@ export function AiChanges({ book, accounts }: { book: Book; accounts: Dashboard[
   const desktop = useMediaQuery(useTheme().breakpoints.up('md'))
   const on = !!useMcp().data?.on
   const changes = useQuery({ queryKey: [...mcpKey, 'changes'], queryFn: () => api<McpChange[]>('/v1/me/mcp/changes'), enabled: on })
-  const [rows, setRows] = useState<Record<string, 'saving' | 'saved' | 'discarded'>>({})
-  const [errors, setErrors] = useState<Record<string, unknown>>({})
+  const [rows, setRows] = useState<Record<string, State>>({})
+  const [errors, setErrors] = useState<Record<string, { error: unknown; discard?: boolean }>>({})
   const [savingAll, setSavingAll] = useState(false)
   const timers = useRef(new Map<string, number>())
   const later = useRef(new Map<string, number>())
 
   const drop = (id: string) => setRows((r) => without(r, id))
-  async function discardNow(id: string) {
+  // Out of the cache before the request, so the waiting page can't offer to save what is being discarded.
+  const sendDiscard = useCallback((id: string) => {
     timers.current.delete(id)
+    qc.setQueryData<McpChange[]>([...mcpKey, 'changes'], (list) => list?.filter((c) => c.id !== id))
+    return send('DELETE', `/v1/me/mcp/changes/${id}`)
+  }, [qc])
+  async function discardNow(id: string) {
+    setRows((r) => ({ ...r, [id]: 'discarding' }))
     try {
-      await send('DELETE', `/v1/me/mcp/changes/${id}`)
+      await sendDiscard(id)
     } catch (err) {
-      if (!(err instanceof ApiError && err.status === 404)) setErrors((e) => ({ ...e, [id]: err }))
+      if (!(err instanceof ApiError && err.status === 404)) setErrors((e) => ({ ...e, [id]: { error: err, discard: true } }))
     }
     await qc.invalidateQueries({ queryKey: mcpKey })
     drop(id)
@@ -53,23 +60,22 @@ export function AiChanges({ book, accounts }: { book: Book; accounts: Dashboard[
       shown.forEach((timer) => window.clearTimeout(timer))
       waiting.forEach((timer, id) => {
         window.clearTimeout(timer)
-        void send('DELETE', `/v1/me/mcp/changes/${id}`).catch(() => {}).then(() => qc.invalidateQueries({ queryKey: mcpKey }))
+        void sendDiscard(id).catch(() => {}).then(() => qc.invalidateQueries({ queryKey: mcpKey }))
       })
-      waiting.clear()
     }
-  }, [qc])
+  }, [qc, sendDiscard])
 
   async function save(id: string) {
     setRows((r) => ({ ...r, [id]: 'saving' }))
     setErrors((e) => without(e, id))
     try {
       await send('POST', `/v1/me/mcp/changes/${id}/save`)
+      await qc.invalidateQueries()
       setRows((r) => ({ ...r, [id]: 'saved' }))
       later.current.set(id, window.setTimeout(() => drop(id), UNDO_MS))
-      await qc.invalidateQueries()
     } catch (err) {
       drop(id)
-      setErrors((e) => ({ ...e, [id]: err }))
+      setErrors((e) => ({ ...e, [id]: { error: err } }))
       await qc.invalidateQueries({ queryKey: mcpKey })
     }
   }
@@ -84,7 +90,7 @@ export function AiChanges({ book, accounts }: { book: Book; accounts: Dashboard[
   }
 
   const all = changes.data ?? []
-  const here = all.filter((c) => c.book_id === book.id && (rows[c.id] ? true : !c.saved_at))
+  const here = all.filter((c) => c.book_id === book.id && (rows[c.id] ? rows[c.id] !== 'discarding' : !c.saved_at))
   if (!on || !here.length) return null
   const open = here.filter((c) => rows[c.id] !== 'saved' && rows[c.id] !== 'discarded')
   // A new account and an edit are read in full on their own page first.
@@ -93,11 +99,11 @@ export function AiChanges({ book, accounts }: { book: Book; accounts: Dashboard[
     return !was && record.type !== 'account'
   }
   const stale = (id: string) => {
-    const e = errors[id]
+    const e = errors[id]?.error
     return e instanceof ApiError && (e.message === 'conflict' || e.status === 404)
   }
-  const fresh = open.filter((c) => direct(c) && c.can_save && !stale(c.id) && !rows[c.id])
-  const failed = open.filter((c) => errors[c.id]).length
+  const fresh = open.filter((c) => direct(c) && c.can_save && !stale(c.id) && !rows[c.id] && !errors[c.id]?.discard)
+  const failed = open.filter((c) => errors[c.id] && !errors[c.id].discard).length
   const elsewhere = all.filter((c) => c.book_id !== book.id && !c.saved_at)
   const otherBooks = [...new Set(elsewhere.map((c) => c.book))]
 
@@ -126,7 +132,7 @@ export function AiChanges({ book, accounts }: { book: Book; accounts: Dashboard[
       )}
       {failed > 0 && <Typography variant="body2" color="error" role="alert">{t('dash.aiFailed', { count: failed })}</Typography>}
       {here.map((c) => (
-        <Row key={c.id} change={c} book={book} accounts={accounts} state={rows[c.id]} error={errors[c.id]} stale={stale(c.id)}
+        <Row key={c.id} change={c} book={book} accounts={accounts} state={rows[c.id]} error={errors[c.id]?.error} stale={stale(c.id)}
           direct={direct(c)} busy={savingAll} onSave={() => save(c.id)} onDiscard={() => discard(c.id)} onUndo={() => undo(c.id)} />
       ))}
       <Stack direction="row" sx={{ flexWrap: 'wrap', alignItems: 'center', columnGap: 2.5, rowGap: 1, mt: 1.5, '&:empty': { display: 'none' } }}>
@@ -142,7 +148,7 @@ export function AiChanges({ book, accounts }: { book: Book; accounts: Dashboard[
 }
 
 function Row({ change, book, accounts, state, error, stale, direct, busy, onSave, onDiscard, onUndo }: {
-  change: McpChange; book: Book; accounts: Dashboard['accounts']; state?: 'saving' | 'saved' | 'discarded'; error: unknown
+  change: McpChange; book: Book; accounts: Dashboard['accounts']; state?: State; error: unknown
   stale: boolean; direct: boolean; busy: boolean; onSave: () => void; onDiscard: () => void; onUndo: () => void
 }) {
   const { t } = useTranslation()
@@ -165,7 +171,7 @@ function Row({ change, book, accounts, state, error, stale, direct, busy, onSave
   const field = record.type === 'account' ? 'balance' : 'amount'
   const sign = was || now.lending ? '' : now.type === 'expense' ? '−' : now.type === 'income' || now.type === 'refund' ? '+' : ''
   const amount = !now[field] ? null : was && was[field] !== now[field] ? `${value(field, was[field])} → ${value(field, now[field])}`
-    : sign + value(field, now[field])
+    : now.amount_received ? `${value(field, now[field])} → ${value('amount_received', now.amount_received)}` : sign + value(field, now[field])
   const reason = !change.can_save ? t('waiting.viewOnly') : stale ? t('waiting.stale') : error ? errorText(error) : null
   const account = state === 'saved' && !was && record.type === 'transaction' ? accounts.find((a) => a.name === now.account) : undefined
   const row = { py: 1.25, '& + &': { borderTop: 1, borderColor: 'divider' } }

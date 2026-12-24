@@ -63,6 +63,30 @@ describe('AI changes on the Overview', () => {
     await waitFor(() => expect(api.writes().map((c) => c.method)).toEqual(['DELETE']))
   })
 
+  it('offers no undo once the discard is sent, and leaves a failed discard out of save all', async () => {
+    let fail = () => {}
+    const api = server([change('1', 'Pho'), change('2', 'Coop'), change('5', 'Tea')], {
+      'DELETE /v1/me/mcp/changes/1': () => new Promise((resolve) => { fail = () => resolve(new Response('{}', { status: 500 })) }),
+    })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    await renderApp(<AiChanges book={book} accounts={[]} />)
+    await user.click(within(await screen.findByRole('group', { name: 'Pho' })).getByRole('button', { name: 'Discard' }))
+    await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 100))
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Pho' })).not.toBeInTheDocument()
+    await act(async () => fail())
+    expect(await screen.findByRole('group', { name: 'Pho' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save 2 new' })).toBeInTheDocument()
+    expect(api.writes()).toHaveLength(1)
+  })
+
+  it('shows what a change between currencies records on both sides', async () => {
+    server([change('1', 'Move', { steps: [{ type: 'transfer', amount: '10.00 USD', amount_received: '250,000 VND', account: 'Dollars', to_account: 'Cash' }] })])
+    await renderApp(<AiChanges book={book} accounts={[]} />)
+    expect(await screen.findByText(/10.00 USD → 250,000 VND/)).toBeInTheDocument()
+  })
+
   it('shows nothing when only other books have changes', async () => {
     server([away])
     await renderApp(<AiChanges book={book} accounts={[]} />)
