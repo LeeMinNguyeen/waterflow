@@ -647,7 +647,7 @@
   },
   "reset": {
     "title": "Chọn mật khẩu mới",
-    "intro": "Đường dẫn này từ quản trị viên chỉ dùng được một lần. Xác minh hai bước đã tắt; bật lại trong Hồ sơ.",
+    "intro": "Đường dẫn này từ quản trị viên chỉ dùng được một lần. Xác minh hai bước đã tắt; bật lại trong Cài đặt.",
     "newPassword": "Mật khẩu mới",
     "submit": "Đặt mật khẩu và đăng nhập"
   },
@@ -830,7 +830,7 @@
   "usage": {
     "offTitle": "Số liệu sử dụng đang tắt",
     "offBody": "Khi bật, máy chủ đếm xem tính năng nào được dùng và bởi bao nhiêu người, mặc định trong 90 ngày gần nhất: ví dụ tháng này có bao nhiêu người thêm giao dịch hoặc bật xác minh hai bước. Máy chủ không bao giờ ghi lại số tiền, số dư, người nhận, ghi chú, tên sổ, tài khoản hay danh mục, nội dung tìm kiếm, hoặc ai đã làm gì. Không có gì rời khỏi máy chủ này.",
-    "offNote": "Bật để xem số liệu tại đây. Mọi người thấy trong Hồ sơ của mình việc này đang bật hay tắt.",
+    "offNote": "Bật để xem số liệu tại đây. Mọi người thấy trong Cài đặt của mình việc này đang bật hay tắt.",
     "accounts": "Số người",
     "today": "Hoạt động hôm nay",
     "days7": "7 ngày qua",
@@ -856,7 +856,7 @@
     "deleteTitle": "Xóa số liệu đã thu thập?",
     "deleteBody": "Mọi số liệu đã thu thập sẽ bị xóa. Không thể hoàn tác.",
     "deleteConfirm": "Xóa",
-    "note": "Chỉ là số đếm: tính năng nào được dùng và bởi bao nhiêu người. Không bao giờ có số tiền, người nhận, ghi chú hay tên. Không có gì rời khỏi máy chủ này. Mọi người thấy trong Hồ sơ rằng việc này đang bật.",
+    "note": "Chỉ là số đếm: tính năng nào được dùng và bởi bao nhiêu người. Không bao giờ có số tiền, người nhận, ghi chú hay tên. Không có gì rời khỏi máy chủ này. Mọi người thấy trong Cài đặt rằng việc này đang bật.",
     "feature": {
       "transaction_expense": "Thêm khoản chi",
       "transaction_income": "Thêm khoản thu",

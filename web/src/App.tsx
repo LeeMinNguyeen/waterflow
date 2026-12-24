@@ -104,7 +104,7 @@ function InBook({ page }: { page: Page }) {
   const content = pages[page]
   return (
     <Shell book={book}>
-      <ScreenFailed key={`${book.id}:${page}`}>
+      <ScreenFailed key={`${book.id}:${page === 'settings' ? pathname : page}`}>
         <Suspense fallback={<Loading />}>{content}</Suspense>
       </ScreenFailed>
     </Shell>
