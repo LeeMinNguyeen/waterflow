@@ -82,6 +82,7 @@ class Turn:
     base_url: str
     model: str
     key: str | None
+    counted: bool = False       # against the monthly limit, when the question was taken
 
 
 def _history(db, chat_id: UUID, before: UUID) -> tuple[list[dict], bool]:
@@ -270,6 +271,9 @@ def answer(turn: Turn, question_id: UUID, message_id: UUID, emit) -> str | None:
     except Exception:
         log.exception("an answer failed")
         error = "unexpected_error"
+    if turn.counted and error and error.startswith("ai_") and not said and not used:
+        with user_session(turn.user_id) as db:      # its own transaction: a deleted chat must not undo it
+            db.execute(text("select ai_refund_question()"))
     try:
         with user_session(turn.user_id) as db:
             db.execute(text(
