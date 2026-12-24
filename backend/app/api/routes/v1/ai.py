@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db
 from app.core import ai_keys, ai_provider
 from app.core.auth import current_user
+from app.core.db import user_session
 from app.domain import ai_choice
 
 router = APIRouter()
@@ -42,7 +43,7 @@ class Provider(BaseModel):
     id: UUID
     name: str
     base_url: str
-    model: str               # one of `models`
+    model: str               # one of `models`, empty when there are none
     models: list[str] = []
     server_key: ServerKey | None = None
 
@@ -58,6 +59,7 @@ class OwnKey(BaseModel):
     provider_id: UUID
     usable: bool
     saved_at: datetime
+    models: list[str] = []   # what the provider listed for this key, used when it has no ticked models
 
 
 class Choice(BaseModel):
@@ -88,7 +90,7 @@ def _providers(db: Session) -> dict[UUID, Provider]:
         models.setdefault(provider_id, []).append(model)
     keys = {}
     stored = dict(db.execute(text("select * from ai_server_key_list()")).all())
-    rows = db.execute(text("select id, name, base_url, model from ai_providers order by name")).mappings().all()
+    rows = db.execute(text("select id, name, base_url, coalesce(model, '') as model from ai_providers order by name")).mappings().all()
     for r in rows:
         if r["id"] in stored:
             key = stored[r["id"]]
@@ -119,10 +121,10 @@ def _encrypted(key: SecretStr, owner: UUID | str, base_url: str) -> bytes:
 def settings(user_id: UUID = Depends(current_user), db: Session = Depends(get_db)) -> Ai:
     providers, server = _providers(db), _settings(db)
     own = []
-    for r in db.execute(text("select k.provider_id, k.key_ciphertext, k.confirmed_at from ai_user_keys k"
+    for r in db.execute(text("select k.provider_id, k.key_ciphertext, k.confirmed_at, k.models from ai_user_keys k"
                              " join ai_providers p on p.id = k.provider_id order by p.name")):
         url = providers[r.provider_id].base_url
-        own.append(OwnKey(provider_id=r.provider_id, saved_at=r.confirmed_at,
+        own.append(OwnKey(provider_id=r.provider_id, saved_at=r.confirmed_at, models=r.models,
                           usable=ai_keys.decrypt(r.key_ciphertext, user_id, url) is not None))
     keyed = sorted((p for p in providers.values() if p.server_key), key=lambda p: p.id != server["provider_id"])
     choice = db.execute(text("select provider_id, model, own_key from ai_user_choice")).mappings().first()
@@ -147,6 +149,7 @@ def save_key(body: SaveKey, user_id: UUID = Depends(current_user), db: Session =
     provider = _provider(db, body.provider_id)
     db.execute(text("select set_my_ai_key(:p, :k, :c)"), {
         "p": provider.id, "k": _encrypted(body.key, user_id, provider.base_url), "c": body.confirmed})
+    db.execute(text("select set_my_ai_key_models(:p, '{}')"), {"p": provider.id})       # another key lists others
     if not body.keep_others:
         db.execute(text("delete from ai_user_keys where provider_id <> :p"), {"p": provider.id})
     db.commit()
@@ -170,13 +173,18 @@ class OwnTest(BaseModel):
     provider_id: UUID
 
 
+# Names that are plainly not for chat, left out of a key's own list.
+NOT_CHAT = ("embed", "whisper", "tts", "transcri", "moderation", "dall-e", "imagine", "image", "video", "rerank", "guard")
+
+
 testing: set[UUID] = set()      # one test at a time for a user: each holds a thread while the provider answers
 testing_lock = threading.Lock()
 
 
 @router.post("/ai/key/test")
 def test_own_key(body: OwnTest, user_id: UUID = Depends(current_user), db: Session = Depends(get_db)) -> Tested:
-    """The same test as the admin's, with the user's saved key on the provider's first allowed model."""
+    """The same test as the admin's, with the user's saved key on the provider's first allowed model. With no model
+    ticked, reads the key's list of models instead and keeps it."""
     provider = _provider(db, body.provider_id)
     stored = db.execute(text("select key_ciphertext from ai_user_keys where provider_id = :p"),
                         {"p": provider.id}).scalar()
@@ -188,10 +196,22 @@ def test_own_key(body: OwnTest, user_id: UUID = Depends(current_user), db: Sessi
         if user_id in testing:
             raise HTTPException(429, "rate_limited")
         testing.add(user_id)
+    listed = []
     try:
-        problem = ai_provider.check(provider.base_url, provider.model, key)
+        if provider.models:
+            problem = ai_provider.check(provider.base_url, provider.model, key)
+        else:
+            try:
+                listed = [m for m in ai_provider.list_models(provider.base_url, key)
+                          if not any(word in m.lower() for word in NOT_CHAT)]
+                problem = None
+            except ai_provider.ProviderError as e:
+                problem = e.code
     finally:
         testing.discard(user_id)
+    if listed:
+        with user_session(user_id) as after:
+            after.execute(text("select set_my_ai_key_models(:p, :m)"), {"p": provider.id, "m": listed})
     return Tested(ok=problem is None, problem=problem)
 
 
@@ -267,17 +287,17 @@ class NewProvider(BaseModel):
     name: ProviderName
     base_url: Annotated[str, StringConstraints(max_length=200)]      # up to and including /v1, as the provider gives it
     model: Model | None = None
-    models: list[Model] | None = Field(None, min_length=1, max_length=100)    # the allowed models, or `model` alone
+    models: list[Model] | None = Field(None, max_length=100)    # the allowed models, or `model` alone; may be none
 
 
 @router.post("/admin/ai/providers", status_code=201)
 def add_provider(body: NewProvider, db: Session = Depends(get_db)) -> Provider:
     db.execute(text("select require_admin()"))
-    models = body.models or ([body.model] if body.model else None)
-    if not models:
+    if body.models is None and not body.model:
         raise HTTPException(422, "invalid")
+    models = body.models or ([body.model] if body.model else [])
     new_id = db.execute(text("select admin_add_ai_provider(:n, :u, :m)"),
-                        {"n": body.name, "u": _clean(body.base_url), "m": models[0]}).scalar()
+                        {"n": body.name, "u": _clean(body.base_url), "m": models[0] if models else None}).scalar()
     db.execute(text("select admin_set_ai_models(:p, :m)"), {"p": new_id, "m": models})
     db.commit()
     return _provider(db, new_id)
@@ -327,7 +347,7 @@ def remove_server_key(provider_id: UUID, db: Session = Depends(get_db)) -> Respo
 
 
 class AllowedModels(BaseModel):
-    models: list[Model] = Field(min_length=1, max_length=100)
+    models: list[Model] = Field(max_length=100)    # none: each own key picks from its own list
 
 
 @router.put("/admin/ai/providers/{provider_id}/models")
@@ -393,6 +413,8 @@ def test_provider(provider_id: UUID, body: Test, db: Session = Depends(get_db)) 
     """Whether the model streams and calls tools: not every model behind a compatible address does."""
     db.execute(text("select require_admin()"))
     model = body.model or _provider(db, provider_id).model
+    if not model:
+        raise HTTPException(409, "ai_models_required")
     url, key = _target(db, Target(provider_id=provider_id, key=body.key))
     problem = ai_provider.check(url, model, key)
     return Tested(ok=problem is None, problem=problem)

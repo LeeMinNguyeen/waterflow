@@ -39,8 +39,11 @@ export function useAiRun() {
 // Every allowed model with each key this user may use for it: the server's rule (ai_choice.py).
 export function aiOptions({ providers, own_keys, own_keys_allowed }: Ai) {
   return providers.flatMap((p) => {
-    const own = own_keys_allowed && own_keys.some((k) => k.provider_id === p.id) && !(p.server_key && !p.server_key.has_key)
-    return p.models.flatMap((model) => [...(p.server_key ? [false] : []), ...(own ? [true] : [])]
+    const key = own_keys.find((k) => k.provider_id === p.id)
+    const own = own_keys_allowed && !!key && !(p.server_key && !p.server_key.has_key)
+    // With no model ticked, only an own key offers any: what the provider listed for it.
+    const models = p.models.length ? p.models : own ? key.models ?? [] : []
+    return models.flatMap((model) => [...(p.server_key && p.models.length ? [false] : []), ...(own ? [true] : [])]
       .map((own_key) => ({ provider_id: p.id, provider: p.name, model, own_key })))
   })
 }

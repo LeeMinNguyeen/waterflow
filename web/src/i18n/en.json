@@ -263,7 +263,8 @@
     "already_restored": "This transaction is back already.",
     "restore_expired": "A deleted transaction can only be restored for 30 days.",
     "restore_changed": "An account of this transaction is gone or has another currency now, so it can't come back as it was.",
-    "job_running": "That job is running now."
+    "job_running": "That job is running now.",
+    "ai_models_required": "Tick at least one model first."
   },
   "nav": {
     "transactions": "Transactions",
@@ -1126,7 +1127,8 @@
     "works": "It works.",
     "newChats": "New chats use",
     "pickInChat": "You can pick another one in any chat.",
-    "testing": "Testing…"
+    "testing": "Testing…",
+    "refreshFor": "Refresh the models of {{name}}"
   },
   "aiServer": {
     "providers": "Providers",
@@ -1192,7 +1194,12 @@
     "defaultHint": "New chats start with this one. People can pick another allowed model.",
     "ownKeys": "Own keys",
     "ownKeysLabel": "Let people add their own key",
-    "ownKeysHint": "For the providers and models you allow here."
+    "ownKeysHint": "For the providers and models you allow here.",
+    "allowAll": "Allow all models",
+    "tickNone": "Tick none to allow them all: people then pick from the list their own key gives them.",
+    "tickFirst": "Tick models before the server’s key is used: those questions are on your bill.",
+    "noneTicked": "no models ticked yet",
+    "anyModel": "all models allowed"
   },
   "waiting": {
     "title": "Waiting changes",
