@@ -35,6 +35,12 @@ Words = Annotated[str, Field(min_length=1, max_length=100)]
 class Arguments(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
+    @model_validator(mode="before")
+    @classmethod
+    def blank_is_left_out(cls, given):
+        """Small models send "" for what they mean to leave out."""
+        return {k: v for k, v in given.items() if v != ""} if isinstance(given, dict) else given
+
 
 class Period(Arguments):
     date_from: Day = Field(alias="from", description="First day, YYYY-MM-DD")
@@ -48,23 +54,23 @@ class Period(Arguments):
 
 
 class Spending(Period):
-    by: Literal["category", "payee"]
+    by: Literal["category", "payee"] = Field(description="'category', or 'payee' when asked about shops or people paid")
 
 
 class Transactions(Arguments):
     date_from: Day | None = Field(None, alias="from", description="First day, YYYY-MM-DD")
     date_to: Day | None = Field(None, alias="to", description="Last day, YYYY-MM-DD")
-    type: Literal["expense", "income", "refund", "transfer"] | None = None
+    type: Literal["expense", "income", "refund", "transfer"] | None = Field(None, description="Leave out for every type")
     category: Words | None = Field(None, description="'Parent > Child' as other tools name it, a name alone, or 'No category';"
                                               " sub-categories are included")
     account: Words | None = Field(None, description="An account's name")
-    search: Words | None = Field(None, description="Text in the payee or note")
-    order: Literal["newest", "largest"] = "newest"
-    limit: int = Field(50, ge=1, le=MAX_TRANSACTIONS)
+    search: Words | None = Field(None, description="Text in the payee, note or category name")
+    order: Literal["newest", "largest"] = Field("newest", description="'largest' only when asked for the biggest")
+    limit: int = Field(50, ge=1, le=MAX_TRANSACTIONS, description="Most records listed; the totals cover all that match")
 
 
 class Upcoming(Arguments):
-    days: int = Field(30, ge=1, le=400, description="How far ahead")
+    days: int = Field(30, ge=1, le=400, description="How many days ahead of today")
 
 
 class Nothing(Arguments):
@@ -72,7 +78,7 @@ class Nothing(Arguments):
 
 
 class Monthly(Arguments):
-    months: int = Field(12, ge=1, le=60, description="How many months back, this one included")
+    months: int = Field(12, ge=1, le=60, description="How many months, up to and including this one")
 
 
 class Money:
@@ -145,16 +151,21 @@ def totals(db: Session, book_id: UUID, money: Money, a: Period) -> dict:
            " select coalesce(-sum(base_amount) filter (where type in ('expense', 'refund')), 0)::bigint as spent,"
            " coalesce(sum(base_amount) filter (where type = 'income'), 0)::bigint as income,"
            " coalesce(sum(base_amount), 0)::bigint as saved,"
-           " count(*) filter (where base_amount is null) as not_converted from v")
+           " count(*) filter (where base_amount is null) as not_converted, count(*) as records from v")
     both = []
     for start, end in ((a.date_from, a.date_to), before):
         row = _rows(db, sql, b=book_id, **{"from": start, "to": end})[0]
         both.append((row, {"from": start, "to": end, "spent": money(row["spent"]), "income": money(row["income"]),
                            "income_minus_spent": money(row["saved"]),
                            "left_out_for_lack_of_a_rate": row["not_converted"]}))
+    (now, shown), (earlier, shown_before) = both
+    if not earlier["records"]:
+        start, end = before
+        return {"period": shown, "period_before": {"from": start, "to": end,
+                                                   "records": "none, so there is nothing to compare with"}}
     change = db.execute(text("select cast(:a as bigint) - cast(:b as bigint)"),
-                        {"a": both[0][0]["spent"], "b": both[1][0]["spent"]}).scalar()
-    return {"period": both[0][1], "period_before": both[1][1], "change_in_spending": money(change)}
+                        {"a": now["spent"], "b": earlier["spent"]}).scalar()
+    return {"period": shown, "period_before": shown_before, "change_in_spending": money(change)}
 
 
 CATEGORY = "case when p.id is null then c.name else p.name || ' > ' || c.name end"
@@ -182,7 +193,7 @@ def spending(db: Session, book_id: UUID, money: Money, a: Spending) -> dict:
           from g order by spent desc, name limit :n""",
         b=book_id, n=MAX_GROUPS, **{"from": a.date_from, "to": a.date_to})
     first = rows[0] if rows else {"total": 0, "not_converted": 0, "groups": 0}
-    return {"from": a.date_from, "to": a.date_to, "by": a.by, "total_spent": money(first["total"]),
+    return {"from": a.date_from, "to": a.date_to, "by": a.by, "total_spent_in_all_groups": money(first["total"]),
             "groups": [{a.by: r["name"], "spent": money(r["spent"]), "transactions": r["entries"]} for r in rows],
             "groups_not_listed": first["groups"] - len(rows),
             "left_out_for_lack_of_a_rate": first["not_converted"]}
@@ -225,7 +236,9 @@ def transactions(db: Session, book_id: UUID, money: Money, a: Transactions) -> d
               "account": None, "categories": None}
     where = [IN_PERIOD, "(cast(:type as text) is null or t.type = cast(:type as txn_type))",
              "(cast(:search as text) is null or position(lower(cast(:search as text))"
-             " in lower(coalesce(t.payee, '') || ' ' || coalesce(t.note, ''))) > 0)"]
+             " in lower(coalesce(t.payee, '') || ' ' || coalesce(t.note, ''))) > 0 or t.category_id in"
+             f" (select c.id from {CATEGORIES} where c.book_id = :b"
+             f" and position(lower(cast(:search as text)) in lower({CATEGORY})) > 0))"]
     if a.account:
         params["account"] = _account(db, book_id, a.account)
         where.append("exists (select 1 from entries y where y.transaction_id = t.id and y.account_id = :account)")
@@ -289,7 +302,12 @@ def transactions(db: Session, book_id: UUID, money: Money, a: Transactions) -> d
         else:
             total["total"] = money(s["total"])
         summed.append(total)
-    return {"matching": sum(s["number"] for s in sums), "totals_of_all_matching": summed, "transactions": listed}
+    out = {"matching": sum(s["number"] for s in sums), "totals_of_all_matching": summed, "transactions": listed}
+    if a.search and not listed:
+        names = _rows(db, f"select {CATEGORY} as path from {CATEGORIES} where c.book_id = :b and c.archived_at is null"
+                          " order by 1 limit :n", b=book_id, n=MAX_GROUPS)
+        out["not_proof_there_is_none"] = {"the_words_may_differ_try_a_category": [r["path"] for r in names]}
+    return out
 
 
 def accounts(db: Session, book_id: UUID, money: Money, a: Nothing) -> dict:
@@ -352,8 +370,12 @@ def monthly(db: Session, book_id: UUID, money: Money, a: Monthly) -> dict:
           from generate_series(cast(:from as timestamp), cast(:to as timestamp), interval '1 month') s
           left join g on g.month = s::date order by s""",
         b=book_id, **{"from": start, "to": after - timedelta(days=1)})
-    return {"months": [{"month": r["month"], "spent": money(r["spent"]), "income": money(r["income"]),
-                        "left_out_for_lack_of_a_rate": r["not_converted"]} for r in rows]}
+    most = max(rows, key=lambda r: r["spent"])
+    return {"month_with_the_most_spending": {"month": most["month"], "spent": money(most["spent"])}
+                                            if most["spent"] > 0 else None,
+            "months": [{"month": r["month"], "spent": money(r["spent"]), "income": money(r["income"])}
+                       | ({"left_out_for_lack_of_a_rate": r["not_converted"]} if r["not_converted"] else {})
+                       for r in rows]}
 
 
 def loans(db: Session, book_id: UUID, money: Money, a: Nothing) -> dict:
@@ -389,46 +411,74 @@ def card_installments(db: Session, book_id: UUID, money: Money, a: Nothing) -> d
 def people(db: Session, book_id: UUID, money: Money, a: Nothing) -> dict:
     rows = _rows(db, "select name, currency, owed_to_you, you_owe from contact_balances"
                      " where book_id = :b and (owed_to_you <> 0 or you_owe <> 0) order by name, currency", b=book_id)
-    return {"people": [{"name": r["name"], "owes_the_book": money(r["owed_to_you"], r["currency"]),
-                        "is_owed_by_the_book": money(r["you_owe"], r["currency"])} for r in rows]}
+    def owing(side: str) -> list[dict]:
+        return [{"name": r["name"], "amount": money(r[side], r["currency"])} for r in rows if r[side]]
+
+    return {"people_who_owe_the_user": owing("owed_to_you"), "people_the_user_owes": owing("you_owe")}
 
 
 TOOLS = {
-    "totals": (Period, totals, "Spending and income over a period, beside the period just before it."),
-    "spending": (Spending, spending, "Spending over a period grouped by category or by payee, the largest first."),
+    "totals": (Period, totals,
+               "Total spending and income of ONE period, compared with the period just before it. For 'how much did I"
+               " spend or earn' and overviews. To compare months, or to find which month, use monthly."),
+    "monthly": (Monthly, monthly,
+                "Spending and income of every month, oldest first, and the month with the most spending. For 'which"
+                " month', month by month and trends."),
+    "spending": (Spending, spending,
+                 "Spending of one period (expenses less refunds) split by category or payee, the largest first. For"
+                 " 'where did the money go'. For how much on ONE category use transactions with that category. Not for"
+                 " comparing months: use monthly."),
     "transactions": (Transactions, transactions,
-                     "Transactions matching filters, with the totals of all that match, not only those listed."
-                     " Dates select as totals do: by the month a transaction counts in."),
-    "accounts": (Nothing, accounts, "Open accounts with their balances, and net worth."),
-    "budgets": (Nothing, budgets, "Budgets running now and how much of each is used."),
-    "upcoming": (Upcoming, upcoming, "What is due soon, and the recurring items of open accounts."),
-    "people": (Nothing, people, "People who owe the book money or are owed by it."),
+                     "Single records with date, amount, account, category, payee and note, newest first, and the totals"
+                     " of all that match. For 'show me', 'latest', 'biggest' and 'how much on a category'. Leave 'from' and 'to' out for the"
+                     " latest records of any date. For spending records set type to 'expense'. Dates select by the"
+                     " month a record counts in."),
+    "accounts": (Nothing, accounts,
+                 "The balance now of each open account, and net worth. For 'how much money is in' an account or in all."),
+    "budgets": (Nothing, budgets, "The budgets of the current period: limit, spent and remaining."),
+    "upcoming": (Upcoming, upcoming, "Payments due from today on, and the repeating ones. For 'what do I have to pay'."),
+    "people": (Nothing, people, "Who owes the user money, and whom the user owes, now."),
+    "loans": (Nothing, loans, "Loans, money lent and credit cards now: balance owed, yearly interest rate, monthly"
+                              " installment and payment days."),
+    "card_installments": (Nothing, card_installments,
+                          "Purchases on a credit card being paid off monthly: the amount each month, what is left, the"
+                          " number of months and when it was bought."),
 }
 
 
-# Offered to AI apps over MCP, not to the Assistant.
-MCP_TOOLS = TOOLS | {
-    "monthly": (Monthly, monthly, "Spending and income for each month, oldest first."),
-    "loans": (Nothing, loans, "Loans, money lent and credit cards: balance, yearly interest, installment and payment days."),
-    "card_installments": (Nothing, card_installments, "Credit card purchases being paid in monthly installments."),
-}
+UNSENT = {"title", "additionalProperties", "pattern", "minLength", "maxLength"}
+
+
+def compact(schema):
+    """A schema without what a model doesn't need: the tool's class checks the arguments, and a local model's context
+    is small."""
+    if isinstance(schema, list):
+        return [compact(x) for x in schema]
+    if not isinstance(schema, dict):
+        return schema
+    options = [x for x in schema.get("anyOf", []) if x != {"type": "null"}]
+    if len(options) == 1:
+        said = " ".join(x["description"] + "." for x in (schema, options[0]) if "description" in x)
+        schema = {**{k: v for k, v in schema.items() if k != "anyOf"}, **options[0],
+                  **({"description": said.replace("..", ".")} if said else {})}
+    return {k: compact(v) for k, v in schema.items()
+            if not (k in UNSENT and not isinstance(v, dict)) and not (k == "default" and v is None)}
 
 
 def definitions() -> list[dict]:
     """The tools as an OpenAI-compatible request names them."""
     out = []
     for name, (arguments, _, description) in TOOLS.items():
-        schema = arguments.model_json_schema(by_alias=True)
-        schema.pop("title", None)
+        schema = compact(arguments.model_json_schema(by_alias=True))
         out.append({"type": "function", "function": {"name": name, "description": description, "parameters": schema}})
     return out
 
 
-def run(user_id: UUID, book_id: UUID, name: str, arguments: str, tools: dict = TOOLS) -> str:
+def run(user_id: UUID, book_id: UUID, name: str, arguments: str) -> str:
     """The tool's answer as JSON. A mistake of the model's (no such tool, bad arguments) is an answer saying so."""
-    if name not in tools:
+    if name not in TOOLS:
         return json.dumps({"error": "there is no such tool"})
-    kind, tool, _ = tools[name]
+    kind, tool, _ = TOOLS[name]
     try:
         given = kind.model_validate_json(arguments or "{}")
     except ValidationError as e:

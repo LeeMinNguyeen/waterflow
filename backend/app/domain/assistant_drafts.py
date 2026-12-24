@@ -22,6 +22,7 @@ from app.api.routes.v1.books import get_book
 from app.core.db import user_session
 from app.domain import assistant_edits
 from app.domain.assistant_book import Amount, Arguments, Book, Day, Longer, Refused, Words, draft, entry
+from app.domain.assistant_tools import compact
 
 log = logging.getLogger(__name__)
 
@@ -32,11 +33,11 @@ LIABILITIES = ("credit_card", "loan", "other_liability")
 class Transaction(Arguments):
     type: Literal["expense", "income", "refund"]
     amount: Amount
-    account: Words = Field(description="The account paid from or into")
-    category: Words | None = Field(None, description="'Parent > Child', or a name alone")
-    payee: Longer | None = None
+    account: Words = Field(description="The account it was paid from (income: paid into), named as the user wrote it")
+    category: Words | None = Field(None, description="Leave out unless the user named a category or a tool showed it")
+    payee: Longer | None = Field(None, description="Who was paid, or who paid")
     note: Longer | None = None
-    date: Day | None = Field(None, description="Default: today")
+    date: Day | None = Field(None, description="YYYY-MM-DD. Leave out for today")
 
 
 class Transfer(Arguments):
@@ -45,17 +46,18 @@ class Transfer(Arguments):
     to_account: Words
     received: Amount | None = Field(None, description="What arrives, only when the two currencies differ")
     note: Longer | None = None
-    date: Day | None = None
+    date: Day | None = Field(None, description="YYYY-MM-DD. Leave out for today")
 
 
 class Lending(Arguments):
-    what: Literal["i_lent", "i_borrowed", "they_repaid_me", "i_repaid_them"]
+    what: Literal["i_lent", "i_borrowed", "they_repaid_me", "i_repaid_them"] = Field(
+        description="i_lent: the user gave them money. i_borrowed: they gave the user money. Or a repayment")
     person: Words
     amount: Amount = Field(description="In the currency of the account")
     account: Words = Field(description="The account the money left or reached")
     in_their_currency: Amount | None = Field(None, description="Only when the person's currency differs from the account's")
     note: Longer | None = None
-    date: Day | None = None
+    date: Day | None = Field(None, description="YYYY-MM-DD. Leave out for today")
 
 
 class Account(Arguments):
@@ -72,9 +74,15 @@ class Person(Arguments):
 
 
 def transaction(book: Book, a: Transaction) -> list[dict]:
-    account = book.account(a.account)
+    account = book.account(a.account, paid_with=True)
     amount = book.minor(a.amount, account.currency)
-    category = a.category and book.category(a.category, "income" if a.type == "income" else "expense")
+    category = None
+    if a.category:
+        try:
+            category = book.category(a.category, "income" if a.type == "income" else "expense")
+        except Refused:
+            book.notes.append(f"Drafted without a category, as none is called {a.category!r}. Don't draft it again."
+                              " Tell the user, who can pick one on the record once it is saved.")
     on = (a.date or book.today).isoformat()
     note = a.note
     body = {"id": str(uuid.uuid4()), "type": a.type, "occurred_on": on, "category_id": category and str(category.id),
@@ -160,11 +168,18 @@ def person(book: Book, a: Person) -> list[dict]:
 
 
 TOOLS = {
-    "draft_transaction": (Transaction, transaction, "Prepare an expense, income or refund for the user to save."),
-    "draft_transfer": (Transfer, transfer, "Prepare a transfer between two of the book's accounts."),
-    "draft_lending": (Lending, lending, "Prepare money lent, borrowed or paid back. A new person is added with it."),
-    "draft_account": (Account, account, "Prepare a new account."),
-    "draft_person": (Person, person, "Prepare a new person to lend to or borrow from."),
+    "draft_transaction": (Transaction, transaction,
+                          "Prepare ONE new expense, income or refund, only when the user asks to record it. Between the"
+                          " user's own accounts use draft_transfer, with a person draft_lending, and to change a record"
+                          " that exists draft_transaction_edit."),
+    "draft_transfer": (Transfer, transfer,
+                       "Prepare money moved between two of the book's own accounts, only when the user asks."),
+    "draft_lending": (Lending, lending,
+                      "Prepare money lent to, borrowed from, or repaid between the user and a person, only when the"
+                      " user asks. A new person is added with it."),
+    "draft_account": (Account, account, "Prepare a new account, only when the user asks."),
+    "draft_person": (Person, person,
+                     "Prepare a new person to lend to or borrow from, without any money, only when the user asks."),
     **assistant_edits.TOOLS,
 }
 
@@ -173,8 +188,7 @@ def definitions() -> list[dict]:
     """The tools as an OpenAI-compatible request names them."""
     out = []
     for name, (arguments, _, description) in TOOLS.items():
-        schema = arguments.model_json_schema()
-        schema.pop("title", None)
+        schema = compact(arguments.model_json_schema())
         out.append({"type": "function", "function": {"name": name, "description": description, "parameters": schema}})
     return out
 
@@ -198,7 +212,8 @@ def run(user_id: UUID, book_id: UUID, name: str, arguments: str) -> tuple[str, l
             db.execute(text(f"set local statement_timeout = '{TIME_LIMIT}'"))
             if get_book(db, book_id).role == "viewer":
                 return refused("this user can only read this book")
-            steps = tool(Book(db, book_id), given)
+            book = Book(db, book_id)
+            steps = tool(book, given)
     except HTTPException:
         return refused("this book can't be read")
     except Refused as e:
@@ -206,6 +221,6 @@ def run(user_id: UUID, book_id: UUID, name: str, arguments: str) -> tuple[str, l
     except DBAPIError:
         log.exception("the %s tool failed", name)
         return refused("the query failed")
-    return json.dumps({"saved": False, "drafted": [d["shows"] | {"new" if "create" in d else "edit": d.get("create") or d["update"]}
-                                                for d in steps]},
+    drafted = [d["shows"] | {"new" if "create" in d else "edit": d.get("create") or d["update"]} for d in steps]
+    return json.dumps({"saved": False, "drafted": drafted} | ({"note": book.notes} if book.notes else {}),
                       ensure_ascii=False), steps

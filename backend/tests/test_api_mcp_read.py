@@ -116,6 +116,7 @@ def test_months_group_as_the_totals_do_and_list_the_empty_ones(client):
     first, _, this = answer["months"]
     assert (first["spent"], first["income"]) == ("0 VND", "0 VND")
     assert this["spent"] == "500 VND"
+    assert answer["month_with_the_most_spending"] == {"month": this["month"], "spent": "500 VND"}
 
 
 def test_a_user_with_many_reads_waiting_is_told_to_try_again(client):

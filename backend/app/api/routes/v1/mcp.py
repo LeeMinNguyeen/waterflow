@@ -58,7 +58,7 @@ TOOLS = [types.Tool(name="list_books", description="The books that can be read, 
                     input_schema={"type": "object", "properties": {}, "additionalProperties": False},
                     annotations=_READS),
          *(_tool(name, arguments, description, _READS)
-           for name, (arguments, _, description) in assistant_tools.MCP_TOOLS.items())]
+           for name, (arguments, _, description) in assistant_tools.TOOLS.items())]
 WRITE_TOOLS = [_tool(name, arguments, description, _DRAFTS)
                for name, (arguments, _, description) in mcp_changes.TOOLS.items()]
 
@@ -84,7 +84,7 @@ def _call(user: UUID, connection: UUID, name: str, arguments: dict, at: str) -> 
                            "no book takes changes from this app: the user allows that in Waterflow" if drafting else
                            "no book can be read: the user chooses them in Waterflow, under AI apps"})
     if not drafting:
-        return assistant_tools.run(user, book["id"], name, json.dumps(arguments), assistant_tools.MCP_TOOLS)
+        return assistant_tools.run(user, book["id"], name, json.dumps(arguments))
     answer, waiting = mcp_changes.prepare(user, connection, book["id"], name, json.dumps(arguments))
     if waiting:
         answer |= {"book": book["name"], "review_at": f"{at}/waiting/{waiting}",

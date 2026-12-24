@@ -14,12 +14,12 @@ class TransactionEdit(Arguments):
     amount: Amount = Field(description="Its amount now, without a sign")
     account: Words | None = Field(None, description="One of its accounts, to tell matches apart")
     payee: Words | None = Field(None, description="Its payee now, to tell matches apart")
-    new_amount: Amount | None = None
-    new_date: Day | None = None
-    new_account: Words | None = None
-    new_category: Words | None = None
-    new_payee: Longer | None = None
-    new_note: Longer | None = None
+    new_amount: Amount | None = Field(None, description="Only if the amount changes")
+    new_date: Day | None = Field(None, description="Only if the date changes")
+    new_account: Words | None = Field(None, description="Only if the account changes")
+    new_category: Words | None = Field(None, description="Only if the category changes")
+    new_payee: Longer | None = Field(None, description="Only if the payee changes")
+    new_note: Longer | None = Field(None, description="Only if the note changes")
 
 
 class AccountEdit(Arguments):
@@ -147,7 +147,9 @@ def person(book: Book, a: PersonEdit) -> list[dict]:
 
 TOOLS = {
     "draft_transaction_edit": (TransactionEdit, transaction,
-                               "Prepare a change to one expense, income, refund or transfer, for the user to save."),
-    "draft_account_edit": (AccountEdit, account, "Prepare a new name or note for an account."),
-    "draft_person_edit": (PersonEdit, person, "Prepare a new name or note for a person."),
+                               "Prepare a change to ONE record that exists, only when the user asks. It is found by the"
+                               " date and amount it has now; give only the new_ values that change."),
+    "draft_account_edit": (AccountEdit, account,
+                           "Prepare a new name or note for an account, only when the user asks. Not its balance."),
+    "draft_person_edit": (PersonEdit, person, "Prepare a new name or note for a person, only when the user asks."),
 }

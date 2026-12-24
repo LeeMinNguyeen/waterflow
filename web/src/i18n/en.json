@@ -951,13 +951,16 @@
     },
     "read": {
       "totals": "Totals",
+      "monthly": "Month by month",
       "spending": "Spending by category",
       "payees": "Spending by payee",
       "transactions": "Transactions",
       "accounts": "Accounts",
       "budgets": "Budgets",
       "upcoming": "Upcoming",
-      "people": "People"
+      "people": "People",
+      "loans": "Loans and cards",
+      "card_installments": "Card installments"
     },
     "kept": "{{name}} has other transactions, so they were kept.",
     "offTitle": "The Assistant is off for {{book}}",

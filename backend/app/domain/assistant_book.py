@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -43,10 +43,19 @@ class Refused(Exception):
 class Arguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    @model_validator(mode="before")
+    @classmethod
+    def blank_is_left_out(cls, given):
+        """Small models send "" for what they mean to leave out. In a new_ field it clears, so it stays."""
+        if not isinstance(given, dict):
+            return given
+        return {k: v for k, v in given.items() if v != "" or k.startswith("new_")}
+
 
 class Book:
     def __init__(self, db: Session, book_id: UUID):
         self.db, self.id = db, book_id
+        self.notes: list[str] = []
         row = db.execute(text("select base_currency, (now() at time zone timezone)::date from books where id = :b"),
                          {"b": book_id}).first()
         self.currency, self.today = row
@@ -71,10 +80,12 @@ class Book:
         unit = self.units[currency]
         return f"{Decimal(minor).scaleb(-unit):,.{unit}f} {currency}"
 
-    def account(self, name: str):
-        rows = self.rows("select id, name, currency from accounts where book_id = :b and archived_at is null"
-                         " and kind <> 'person' order by name")
-        return _one(rows, name, "account")
+    def account(self, name: str, paid_with: bool = False):
+        """paid_with: a refusal lists only the accounts money is usually paid from or into."""
+        rows = self.rows("select id, name, currency, kind::text as kind from accounts where book_id = :b"
+                         " and archived_at is null and kind <> 'person' order by name")
+        usual = [r for r in rows if r.kind in ("cash", "checking", "savings", "credit_card")] if paid_with else []
+        return _one(rows, name, "account", usual)
 
     def category(self, name: str, kind: str):
         rows = self.rows("select c.id, case when p.id is null then c.name else p.name || ' > ' || c.name end as name,"
@@ -107,13 +118,13 @@ class Book:
         return str(made)
 
 
-def _one(rows: list, name: str, what: str):
+def _one(rows: list, name: str, what: str, usual: list | None = None):
     wanted = _same(name)
     found = ([r for r in rows if r.name == name] or [r for r in rows if _same(r.name) == wanted]
              or [r for r in rows if _same(getattr(r, "short", r.name)) == wanted])
     if len(found) == 1:
         return found[0]
-    listed = ", ".join(r.name for r in (found or rows)[:NAMES_LISTED])
+    listed = ", ".join(r.name for r in (found or usual or rows)[:NAMES_LISTED])
     raise Refused(f"{'several match' if found else 'there is no'} {what} {name!r}; say which: {listed}")
 
 
