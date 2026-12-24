@@ -1,6 +1,7 @@
 import io
 import json
 import threading
+import time
 import uuid
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -32,11 +33,17 @@ class Fake(BaseHTTPRequestHandler):
     script: list = []       # one answer a request: chunks, or a status to fail with
     seen: list = []
     hold: threading.Event | None = None
+    titles: list = []       # the requests to name a chat, answered apart from the script
+    title: list | int = 500
 
     def do_POST(self):
-        Fake.seen.append((self.headers.get("Authorization"),
-                          json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
-        answer = Fake.script.pop(0) if Fake.script else say("ok")
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if request["messages"][0]["content"].startswith("Write a title"):
+            Fake.titles.append((self.headers.get("Authorization"), request))
+            answer = Fake.title
+        else:
+            Fake.seen.append((self.headers.get("Authorization"), request))
+            answer = Fake.script.pop(0) if Fake.script else say("ok")
         if Fake.hold:
             Fake.hold.wait(10)
         self.send_response(answer if isinstance(answer, int) else 200)
@@ -63,6 +70,7 @@ def fake():
 def reset(database, monkeypatch):
     monkeypatch.setenv("AI_SECRET", "test secret")
     Fake.script, Fake.seen, Fake.hold = [], [], None
+    Fake.titles, Fake.title = [], 500
     yield
     with database.connect() as c:
         c.execute(text("update ai_server set provider_id = null, key_ciphertext = null, confirmed_at = null,"
@@ -487,3 +495,52 @@ def test_a_new_account_always_waits_for_save(book):
     _, events = book.ask("Add MoMo")
     assert next(e for e in events if e["type"] == "draft")["saved"] is False
     assert "MoMo" not in {a["name"] for a in book.client.get(f"{book.path}/accounts", headers=auth(book.user)).json()}
+
+
+def named(book, expected, seconds=5):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        title = book.get(f"/assistant/chats/{book.chat}").json()["title"]
+        if title == expected:
+            break
+        time.sleep(0.05)
+    return title
+
+
+def test_the_first_answer_names_the_chat_without_counting_a_question(book):
+    Fake.title = say('"Chi tiêu ', 'tháng này"\nextra')
+    book.ask("Tháng này tôi chi bao nhiêu?")
+    assert named(book, "Chi tiêu tháng này") == "Chi tiêu tháng này"
+    [(_, request)] = Fake.titles
+    assert request["model"] == Fake.seen[0][1]["model"] and "tools" not in request
+    assert "Tháng này tôi chi bao nhiêu?" in request["messages"][1]["content"]
+    assert book.get("/assistant").json()["questions_used"] == 1
+    book.ask("And last month?")
+    time.sleep(0.3)
+    assert len(Fake.titles) == 1
+
+
+def test_a_renamed_chat_keeps_its_title(book, fake):
+    Fake.title, Fake.hold = say("Model title"), None
+    from app.domain import assistant_chat
+    book.ask("How much?")
+    assert named(book, "Model title") == "Model title"
+    r = book.client.patch(f"{book.path}/assistant/chats/{book.chat}", headers=auth(book.user), json={"title": "Mine"})
+    assert r.status_code == 200
+    turn = assistant_chat.Turn(uuid.UUID(str(book.user)), uuid.UUID(book.id), uuid.UUID(book.chat),
+                               fake, "m", None)
+    assistant_chat.name_chat(turn, "How much?", "How much?", "ok")
+    assert book.get(f"/assistant/chats/{book.chat}").json()["title"] == "Mine"
+
+
+@pytest.mark.parametrize("reply, title", [
+    ("**Food spending in November**.", "Food spending in November"),
+    ("Spending in 2026", "Spending in 2026"),
+    ("Spent 1,250,000 VND on food", None), ("Coffee for 50k", None), ("Rent 5 triệu", None),
+    ("See http://example.invalid now", None), ("<b>Food</b>", None), ("", None),
+    ("one two three four five six seven eight nine ten eleven twelve thirteen", None),
+    ("x" * 80, "x" * 60),
+])
+def test_a_models_title_is_cleaned_or_dropped(reply, title):
+    from app.domain.assistant_chat import _title
+    assert _title(reply) == title

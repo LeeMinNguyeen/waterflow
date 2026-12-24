@@ -236,6 +236,7 @@ def ask(book_id: UUID, chat_id: UUID, body: Ask, user_id: UUID = Depends(current
         answering.add(user_id)
     try:
         question_id, message_id = uuid.uuid4(), uuid.uuid4()
+        typed, first = " ".join(body.content.split())[:100], False
         with user_session(user_id) as db:
             get_book(db, book_id)
             if not db.execute(text("select book_ai_on(:b)"), {"b": book_id}).scalar():
@@ -247,9 +248,10 @@ def ask(book_id: UUID, chat_id: UUID, body: Ask, user_id: UUID = Depends(current
                 # Nothing is inserted when the id is another user's chat, which this user can't see.
                 made = db.execute(text("insert into ai_chats (id, book_id, title) values (:c, :b, :t)"
                                        " on conflict (id) do nothing"),
-                                  {"c": chat_id, "b": book_id, "t": " ".join(body.content.split())[:100]}).rowcount
+                                  {"c": chat_id, "b": book_id, "t": typed}).rowcount
                 if not made:
                     raise HTTPException(404, "not_found")
+                first = True
             elif existing.book_id != book_id:
                 raise HTTPException(404, "not_found")
             elif not existing.mine:
@@ -267,10 +269,12 @@ def ask(book_id: UUID, chat_id: UUID, body: Ask, user_id: UUID = Depends(current
     # Its own thread, so a client that goes away still leaves the answer in the chat.
     def work():
         try:
-            assistant_chat.answer(turn, question_id, message_id, events.put)
+            reply = assistant_chat.answer(turn, question_id, message_id, events.put)
         finally:
             answering.discard(user_id)
             events.put(None)
+        if first and reply:
+            assistant_chat.name_chat(turn, typed, body.content, reply)
 
     def stream():
         while True:
