@@ -201,3 +201,39 @@ describe("a phone's decimal key in the other language's style (review #166)", ()
     expect(input).toHaveValue('50.000')
   })
 })
+
+describe('a currency with more decimals picked after typing (#201)', () => {
+  function Switching() {
+    const [value, setValue] = useState('')
+    const [minorUnit, setMinorUnit] = useState(0)
+    return (
+      <>
+        <AmountField label="Amount" value={value} onChange={setValue} minorUnit={minorUnit} />
+        <button onClick={() => setMinorUnit(minorUnit ? 0 : 2)}>switch</button>
+        <button onClick={() => setValue('7')}>fill</button>
+      </>
+    )
+  }
+  const hint = () => screen.queryByText('Check the amount: the currency changed after you typed it.')
+  const flip = () => userEvent.click(screen.getByRole('button', { name: 'switch' }))
+
+  it('asks to check the amount until it is edited', async () => {
+    await renderApp(<Switching />)
+    await userEvent.type(screen.getByLabelText('Amount'), '125')
+    expect(hint()).toBeNull()
+    await flip()
+    expect(hint()).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Amount'), '0')
+    expect(hint()).toBeNull()
+  })
+
+  it('says nothing when the decimals are fewer, or the app filled the amount in', async () => {
+    await renderApp(<Switching />)
+    await userEvent.click(screen.getByRole('button', { name: 'fill' }))
+    await flip()
+    expect(hint()).toBeNull()
+    await userEvent.type(screen.getByLabelText('Amount'), '5')
+    await flip()
+    expect(hint()).toBeNull()
+  })
+})
