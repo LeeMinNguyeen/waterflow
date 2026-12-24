@@ -1521,3 +1521,24 @@ def test_a_sign_in_that_a_password_change_overtakes_gets_no_session(client, monk
     r = sign_in(client, name)
     assert changed == [204] and r.json() == {"detail": "invalid_credentials"}
     assert sign_in(client, name, NEW_PASSWORD).status_code == 200
+
+
+def test_a_password_change_that_a_reset_overtakes_changes_nothing(client, admin, monkeypatch):
+    from app.core import sign_in as si
+    name, token = sign_up(client)
+    uid = me(client, token).json()["id"]
+    link = client.post(f"/v1/admin/users/{uid}/reset", headers=bearer(admin[1])).json()
+    real, reset = si.password_matches, []
+
+    def checked(stored, password):
+        ok = real(stored, password)
+        monkeypatch.setattr(si, "password_matches", real)
+        reset.append(client.post("/v1/auth/reset",
+                                 json={"token": link["token"], "new_password": NEW_PASSWORD}).status_code)
+        return ok
+
+    monkeypatch.setattr(si, "password_matches", checked)
+    r = client.post("/v1/auth/password", headers=bearer(token),
+                    json={"current_password": PASSWORD, "new_password": "yet another long password"})
+    assert reset == [200] and r.json() == {"detail": "invalid_credentials"}
+    assert sign_in(client, name, NEW_PASSWORD).status_code == 200
