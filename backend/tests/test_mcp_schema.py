@@ -369,3 +369,82 @@ def test_a_full_queue_of_apps_drops_the_oldest_after_ten_minutes(database):
     register()
     assert owner_sql(database, "select count(*) from mcp_clients") == [(451,)]
     owner_sql(database, "delete from mcp_clients")
+
+
+WRITE = APPROVE.replace("current_app_user()::text, 'UTF8')))", "current_app_user()::text, 'UTF8')), :write)")
+
+
+def writing(name):
+    """An owner whose app may prepare changes in their book."""
+    user, (book,) = setup(name)
+    run(user, "select set_book_mcp_write(:b, true, true)", b=book)
+    client = register()
+    connection = call(user, WRITE, c=client, r=BACK, res=RESOURCE, code=h(code := uuid.uuid4().hex), ch="challenge",
+                      books=[book], write=[book])
+    assert exchange(client, code, "a" + code, "f" + code)
+    return user, book, connection
+
+
+def draft(user, connection, book):
+    run(user, "insert into mcp_drafts (connection_id, user_id, book_id, steps) values (:c, :u, :b, '[]')",
+        c=connection, u=user, b=book)
+
+
+def waiting(user):
+    return q(user, "select count(*) from mcp_drafts")[0][0]
+
+
+DRAFT = "insert into mcp_drafts (connection_id, user_id, book_id, steps) values (:c, :u, :b, '[]')"
+
+
+def test_changes_need_reading_the_owners_second_switch_and_the_users_tick():
+    user, (book,) = setup("write_off")
+    client = register()
+    args = dict(c=client, r=BACK, res=RESOURCE, ch="x", books=[book])
+    assert refused(user, WRITE, code=h(uuid.uuid4().hex), write=[book], **args) == "RaiseException"
+    connection = approve(user, client, [book], uuid.uuid4().hex)
+    assert refused(user, DRAFT, c=connection, u=user, b=book) == "InsufficientPrivilege"
+    run(user, "select set_book_mcp_write(:b, true, true)", b=book)
+    assert refused(user, DRAFT, c=connection, u=user, b=book) == "InsufficientPrivilege"
+    assert refused(user, "update mcp_connection_books set can_write = true") == "InsufficientPrivilege"
+    assert refused(user, "update books set mcp_write_allowed_at = now() where id = :b", b=book) == "InsufficientPrivilege"
+    run(user, "select set_book_mcp(:b, false, false)", b=book)
+    assert refused(user, "select set_book_mcp_write(:b, true, true)", b=book) == "RaiseException"
+
+
+def test_only_an_owner_allows_changes_and_a_viewer_never_gets_them():
+    owner, book, _ = writing("write_roles")
+    viewer = new_user(f"mcp_viewer_{uuid.uuid4().hex[:6]}")
+    share(owner, book, viewer, "viewer")
+    run(viewer, "insert into sessions (token_sha256, user_id) values (:h, :u)", h=h(str(viewer)), u=viewer)
+    assert refused(viewer, "select set_book_mcp_write(:b, false, false)", b=book) == "RaiseException"
+    assert refused(viewer, WRITE, c=register(), r=BACK, res=RESOURCE, code=h(uuid.uuid4().hex), ch="x", books=[book],
+                   write=[book]) == "RaiseException"
+
+
+@pytest.mark.parametrize("revoke", [
+    "select set_book_mcp_write(:b, false, false)", "select set_book_mcp(:b, false, false)",
+    "select mcp_set_books(:c, array[cast(:b as uuid)])", "delete from mcp_connections where id = :c",
+])
+def test_what_is_waiting_goes_when_the_permission_does(revoke):
+    user, book, connection = writing("write_revoke")
+    draft(user, connection, book)
+    assert waiting(user) == 1
+    run(user, revoke, b=book, c=connection)
+    assert waiting(user) == 0
+    assert q(user, "select count(*) from mcp_connection_books where can_write")[0][0] == 0
+    [(off,)] = q(user, "select mcp_write_allowed_at is null from books where id = :b", b=book)
+    assert off == ("set_book_mcp" in revoke and "mcp_set_books" not in revoke)
+
+
+def test_waiting_changes_are_private_and_purged_after_seven_days(database):
+    user, book, connection = writing("write_private")
+    draft(user, connection, book)
+    other, _ = setup("write_nosy", books=0)
+    assert waiting(other) == 0
+    assert refused(other, DRAFT, c=connection, u=user, b=book) == "InsufficientPrivilege"
+    owner_sql(database, "select purge_mcp()")
+    assert waiting(user) == 1
+    owner_sql(database, "update mcp_drafts set created_at = now() - interval '8 days'")
+    owner_sql(database, "select purge_mcp()")
+    assert waiting(user) == 0
