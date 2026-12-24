@@ -111,9 +111,8 @@ def _figures(history: list, question: str) -> set:
 def _look_up(user_id: UUID, book_id: UUID, name: str, arguments: str, known: set, places: dict) -> str:
     """A read tool's answer, or the calculator's; its figures join `known`."""
     if name == "calculate":
-        result = assistant_calc.run(arguments, known, places)
-    else:
-        result = assistant_tools.run(user_id, book_id, name, arguments)
+        return assistant_calc.run(arguments, known, places)
+    result = assistant_tools.run(user_id, book_id, name, arguments)
     known |= assistant_calc.answer_figures(result)
     return result
 

@@ -404,11 +404,13 @@ def card_installments(db: Session, book_id: UUID, money: Money, a: Nothing) -> d
     for p in installment_plans(db, book_id, today):
         card = cards[p["account_id"]]
         end = {}
-        if not p["ended_on"] and p["billed"] < p["months"]:
+        if not p["ended_on"]:
             last = statement_date(p["first_statement"], p["months"], card["statement_day"])
-            end = {"months_left_to_bill": p["months"] - p["billed"], "last_statement_on": last}
-            if card["payment_due_day"]:
-                end["last_payment_due_on"] = first_after(last, card["payment_due_day"])
+            if p["billed"] < p["months"]:
+                end = {"months_left_to_bill": p["months"] - p["billed"], "last_statement_on": last}
+            due = card["payment_due_day"] and first_after(last, card["payment_due_day"])
+            if due and due >= today:
+                end["last_payment_due_on"] = due
         out.append(end | {"card": card["name"], "payee": p["payee"], "bought_on": p["occurred_on"],
                     "amount": money(p["amount"], card["currency"]), "months": p["months"],
                     "each_month": money(p["installment"], card["currency"]), "months_billed": p["billed"],

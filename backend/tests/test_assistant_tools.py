@@ -110,8 +110,8 @@ def test_an_installment_plan_says_when_it_ends(client):
     client.post(f"/v1/books/{bid}/installments", headers=auth(u),
                 json={"id": str(uuid.uuid4()), "transaction_id": laptop, "months": 6}).raise_for_status()
     [plan] = run(u, bid, "card_installments")["installment_plans"]
-    from app.domain.bills import first_after, statement_date
-    first = first_after(date.today(), 1)
+    from app.domain.bills import first_after, next_on_or_after, statement_date
+    first = next_on_or_after(date.today(), 1)
     assert plan["months_left_to_bill"] == 6
     assert plan["last_statement_on"] == statement_date(first, 6, 1).isoformat()
     assert plan["last_payment_due_on"] == first_after(statement_date(first, 6, 1), 15).isoformat()
