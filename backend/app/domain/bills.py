@@ -50,6 +50,11 @@ def installment_fee_transaction_id(plan_id: UUID, number: int) -> UUID:
     return uuid.uuid5(INSTALLMENT_FEE, f"{plan_id}:{number}")
 
 
+def recorded_id(derived: UUID, book_id: UUID) -> UUID:
+    """What a fee or interest is recorded under: transaction ids are unique across books, what they derive from needn't be."""
+    return uuid.uuid5(derived, str(book_id))
+
+
 def _on(year: int, month: int, day: int) -> date:
     """That day of the month, or the month's last day when it has fewer."""
     return date(year, month, min(day, calendar.monthrange(year, month)[1]))
@@ -151,7 +156,7 @@ BILLED_ON = """case when t.posted_on is null or exists (select 1 from installmen
 
 # One row per (account, kind, day) asked for. 'in' is the money in after that day, and brings who paid last.
 SUMS = """
-select r.a, r.k, r.d,
+select r.a, r.k, r.d, (select book_id from accounts where id = r.a) as book,
        (select coalesce(sum(e.amount), 0) from entries e join transactions t on t.id = e.transaction_id
          where e.account_id = r.a
            and case r.k when 'billed' then """ + BILLED_ON + """ <= r.d
@@ -172,7 +177,14 @@ class _Read:
     sums: dict[tuple, int]
     payers: dict[UUID, UUID | None]
     plans: dict[UUID, list]
-    recorded: set[UUID]
+    books: dict[UUID, UUID]                    # each account's
+    recorded: set[tuple[UUID, UUID]]           # (book, transaction)
+
+    def to_record(self, account_id: UUID, derived: UUID) -> UUID | None:
+        """The id to record it under, None once its book has it, under that id or the bare derived one."""
+        book = self.books[account_id]
+        made = recorded_id(derived, book)
+        return None if (book, made) in self.recorded or (book, derived) in self.recorded else made
 
 
 def _is_card(account) -> bool:
@@ -196,10 +208,11 @@ def _read(db: Session, accounts: list, today: date) -> _Read:
             before = _month_before(due, account.payment_due_day)
             ids += [fee_transaction_id(a), interest_transaction_id(a, due)]
             wanted += [(a, "in", before), (a, "spent", before)]
-    out = _Read({}, {}, {}, set())
+    out = _Read({}, {}, {}, {}, set())
     if not wanted:
         return out
     for r in db.execute(text(SUMS), dict(zip("akd", map(list, zip(*wanted))))):
+        out.books[r.a] = r.book
         out.sums[r.a, r.k, r.d] = int(r.total)
         if r.k == "in":
             out.payers[r.a] = r.payer
@@ -210,7 +223,9 @@ def _read(db: Session, accounts: list, today: date) -> _Read:
             if p["fee"]:
                 ids += [installment_fee_transaction_id(p["fee_key"], n) for n in range(1, (p["months"] if p["fee_split"] else 1) + 1)]
     if ids:
-        out.recorded = set(db.execute(text("select id from transactions where id = any(:i)"), {"i": ids}).scalars())
+        ids += [recorded_id(i, book) for i in ids for book in set(out.books.values())]
+        out.recorded = {(r.book_id, r.id) for r in db.execute(
+            text("select book_id, id from transactions where id = any(:i)"), {"i": ids})}
     return out
 
 
@@ -246,8 +261,8 @@ def _card_statement(read: _Read, a: UUID, day: int, closes: date, today: date) -
         if plan.fee:
             fee_parts = parts(plan.fee, plan.months) if plan.fee_split else [plan.fee]
             for number in range(1, min(done, len(fee_parts)) + 1):
-                fee_id = installment_fee_transaction_id(plan.fee_key, number)
-                if fee_id not in read.recorded:
+                fee_id = read.to_record(a, installment_fee_transaction_id(plan.fee_key, number))
+                if fee_id:
                     fees.append({"plan_id": plan.id, "transaction_id": fee_id, "payee": plan.payee, "amount": fee_parts[number - 1]})
     fee = sum(f["amount"] for f in fees)
     return _Statement(max(0, owed - unbilled) + fee, fee, lines, fees, not_counted)
@@ -304,9 +319,10 @@ def _bills(read: _Read, account, today: date) -> list[Bill]:
         owed_before = max(0, owed_now + paid - charged)        # before this period's payments and charges
         interest = monthly_interest(owed_before, account.interest_rate_bp or 0)
         installment = min(account.installment, owed_before + interest)
-        fee_id, interest_id = fee_transaction_id(a), interest_transaction_id(a, due)
-        fee = (account.installment_fee or 0) if owed_before and fee_id not in read.recorded else 0
-        to_record = 0 if interest_id in read.recorded else min(interest, installment)
+        fee_id = read.to_record(a, fee_transaction_id(a))
+        interest_id = read.to_record(a, interest_transaction_id(a, due))
+        fee = (account.installment_fee or 0) if owed_before and fee_id else 0
+        to_record = min(interest, installment) if interest_id else 0
         amount = installment + fee
         return [Bill(kind="loan", period_start=before + timedelta(days=1), period_end=due, due_on=due, amount=amount,
                      paid=paid, remaining=max(0, amount - paid), owed_now=owed_now, interest=to_record,

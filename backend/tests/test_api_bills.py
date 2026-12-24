@@ -36,7 +36,7 @@ def test_monthly_bills(client, database):
 
     from sqlalchemy.orm import Session
 
-    from app.domain.bills import bill_for, fee_transaction_id, interest_transaction_id
+    from app.domain.bills import bill_for, fee_transaction_id, interest_transaction_id, recorded_id
     u = signed_up(client)
     bid, accts = new_book_with_accounts(client, u)
     base = f"/v1/books/{bid}"
@@ -79,7 +79,7 @@ def test_monthly_bills(client, database):
     b = bill(phone, d(2026, 10, 20))
     assert (b.kind, b.due_on, b.amount, b.fee, b.interest, b.paid, b.remaining) == ("loan", d(2026, 11, 15), 1_240_000,
                                                                                    240_000, 0, 0, 1_240_000)
-    assert b.fee_transaction_id == fee_transaction_id(uuid.UUID(phone))
+    assert b.fee_transaction_id == recorded_id(fee_transaction_id(uuid.UUID(phone)), uuid.UUID(bid))
     txn("expense", "2026-10-20", (phone, -240_000), txn_id=b.fee_transaction_id)                # what Pay records
     txn("transfer", "2026-10-20", (accts["Bank"], -1_240_000), (phone, 1_240_000))
     b = bill(phone, d(2026, 10, 20))
@@ -90,7 +90,7 @@ def test_monthly_bills(client, database):
     car = account("loan", -10_000_000, "2026-10-01", installment=500_000, payment_due_day=15, interest_rate_bp=1_200)
     b = bill(car, d(2026, 10, 20))
     assert (b.amount, b.interest, b.fee, b.remaining) == (500_000, 100_000, 0, 500_000)
-    assert b.interest_transaction_id == interest_transaction_id(uuid.UUID(car), d(2026, 11, 15))
+    assert b.interest_transaction_id == recorded_id(interest_transaction_id(uuid.UUID(car), d(2026, 11, 15)), uuid.UUID(bid))
     txn("expense", "2026-10-20", (car, -100_000), txn_id=b.interest_transaction_id)
     txn("transfer", "2026-10-20", (accts["Bank"], -200_000), (car, 200_000))                  # paid in two parts
     b = bill(car, d(2026, 10, 20))
