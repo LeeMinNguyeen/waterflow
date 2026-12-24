@@ -93,17 +93,22 @@ function Change({ change, onSaved, onDiscarded }: { change: McpChange; onSaved: 
   })
   // A loan's new person and a new account's opening balance are told by the other step.
   const main = steps.find((s) => s.now.lending) ?? steps[0]
-  const { now, was, record } = main
+  const { was, record } = main
+  // The day a new account's balance is dated, which only its own step has.
+  const opened = record.type === 'account' && !was ? steps[1]?.now.date : undefined
+  const now: Shows = opened ? { ...main.now, date: opened } : main.now
   const person = steps.find((s) => s !== main && s.record.type === 'contact')?.now.name
   const title = now.lending ? t(`waiting.lending.${now.lending}`)
     : t(`waiting.${was ? 'edit' : 'new'}.${record.type === 'transaction' ? (was ?? now).type : record.type}`)
   const label = (f: string) => now.lending && f === 'account' ? t('waiting.from') : t(`assistant.field.${f}`)
   const written = (f: string, v?: string) => {
     const text = value(f, v)
-    return person && v === person && (f === 'account' || f === 'to_account') ? t('waiting.newPersonNamed', { name: text }) : text
+    const theirs = now.lending === 'i_lent' || now.lending === 'i_repaid_them' ? 'to_account' : 'account'
+    return person && f === theirs ? t('waiting.newPersonNamed', { name: text }) : text
   }
   const fields = FIELDS.filter((f) => now[f] || was?.[f])
-  const stale = error instanceof ApiError && error.message === 'conflict'
+  // 404: what it changes was deleted meanwhile.
+  const stale = error instanceof ApiError && (error.message === 'conflict' || error.status === 404)
   const saved = !!change.saved_at
 
   async function act(kind: 'save' | 'discard') {
