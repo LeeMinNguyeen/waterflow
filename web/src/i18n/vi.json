@@ -1008,7 +1008,7 @@
     "label": "Trợ lý",
     "hint": "Thành viên có thể hỏi AI về sổ này.",
     "before": "Trước khi bật",
-    "warning": "Câu hỏi và các bản ghi cần để trả lời được gửi đến một nhà cung cấp AI: nhà cung cấp mà máy chủ này dùng, hoặc của riêng từng thành viên. Trong đó có thể có số tiền, tài khoản, người nhận, ghi chú và tên người, kể cả của thành viên khác. Quy định của nhà cung cấp quyết định họ giữ dữ liệu bao lâu và có dùng để huấn luyện hay không.",
+    "warning": "Câu hỏi, các tin nhắn trước trong cuộc trò chuyện và những gì Trợ lý đọc trong sổ này để trả lời được gửi đến một nhà cung cấp AI: nhà cung cấp mà máy chủ này dùng, hoặc của riêng từng thành viên. Trong đó có thể có số tiền, số dư, tài khoản, danh mục, ngân sách, ngày, người nhận, ghi chú, tên người và khoản vay nợ, kể cả bản ghi của thành viên khác. Quy định của nhà cung cấp quyết định họ giữ dữ liệu bao lâu và có dùng để huấn luyện hay không.",
     "confirm": "Tôi hiểu những gì được gửi đi, của mọi thành viên trong sổ này.",
     "turnOn": "Bật Trợ lý"
   }

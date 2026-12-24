@@ -36,12 +36,12 @@ export function BookAssistant({ bookId }: { bookId: string }) {
     }
   }
 
-  if (status.isError) return <Alert severity="error">{errorText(status.error)}</Alert>
+  if (status.isError && !status.data) return <Alert severity="error">{errorText(status.error)}</Alert>
   if (!status.data) return null
   const { on } = status.data
   return (
     <FormSection>
-      <SwitchRow label={t('assistantSwitch.label')} hint={t('assistantSwitch.hint')} checked={on} disabled={state.busy}
+      <SwitchRow label={t('assistantSwitch.label')} hint={t('assistantSwitch.hint')} checked={on || asking} disabled={state.busy}
         onChange={(next) => next ? setAsking(true) : on ? void save(false) : close()} />
       {asking && !on && (
         <>

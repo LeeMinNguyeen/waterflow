@@ -19,7 +19,7 @@ describe("the book's Assistant switch", () => {
     const api = server(false)
     await renderApp(<BookAssistant bookId="b1" />)
     await userEvent.click(await toggle())
-    expect(screen.getByText(/other members' included/)).toBeInTheDocument()
+    expect(screen.getByText(/other members' records included/)).toBeInTheDocument()
     expect(api.writes()).toHaveLength(0)
     const turnOn = screen.getByRole('button', { name: 'Turn on the Assistant' })
     expect(turnOn).toBeDisabled()
@@ -27,7 +27,7 @@ describe("the book's Assistant switch", () => {
     await userEvent.click(turnOn)
     await waitFor(async () => expect(await toggle()).toBeChecked())
     expect(api.writes().map((c) => c.body)).toEqual([{ on: true, confirmed: true }])
-    expect(screen.queryByText(/other members' included/)).toBeNull()
+    expect(screen.queryByText(/other members' records included/)).toBeNull()
   })
 
   it('forgets the tick when cancelled', async () => {
@@ -38,6 +38,15 @@ describe("the book's Assistant switch", () => {
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     await userEvent.click(await toggle())
     expect(screen.getByRole('checkbox')).not.toBeChecked()
+  })
+
+  it('closes the warning when the switch is clicked again', async () => {
+    const api = server(false)
+    await renderApp(<BookAssistant bookId="b1" />)
+    await userEvent.click(await toggle())
+    await userEvent.click(await toggle())
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(api.writes()).toHaveLength(0)
   })
 
   it('turns off at once', async () => {
