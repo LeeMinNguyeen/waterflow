@@ -42,6 +42,9 @@ Every test must pass (the public docs' Tests page has the current count). The ba
 (`sudo apt install postgresql-client-17`). `scripts/dev.sh` uses the same database as `docker compose up`;
 `docker compose down -v` resets everything.
 
+`python ../scripts/cloud/assistant_eval.py` tries the Assistant's prompt and tools from source, without a server
+(`--help`). A new Assistant tool adds its questions to it.
+
 ## Migrations
 
 1. A new file `migrations/<UTC timestamp>_<name>.sql`, plain SQL.
