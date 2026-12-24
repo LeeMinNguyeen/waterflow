@@ -666,7 +666,6 @@
     "days_other": "{{count}} ngày",
     "createInvite": "Tạo lời mời",
     "created": "Ngày tạo",
-    "status": "Trạng thái",
     "revoke": "Thu hồi",
     "inviteUsed": "{{name}} đã dùng",
     "inviteRevoked": "Đã thu hồi",
@@ -822,8 +821,6 @@
     "title": "Bản sao lưu",
     "intro": "Được tạo mỗi đêm và trước mỗi lần cập nhật, giữ khoảng 6 ngày. Tệp tải về là một tệp duy nhất, tự khôi phục được trên máy chủ này hoặc máy chủ khác. Tệp chứa dữ liệu của mọi người trên máy chủ, kể cả mã băm mật khẩu: hãy cất giữ cẩn thận.",
     "none": "Chưa có bản sao lưu nào.",
-    "taken": "Thời điểm",
-    "size": "Kích thước",
     "download": "Tải về",
     "askTitle": "Tải bản sao lưu",
     "askHint": "Nhập lại mật khẩu: tệp chứa dữ liệu của mọi người trên máy chủ này."

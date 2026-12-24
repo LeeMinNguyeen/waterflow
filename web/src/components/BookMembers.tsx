@@ -38,17 +38,17 @@ export function BookMembers({ book }: { book: Book }) {
   const [username, setUsername] = useState('')
   const [role, setRole] = useState<Role>('editor')
   const [busy, setBusy] = useState(false)
-  const [status, setStatus] = useState<{ error?: unknown; invited?: string }>({})
+  const [status, setStatus] = useState<{ error?: unknown; at?: 'list' | 'invite' | 'leave'; invited?: string }>({})
   const [removing, setRemoving] = useState<Member | null>(null)
 
-  async function run(action: () => Promise<unknown>) {
+  async function run(at: 'list' | 'invite' | 'leave', action: () => Promise<unknown>) {
     setBusy(true)
     setStatus({})
     try {
       await action()
       return true
     } catch (err) {
-      setStatus({ error: err })
+      setStatus({ error: err, at })
       return false
     } finally {
       setBusy(false)
@@ -59,7 +59,7 @@ export function BookMembers({ book }: { book: Book }) {
   async function invite(e: FormEvent) {
     e.preventDefault()
     const name = username.trim()
-    if (await run(() => send('POST', `/v1/books/${book.id}/members`, { username: name, role }))) {
+    if (await run('invite', () => send('POST', `/v1/books/${book.id}/members`, { username: name, role }))) {
       setUsername('')
       setStatus({ invited: name })
     }
@@ -67,7 +67,7 @@ export function BookMembers({ book }: { book: Book }) {
 
   async function remove(m: Member) {
     setRemoving(null)
-    if (await run(() => send('DELETE', `/v1/books/${book.id}/members/${m.user_id}`)) && m.me) {
+    if (await run(m.me ? 'leave' : 'list', () => send('DELETE', `/v1/books/${book.id}/members/${m.user_id}`)) && m.me) {
       await qc.invalidateQueries({ queryKey: keys.books })
       navigate('/', { replace: true })
     }
@@ -75,7 +75,7 @@ export function BookMembers({ book }: { book: Book }) {
 
   async function changeRole(m: Member, r: Role) {
     // Stepping down from owner changes what this screen allows.
-    if (await run(() => send('PATCH', `/v1/books/${book.id}/members/${m.user_id}`, { role: r })) && m.me) {
+    if (await run('list', () => send('PATCH', `/v1/books/${book.id}/members/${m.user_id}`, { role: r })) && m.me) {
       await qc.invalidateQueries({ queryKey: keys.books })
     }
   }
@@ -112,7 +112,7 @@ export function BookMembers({ book }: { book: Book }) {
           </ListItem>
         ))}
       </List>
-      {!owner && status.error ? <Alert severity="error">{errorText(status.error)}</Alert> : null}
+      {status.at === 'list' ? <Alert severity="error">{errorText(status.error)}</Alert> : null}
       </FormSection>
       {owner && (
         <FormSection title={t('members.inviteTitle')}>
@@ -126,7 +126,7 @@ export function BookMembers({ book }: { book: Book }) {
             <Button type="submit" variant="outlined" loading={busy} disabled={!username.trim()}>{t('members.invite')}</Button>
           </Stack>
           <Typography variant="body2" color="textSecondary">{t('members.roles')}</Typography>
-          {status.error ? <Alert severity="error">{errorText(status.error)}</Alert> : null}
+          {status.at === 'invite' ? <Alert severity="error">{errorText(status.error)}</Alert> : null}
           {status.invited ? <Alert severity="success">{t('members.invited', { name: status.invited })}</Alert> : null}
         </FormSection>
       )}
@@ -134,6 +134,7 @@ export function BookMembers({ book }: { book: Book }) {
         <FormSection title={t('members.leave')}>
           <Typography color="textSecondary">{t('members.leaveHint')}</Typography>
           <Button color="error" sx={quiet} onClick={() => setRemoving(me)}>{t('members.leave')}</Button>
+          {status.at === 'leave' ? <Alert severity="error">{errorText(status.error)}</Alert> : null}
         </FormSection>
       )}
       <Dialog open={!!removing} onClose={() => setRemoving(null)} fullWidth maxWidth="xs">

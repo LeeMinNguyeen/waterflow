@@ -666,7 +666,6 @@
     "days_other": "{{count}} days",
     "createInvite": "Create invite",
     "created": "Created",
-    "status": "Status",
     "revoke": "Revoke",
     "inviteUsed": "Used by {{name}}",
     "inviteRevoked": "Revoked",
@@ -822,8 +821,6 @@
     "title": "Backups",
     "intro": "Taken every night and before every update, kept about 6 days. A download is one file that restores on its own, on this server or another. It holds everyone's data on this server, password hashes included: keep it somewhere safe.",
     "none": "No backups yet.",
-    "taken": "Taken",
-    "size": "Size",
     "download": "Download",
     "askTitle": "Download a backup",
     "askHint": "Enter your password again: the file holds everyone's data on this server."

@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import type { Book } from '../lib/api'
@@ -116,5 +116,23 @@ describe('a calendar link turned on earlier', () => {
     expect(await screen.findByText(/^On\. Made on 12 Dec 2026.*not read yet\./)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Replace link' })).toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: 'Calendar link' })).toBeNull()
+  })
+})
+
+describe('a member action that fails', () => {
+  it('says why beside Leave book, not under Invite someone', async () => {
+    fakeApi({
+      'GET /v1/currencies': currencies,
+      'GET /v1/books': [book],
+      'GET /v1/me': me,
+      'GET /v1/books/b1/members': [{ user_id: 'u1', name: 'lan', display_name: null, role: 'owner', pending: false, me: true }],
+      'DELETE /v1/books/b1/members/u1': new Response(JSON.stringify({ detail: 'owner_required' }), { status: 409 }),
+    })
+    await renderApp(<SettingsScreen book={book} />, { route: settingsAt('book/members', book) })
+    await userEvent.click(await screen.findByRole('button', { name: 'Leave book' }))
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Leave book' }))
+    const leave = await screen.findByRole('region', { name: 'Leave book' })
+    expect(await within(leave).findByRole('alert')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Invite someone' })).queryByRole('alert')).toBeNull()
   })
 })

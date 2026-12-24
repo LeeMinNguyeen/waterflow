@@ -110,15 +110,16 @@ export function Security() {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [changing, setChanging] = useState(false)
+  const [passwordError, setPasswordError] = useState<unknown>(null)
 
-  async function run(fn: () => Promise<unknown>) {
+  async function run(fn: () => Promise<unknown>, fail = setError) {
     setBusy(true)
-    setError(null)
+    fail(null)
     setNotice('')
     try {
       await fn()
     } catch (err) {
-      setError(err)
+      fail(err)
     } finally {
       setBusy(false)
     }
@@ -158,7 +159,7 @@ export function Security() {
       form.reset()
       setChanging(false)
       setNotice(t('profile.passwordChanged'))
-    })
+    }, setPasswordError)
   }
 
   const codeField = (
@@ -176,14 +177,14 @@ export function Security() {
             <PasswordFields label={t('reset.newPassword')} />
             <Stack direction="row" spacing={2}>
               <Button type="submit" variant="outlined" loading={busy}>{t('profile.changePassword')}</Button>
-              <Button onClick={() => { setChanging(false); setError(null) }}>{t('common.cancel')}</Button>
+              <Button disabled={busy} onClick={() => { setChanging(false); setPasswordError(null) }}>{t('common.cancel')}</Button>
             </Stack>
           </Stack>
         ) : (
           <Button variant="outlined" sx={{ alignSelf: 'start' }} onClick={() => { setNotice(''); setChanging(true) }}>{t('profile.changePassword')}</Button>
         )}
         {notice && <Alert severity="success">{notice}</Alert>}
-        {changing && error ? <Alert severity="error">{errorText(error)}</Alert> : null}
+        {passwordError ? <Alert severity="error">{errorText(passwordError)}</Alert> : null}
       </FormSection>
       <FormSection title={t('mfa.title')}>
       <Typography color="textSecondary">
@@ -212,7 +213,7 @@ export function Security() {
           <Button type="submit" variant="outlined" loading={busy} disabled={code.length !== 6} sx={{ alignSelf: 'start' }}>{t('mfa.verify')}</Button>
         </Stack>
       )}
-      {!changing && error ? <Alert severity="error">{errorText(error)}</Alert> : null}
+      {error ? <Alert severity="error">{errorText(error)}</Alert> : null}
 
       <Dialog open={!!confirm} onClose={() => setConfirm(null)} fullWidth maxWidth="xs">
         <DialogTitle>{t(confirm === 'off' ? 'mfa.disable' : 'mfa.newCodes')}</DialogTitle>
@@ -345,15 +346,16 @@ export function YourData({ profile }: { profile: ProfileT }) {
   const instance = useInstance()
   const [typed, setTyped] = useState('')
   const [error, setError] = useState<unknown>(null)
+  const [exportError, setExportError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
 
-  async function run(fn: () => Promise<unknown>) {
+  async function run(fn: () => Promise<unknown>, fail = setError) {
     setBusy(true)
-    setError(null)
+    fail(null)
     try {
       await fn()
     } catch (err) {
-      setError(err)
+      fail(err)
     } finally {
       setBusy(false)
     }
@@ -368,9 +370,10 @@ export function YourData({ profile }: { profile: ProfileT }) {
     <>
       <FormSection title={t('profile.export')}>
         <Typography color="textSecondary">{t('profile.exportHint')}</Typography>
-        <Button variant="outlined" loading={busy && !confirm} onClick={() => run(() => download('/v1/me/export'))} sx={{ alignSelf: 'start' }}>
+        <Button variant="outlined" loading={busy && !confirm} onClick={() => run(() => download('/v1/me/export'), setExportError)} sx={{ alignSelf: 'start' }}>
           {t('profile.export')}
         </Button>
+        {exportError ? <Alert severity="error">{errorText(exportError)}</Alert> : null}
       </FormSection>
       <FormSection title={t('profile.deleteTitle')}>
         <Typography color="textSecondary">{t('profile.deleteHint')}</Typography>

@@ -129,7 +129,7 @@ export function Jobs({ timezone }: { timezone: string }) {
   const jobs = useQuery({ queryKey: ['admin', 'jobs'], queryFn: () => api<Job[]>('/v1/admin/jobs'),
     refetchInterval: (q) => (q.state.data?.some((j) => asked(j) || j.running) ? 5000 : 60_000) })
   const [picking, setPicking] = useState<JobName | null>(null)
-  const [saving, setSaving] = useState<JobName | null>(null)
+  const [saving, setSaving] = useState<JobName[]>([])
   const [error, setError] = useState<unknown>(null)
   if (jobs.isError) return <FormSection title={t('admin.jobs')}><Alert severity="error">{errorText(jobs.error)}</Alert></FormSection>
   if (!jobs.data) return null
@@ -164,7 +164,7 @@ export function Jobs({ timezone }: { timezone: string }) {
   }
 
   async function call(name: JobName, fn: () => Promise<unknown>) {
-    setSaving(name)
+    setSaving((s) => [...s, name])
     setError(null)
     try {
       await fn()
@@ -172,7 +172,7 @@ export function Jobs({ timezone }: { timezone: string }) {
       setError(err)
     } finally {
       await qc.invalidateQueries({ queryKey: ['admin', 'jobs'] })
-      setSaving(null)
+      setSaving((s) => s.filter((n) => n !== name))
     }
   }
   const change = (name: JobName, body: { enabled: boolean } | { at_minute: number; timezone: string }) =>
@@ -189,14 +189,15 @@ export function Jobs({ timezone }: { timezone: string }) {
           const label = t(`admin.jobNames.${job.name}`)
           return (
             <Box component="li" key={job.name} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1.25, borderBottom: 1, borderColor: 'divider' }}>
-              <Switch checked={job.enabled} disabled={saving === job.name} onChange={(e) => change(job.name, { enabled: e.target.checked })}
+              <Switch checked={job.enabled} disabled={saving.includes(job.name)} onChange={(e) => change(job.name, { enabled: e.target.checked })}
                 slotProps={{ input: { 'aria-label': t('admin.jobDaily', { job: label }) } }} />
               {/* The menu's clicks bubble here through its portal. */}
               <Box sx={{ flex: 1, minWidth: 0, cursor: 'pointer' }}
-                onClick={(e) => e.currentTarget.contains(e.target as Node) && setPicking(job.name)}>
+                onClick={(e) => e.currentTarget.contains(e.target as Node) && !saving.includes(job.name) && !window.getSelection()?.toString()
+                  && setPicking(job.name)}>
                 <Typography variant="body2">{label}</Typography>
                 <Stack direction="row" sx={{ flexWrap: 'wrap', alignItems: 'center', columnGap: 1 }}>
-                  <Select variant="standard" disableUnderline value={minute} open={picking === job.name} disabled={saving === job.name}
+                  <Select variant="standard" disableUnderline value={minute} open={picking === job.name} disabled={saving.includes(job.name)}
                     onOpen={() => setPicking(job.name)} onClose={() => setPicking(null)}
                     onChange={(e) => change(job.name, { at_minute: Number(e.target.value), timezone })}
                     inputProps={{ 'aria-label': t('admin.jobTimeOf', { job: label }) }} sx={{ fontSize: 13, fontWeight: 500 }}>
@@ -211,7 +212,7 @@ export function Jobs({ timezone }: { timezone: string }) {
                 )}
               </Box>
               {!asked(job) && !job.running && (
-                <Button size="small" disabled={saving === job.name} sx={{ color: 'primary.main', flexShrink: 0 }}
+                <Button size="small" disabled={saving.includes(job.name)} sx={{ color: 'primary.main', flexShrink: 0 }}
                   onClick={() => call(job.name, () => send('POST', `/v1/admin/jobs/${job.name}/run`))}>{t('admin.runNow')}</Button>
               )}
             </Box>
@@ -551,7 +552,7 @@ export function Restore() {
           {state.error ? <Alert severity="error">{errorText(state.error)}</Alert> : null}
           <Stack direction="row" spacing={2}>
             <Button type="submit" variant="contained" color="error" loading={state.busy} disabled={!ready}>{t('restore.submit')}</Button>
-            <Button disabled={state.busy} onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
+            <Button disabled={state.busy} onClick={() => { setOpen(false); setFile(null); setPassword(''); setCode(''); setSure(false); setState({}) }}>{t('common.cancel')}</Button>
           </Stack>
         </Stack>
       )}
