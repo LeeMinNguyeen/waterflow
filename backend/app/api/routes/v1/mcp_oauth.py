@@ -147,6 +147,7 @@ def _app_asking(db: Session, request: Request, ask: Ask) -> str:
 
 
 BOOKS = ("select b.id, b.name, m.role::text as role, b.mcp_allowed_at is not null as allowed,"
+         " b.mcp_write_allowed_at is not null as changes,"
          " exists (select 1 from book_members o where o.book_id = b.id and o.user_id <> m.user_id"
          " and o.accepted_at is not null) as shared"
          " from books b join book_members m on m.book_id = b.id and m.user_id = current_app_user()"
@@ -158,6 +159,7 @@ class McpBook(BaseModel):
     name: str
     role: str
     allowed: bool           # by an owner, for AI apps
+    changes: bool           # an owner also lets them prepare changes
     shared: bool            # someone else is a member too
 
 
@@ -182,6 +184,7 @@ def consent(ask: Annotated[Ask, Query()], request: Request, db: Session = Depend
 class Answer(Ask):
     approve: bool
     books: list[UUID] = Field(default_factory=list, max_length=200)
+    write: list[UUID] = Field(default_factory=list, max_length=200)     # of books: may prepare changes
 
 
 class Redirect(BaseModel):
@@ -196,9 +199,10 @@ def answer(body: Answer, request: Request, caller: Caller = Depends(current_call
     _app_asking(db, request, body)
     if body.approve:
         code, digest = si.new_token()
-        db.execute(text("select mcp_approve(:c, :r, :res, :code, :ch, :books, :s)"),
+        db.execute(text("select mcp_approve(:c, :r, :res, :code, :ch, :books, :s, cast(:w as uuid[]))"),
                    {"c": body.client_id, "r": _return_address(body.redirect_uri), "res": resource(request),
-                    "code": digest, "ch": body.code_challenge, "books": body.books, "s": caller.token_sha256})
+                    "code": digest, "ch": body.code_challenge, "books": body.books, "s": caller.token_sha256,
+                    "w": body.write})
         db.commit()
         back = {"code": code}
     else:
@@ -263,6 +267,14 @@ def switch_server(body: Switch, db: Session = Depends(get_db)) -> Response:
     return Response(status_code=204)
 
 
+@router.put("/books/{book_id}/mcp-changes", status_code=204)
+def switch_book_changes(book_id: UUID, body: BookSwitch, db: Session = Depends(get_db)) -> Response:
+    get_book(db, book_id)
+    db.execute(text("select set_book_mcp_write(:b, :on, :c)"), {"b": book_id, "on": body.on, "c": body.confirm})
+    db.commit()
+    return Response(status_code=204)
+
+
 @router.put("/books/{book_id}/mcp", status_code=204)
 def switch_book(book_id: UUID, body: BookSwitch, db: Session = Depends(get_db)) -> Response:
     get_book(db, book_id)
@@ -278,6 +290,7 @@ class Connection(BaseModel):
     created_at: datetime
     last_used_at: datetime
     books: list[UUID]
+    write: list[UUID]       # of books: may prepare changes
 
 
 class Mcp(BaseModel):
@@ -292,20 +305,23 @@ class Mcp(BaseModel):
 def mine(request: Request, db: Session = Depends(get_db)) -> Mcp:
     rows = db.execute(text(
         "select c.id, c.client_name, c.redirect_uri, c.created_at, c.last_used_at,"
-        " array(select b.book_id from mcp_connection_books b where b.connection_id = c.id) as books"
+        " array(select b.book_id from mcp_connection_books b where b.connection_id = c.id) as books,"
+        " array(select b.book_id from mcp_connection_books b where b.connection_id = c.id and b.can_write) as write"
         " from mcp_connections c where c.activated_at is not null order by c.created_at, c.id"))
     return Mcp(on=_on(db), address=resource(request), guide_url=updates.docs_url("how-it-works/ai-apps"), books=_books(db), connections=[
         Connection(id=r.id, app=r.client_name, sends_to=urlsplit(r.redirect_uri).hostname, created_at=r.created_at,
-                   last_used_at=r.last_used_at, books=r.books) for r in rows])
+                   last_used_at=r.last_used_at, books=r.books, write=r.write) for r in rows])
 
 
 class Books(BaseModel):
     books: list[UUID] = Field(max_length=200)
+    write: list[UUID] = Field(default_factory=list, max_length=200)     # of books; left out: none
 
 
 @router.put("/me/mcp/connections/{connection_id}", status_code=204)
 def change_books(connection_id: UUID, body: Books, db: Session = Depends(get_db)) -> Response:
-    if not db.execute(text("select mcp_set_books(:i, :b)"), {"i": connection_id, "b": body.books}).scalar():
+    if not db.execute(text("select mcp_set_books(:i, :b, cast(:w as uuid[]))"),
+                      {"i": connection_id, "b": body.books, "w": body.write}).scalar():
         raise HTTPException(404, "not_found")
     db.commit()
     return Response(status_code=204)

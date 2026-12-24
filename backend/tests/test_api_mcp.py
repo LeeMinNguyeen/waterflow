@@ -49,8 +49,9 @@ def ask(app, **over):
             "code_challenge_method": "S256", "state": "s&1", "resource": RESOURCE} | over
 
 
-def approve(client, user, app, books, **over):
-    r = client.post("/v1/oauth/authorize", headers=auth(user), json=ask(app, **over) | {"approve": True, "books": books})
+def approve(client, user, app, books, write=[], **over):
+    r = client.post("/v1/oauth/authorize", headers=auth(user),
+                    json=ask(app, **over) | {"approve": True, "books": books, "write": write})
     assert r.status_code == 200, r.text
     return parse_qs(urlsplit(r.json()["redirect"]).query)
 
@@ -92,7 +93,8 @@ def test_an_app_signs_in_and_is_listed_until_disconnected(client, database):
     user, book, app = set_up(client)
     seen = client.get("/v1/oauth/authorize", headers=auth(user), params=ask(app)).json()
     assert seen == {"app": "Claude", "sends_to": "app.example.com",
-                    "books": [{"id": book, "name": "B", "role": "owner", "allowed": True, "shared": False}]}
+                    "books": [{"id": book, "name": "B", "role": "owner", "allowed": True, "changes": False,
+                              "shared": False}]}
     back = approve(client, user, app, [book])
     assert back["state"] == ["s&1"] and back["iss"] == ["http://testserver"]
     tokens = exchange(client, app, back["code"][0])
@@ -285,3 +287,34 @@ def test_an_ipv6_caller_is_limited_by_its_network():
     assert of("2001:db8:1:2:aaaa::1") == of("2001:db8:1:2:bbbb::2") != of("2001:db8:1:3::1")
     assert of("192.0.2.7") == of("::ffff:192.0.2.7") == "192.0.2.7" != of("::ffff:192.0.2.8")
     assert of("x:y") == "x:y"
+
+
+def test_changes_are_allowed_by_an_owner_and_chosen_book_by_book(client, database):
+    user, book, app = set_up(client)
+    other = _book(client, user)
+    assert allow(client, user, other).status_code == 204
+    ask_for = ask(app) | {"approve": True, "books": [book, other], "write": [book]}
+    refused = client.post("/v1/oauth/authorize", headers=auth(user), json=ask_for)
+    assert (refused.status_code, refused.json()["detail"]) == (422, "mcp_books_invalid")
+
+    changes = f"/v1/books/{book}/mcp-changes"
+    r = client.put(changes, headers=auth(user), json={"on": True})
+    assert (r.status_code, r.json()["detail"]) == (422, "mcp_confirm_required")
+    assert client.put(changes, headers=auth(user), json={"on": True, "confirm": True}).status_code == 204
+    stranger = signed_up(client)
+    assert client.put(changes, headers=auth(stranger), json={"on": True, "confirm": True}).status_code == 404
+    shown = {b["id"]: b["changes"] for b in client.get("/v1/me/mcp", headers=auth(user)).json()["books"]}
+    assert (shown[book], shown[other]) == (True, False)
+
+    code = approve(client, user, app, [book, other], write=[book])["code"][0]
+    assert exchange(client, app, code).status_code == 200
+    [connection] = client.get("/v1/me/mcp", headers=auth(user)).json()["connections"]
+    assert (sorted(connection["books"]), connection["write"]) == (sorted([book, other]), [book])
+
+    path = f"/v1/me/mcp/connections/{connection['id']}"
+    assert client.put(path, headers=auth(user), json={"books": [book], "write": [other]}).status_code == 422
+    assert client.put(path, headers=auth(user), json={"books": [book]}).status_code == 204
+    assert client.get("/v1/me/mcp", headers=auth(user)).json()["connections"][0]["write"] == []
+    assert client.put(path, headers=auth(user), json={"books": [book], "write": [book]}).status_code == 204
+    assert client.put(changes, headers=auth(user), json={"on": False}).status_code == 204
+    assert client.get("/v1/me/mcp", headers=auth(user)).json()["connections"][0]["write"] == []

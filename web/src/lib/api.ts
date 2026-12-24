@@ -411,7 +411,7 @@ export type UpcomingItem = {
   overdue: boolean
 }
 
-export type McpBook = { id: string; name: string; role: string; allowed: boolean; shared: boolean }
-export type McpConnection = { id: string; app: string; sends_to: string; created_at: string; last_used_at: string; books: string[] }
+export type McpBook = { id: string; name: string; role: string; allowed: boolean; changes: boolean; shared: boolean }
+export type McpConnection = { id: string; app: string; sends_to: string; created_at: string; last_used_at: string; books: string[]; write: string[] }
 export type Mcp = { on: boolean; address: string; guide_url: string | null; books: McpBook[]; connections: McpConnection[] }
 export type McpConsent = { app: string; sends_to: string; books: McpBook[] }
