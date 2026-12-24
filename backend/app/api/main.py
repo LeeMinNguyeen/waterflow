@@ -18,6 +18,7 @@ from starlette.routing import Route
 
 from app.api import errors
 from app.api.deps import get_public_db
+from app.api.proxy import Forwarded
 from app.api.routes.v1 import (accounts, admin, ai, assistant, books, budgets, calendar, categories, contacts, dashboard, installments, me,
                                members, mcp, mcp_oauth, recurring, reference, restore, sign_in, transactions, upcoming)
 from app.core import updates, users
@@ -116,6 +117,8 @@ async def headers(request: Request, call_next):
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     return response
 
+
+app.add_middleware(Forwarded)     # added last, so the others see the client it works out
 
 v1 = APIRouter(prefix="/v1")
 

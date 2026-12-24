@@ -35,8 +35,6 @@ class SignedIn(Token):
 
 
 def _client_ip(request: Request) -> str:
-    # Behind a reverse proxy (Caddy, a tunnel), uvicorn's --proxy-headers puts
-    # the browser's address here.
     return request.client.host if request.client else "unknown"
 
 
