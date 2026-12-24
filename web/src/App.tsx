@@ -87,6 +87,7 @@ type Page = 'dashboard' | 'transactions' | 'recurring' | 'accounts' | 'people' |
 function InBook({ page }: { page: Page }) {
   const { bookId } = useParams()
   const books = useBooks()
+  const { pathname } = useLocation()
   if (books.isPending) return <Loading />
   if (!books.data) return <Failed error={books.error} />
   const book = books.data.find((b) => b.id === bookId)
