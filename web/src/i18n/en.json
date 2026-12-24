@@ -182,7 +182,8 @@
     "refresh": "Refresh",
     "optional": "Optional",
     "flipSign": "Change sign",
-    "amountRecheck": "Check the amount: the currency changed after you typed it."
+    "amountRecheck": "Check the amount: the currency changed after you typed it.",
+    "back": "Back"
   },
   "crashed": {
     "home": "Start page"
@@ -903,7 +904,6 @@
     }
   },
   "assistant": {
-    "intro": "Ask about spending and saving in this book.",
     "ask": "Ask about this book",
     "send": "Send",
     "newChat": "New chat",
@@ -975,7 +975,14 @@
     "shareTitle": "Share this chat with {{book}}?",
     "shareWho": "Every member can read all of it, also what you ask later. That includes viewers and anyone who joins later.",
     "shareAsk": "Only you can ask in it. You can stop sharing at any time.",
-    "shareChat": "Share chat"
+    "shareChat": "Share chat",
+    "emptyTitle": "Ask about {{book}}",
+    "usedShort": "{{used}} of {{limit}} used",
+    "examples": {
+      "month": "Which month did I spend the most?",
+      "bills": "What bills are coming up?",
+      "coffee": "Add a coffee for 45k, cash"
+    }
   },
   "mcp": {
     "title": "AI apps",

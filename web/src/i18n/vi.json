@@ -182,7 +182,8 @@
     "refresh": "Làm mới",
     "optional": "Không bắt buộc",
     "flipSign": "Đổi dấu",
-    "amountRecheck": "Hãy kiểm tra số tiền: loại tiền đã đổi sau khi bạn nhập."
+    "amountRecheck": "Hãy kiểm tra số tiền: loại tiền đã đổi sau khi bạn nhập.",
+    "back": "Quay lại"
   },
   "crashed": {
     "home": "Trang đầu"
@@ -903,7 +904,6 @@
     }
   },
   "assistant": {
-    "intro": "Hỏi về chi tiêu và tiết kiệm trong sổ này.",
     "ask": "Hỏi về sổ này",
     "send": "Gửi",
     "newChat": "Cuộc trò chuyện mới",
@@ -975,7 +975,14 @@
     "shareTitle": "Chia sẻ cuộc trò chuyện này với {{book}}?",
     "shareWho": "Mọi thành viên đọc được toàn bộ, cả những gì bạn hỏi sau này, kể cả người chỉ xem và người tham gia sau.",
     "shareAsk": "Chỉ bạn được hỏi trong đó. Bạn có thể ngừng chia sẻ bất cứ lúc nào.",
-    "shareChat": "Chia sẻ"
+    "shareChat": "Chia sẻ",
+    "emptyTitle": "Hỏi về {{book}}",
+    "usedShort": "Đã dùng {{used}}/{{limit}}",
+    "examples": {
+      "month": "Tháng nào tôi chi nhiều nhất?",
+      "bills": "Sắp tới có hóa đơn nào?",
+      "coffee": "Thêm ly cà phê 45k, tiền mặt"
+    }
   },
   "mcp": {
     "title": "Ứng dụng AI",
