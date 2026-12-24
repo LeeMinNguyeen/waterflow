@@ -1482,6 +1482,29 @@ def test_a_sign_in_during_a_password_reset_gets_no_session(client, admin, monkey
     assert sign_in(client, name).status_code == 401
 
 
+def test_a_password_change_right_after_a_sign_in_forgets_its_device(client, database, monkeypatch):
+    from app.api.routes.v1 import sign_in as routes
+    name, token = sign_up(client)
+    uid = me(client, token).json()["id"]
+    secret = client.post("/v1/auth/two-factor/setup", headers=bearer(token)).json()["secret"]
+    codes = client.post("/v1/auth/two-factor/enable", headers=bearer(token),
+                        json={"secret": secret, "code": totp(secret)}).json()["recovery_codes"]
+    real = routes._start_session
+
+    def started(*args):
+        out = real(*args)
+        assert client.post("/v1/auth/password", headers=bearer(token),
+                           json={"current_password": PASSWORD, "new_password": NEW_PASSWORD}).status_code == 204
+        return out
+
+    monkeypatch.setattr(routes, "_start_session", started)
+    r = client.post("/v1/auth/sign-in",
+                    json={"username": name, "password": PASSWORD, "code": codes[0], "remember_device": True})
+    assert r.status_code == 200 and r.json()["device_token"]
+    with database.connect() as c:
+        assert c.execute(text("select count(*) from remembered_devices where user_id = :u"), {"u": uid}).scalar() == 0
+
+
 def test_a_sign_in_that_a_password_change_overtakes_gets_no_session(client, monkeypatch):
     from app.core import sign_in as si
     name, token = sign_up(client)

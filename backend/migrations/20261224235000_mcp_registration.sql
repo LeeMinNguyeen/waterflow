@@ -1,5 +1,4 @@
--- Anyone can register, so a full queue of unused apps drops the oldest and never refuses: refusing would let whoever
--- fills the queue keep every other app out.
+-- Anyone can register, so a full queue of unused apps drops the oldest and never refuses a new one.
 create or replace function mcp_register_client(p_name text, p_redirect_uris text[]) returns uuid
 language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
 declare made uuid;

@@ -48,19 +48,20 @@ def _device(request: Request) -> str | None:
     return si.device_label(request.headers.get("user-agent"))
 
 
-def _start_session(user_id: uuid.UUID, device: str | None, password_hash: str | None = None) -> Token:
-    """With `password_hash`, only while it is still the account's: 401 invalid_credentials otherwise."""
+def _start_session(user_id: uuid.UUID, device: str | None, password_hash: str,
+                   remember: bool = False) -> tuple[str, str | None]:
+    """The session token and, with `remember`, a remembered device's. Only while `password_hash` is still the
+    account's: 401 invalid_credentials otherwise."""
     token, digest = si.new_token()
     values = {"h": digest, "u": user_id, "d": device}
     with user_session(user_id) as s:
-        if password_hash is None:
-            s.execute(text("insert into sessions (token_sha256, user_id, device) values (:h, :u, :d)"), values)
         # The lock makes a password change under way finish first, or wait and then end this session.
-        elif not s.execute(text("insert into sessions (token_sha256, user_id, device) select :h, user_id, :d"
+        if not s.execute(text("insert into sessions (token_sha256, user_id, device) select :h, user_id, :d"
                                 " from local_credentials where user_id = :u and password_hash = :p for share"),
                            values | {"p": password_hash}).rowcount:
             raise HTTPException(401, "invalid_credentials")
-    return Token(token=token)
+        # Under the same lock: a new password forgets every remembered device.
+        return token, _remember(s, user_id) if remember else None
 
 
 class NewAccount(BaseModel):
@@ -76,6 +77,7 @@ def _create_account(body: NewAccount, device: str | None, before_insert: str | N
     """The users row and its password in one transaction, with the setup or invite claimed in it. The database
     refuses an account with no way in (users_need_a_way_in)."""
     user_id = uuid.uuid4()
+    password_hash = si.hash_password(body.password)
     with user_session(user_id) as s:
         if before_insert:
             s.execute(text(before_insert), {"c": code})
@@ -86,10 +88,10 @@ def _create_account(body: NewAccount, device: str | None, before_insert: str | N
         if after_insert:
             s.execute(text(after_insert), {"c": code})
         s.execute(text("insert into local_credentials (user_id, password_hash) values (:i, :h)"),
-                  {"i": user_id, "h": si.hash_password(body.password)})
+                  {"i": user_id, "h": password_hash})
         if then:
             then(s)
-    return _start_session(user_id, device)
+    return Token(token=_start_session(user_id, device, password_hash)[0])
 
 
 class Setup(NewAccount):
@@ -157,10 +159,9 @@ def _remembered(user_id: uuid.UUID, device_token: str | None) -> bool:
                          {"h": si.token_hash(device_token)}).first() is not None
 
 
-def _remember(user_id: uuid.UUID) -> str:
+def _remember(s: Session, user_id: uuid.UUID) -> str:
     token, digest = si.new_token()
-    with user_session(user_id) as s:
-        s.execute(text("insert into remembered_devices (token_sha256, user_id) values (:h, :u)"), {"h": digest, "u": user_id})
+    s.execute(text("insert into remembered_devices (token_sha256, user_id) values (:h, :u)"), {"h": digest, "u": user_id})
     return token
 
 
@@ -180,8 +181,8 @@ def sign_in(body: SignIn, request: Request, db: Session = Depends(get_public_db)
         if not ok:
             raise HTTPException(401, "invalid_code")
         remember = body.remember_device
-    token = _start_session(row["user_id"], _device(request), row["password_hash"]).token
-    return SignedIn(token=token, device_token=_remember(row["user_id"]) if remember else None)
+    token, device_token = _start_session(row["user_id"], _device(request), row["password_hash"], remember)
+    return SignedIn(token=token, device_token=device_token)
 
 
 @router.post("/auth/sign-out", status_code=204)
@@ -272,7 +273,7 @@ def reset_password(body: Reset, request: Request, db: Session = Depends(get_publ
     db.execute(text("update local_credentials set password_hash = :h, updated_at = now() where user_id = :u"),
                {"h": new_hash, "u": user_id})
     db.commit()
-    return _start_session(user_id, _device(request))
+    return Token(token=_start_session(user_id, _device(request), new_hash)[0])
 
 
 class TwoFactor(BaseModel):
