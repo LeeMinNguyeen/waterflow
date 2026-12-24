@@ -86,6 +86,15 @@ def test_monthly_bills(client, database):
     assert (b.amount, b.fee, b.remaining, b.owed_now) == (1_000_000, 0, 0, 11_000_000)     # the fee once; down by 1,000,000
     assert bill(phone, d(2026, 11, 16)).remaining == 1_000_000          # the next month's, without the fee
 
+    # A fee under the bare derived id still counts; deleted, that id is the one offered, so restoring stays refused.
+    tv = account("loan", -12_000_000, "2026-10-01", installment=1_000_000, payment_due_day=15, installment_fee=240_000)
+    bare = fee_transaction_id(uuid.UUID(tv))
+    txn("expense", "2026-10-20", (tv, -240_000), txn_id=bare)
+    assert bill(tv, d(2026, 10, 20)).fee == 0
+    assert client.delete(f"{base}/transactions/{bare}?version=1", headers=auth(u)).status_code == 204
+    b = bill(tv, d(2026, 10, 20))
+    assert (b.fee, b.fee_transaction_id) == (240_000, bare)
+
     # 12 % a year: the month's interest is the part of the installment recorded as an expense.
     car = account("loan", -10_000_000, "2026-10-01", installment=500_000, payment_due_day=15, interest_rate_bp=1_200)
     b = bill(car, d(2026, 10, 20))

@@ -707,7 +707,6 @@ def test_a_restored_purchase_keeps_its_plan(client):
     assert [(p["transaction_id"], p["months"]) for p in back] == [(buy, 3)]
     assert fees() == []
 
-    # The two books' plans now share the id their fees come from; each book still records its own.
     card = client.get(f"/v1/books/{other}/installments", headers=auth(u)).json()[0]["account_id"]
     due, = client.get(f"/v1/books/{other}/accounts/{card}/bill", headers=auth(u)).json()["fees"]
     assert due["transaction_id"] != fee["transaction_id"]

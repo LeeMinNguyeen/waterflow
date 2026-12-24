@@ -51,7 +51,7 @@ def installment_fee_transaction_id(plan_id: UUID, number: int) -> UUID:
 
 
 def recorded_id(derived: UUID, book_id: UUID) -> UUID:
-    """What a fee or interest is recorded under: transaction ids are unique across books, what they derive from needn't be."""
+    """The id a book records a fee or interest under."""
     return uuid.uuid5(derived, str(book_id))
 
 
@@ -171,6 +171,13 @@ select r.a, r.k, r.d, (select book_id from accounts where id = r.a) as book,
 """
 
 
+RECORDED = """
+select book_id, id, false as deleted from transactions where id = any(:i)
+ union all
+select book_id, transaction_id, true from transaction_history
+ where transaction_id = any(:bare) and book_id = any(:b) and action = 'deleted'"""
+
+
 @dataclass
 class _Read:
     """What the bills need from the database, read for all the accounts at once."""
@@ -179,12 +186,17 @@ class _Read:
     plans: dict[UUID, list]
     books: dict[UUID, UUID]                    # each account's
     recorded: set[tuple[UUID, UUID]]           # (book, transaction)
+    deleted: set[tuple[UUID, UUID]]            # the same, of bare derived ids
 
     def to_record(self, account_id: UUID, derived: UUID) -> UUID | None:
-        """The id to record it under, None once its book has it, under that id or the bare derived one."""
+        """The id to record it under, None once its book has it. A deleted bare id is offered again, so that restoring
+        the old record stays refused."""
         book = self.books[account_id]
         made = recorded_id(derived, book)
-        return None if (book, made) in self.recorded or (book, derived) in self.recorded else made
+        if (book, made) in self.recorded or (book, derived) in self.recorded:
+            return None
+        free = all(i != derived for _, i in self.recorded)
+        return derived if free and (book, derived) in self.deleted else made
 
 
 def _is_card(account) -> bool:
@@ -208,7 +220,7 @@ def _read(db: Session, accounts: list, today: date) -> _Read:
             before = _month_before(due, account.payment_due_day)
             ids += [fee_transaction_id(a), interest_transaction_id(a, due)]
             wanted += [(a, "in", before), (a, "spent", before)]
-    out = _Read({}, {}, {}, {}, set())
+    out = _Read({}, {}, {}, {}, set(), set())
     if not wanted:
         return out
     for r in db.execute(text(SUMS), dict(zip("akd", map(list, zip(*wanted))))):
@@ -223,9 +235,10 @@ def _read(db: Session, accounts: list, today: date) -> _Read:
             if p["fee"]:
                 ids += [installment_fee_transaction_id(p["fee_key"], n) for n in range(1, (p["months"] if p["fee_split"] else 1) + 1)]
     if ids:
-        ids += [recorded_id(i, book) for i in ids for book in set(out.books.values())]
-        out.recorded = {(r.book_id, r.id) for r in db.execute(
-            text("select book_id, id from transactions where id = any(:i)"), {"i": ids})}
+        books = set(out.books.values())
+        for r in db.execute(text(RECORDED), {"i": ids + [recorded_id(i, b) for i in ids for b in books], "bare": ids,
+                                             "b": list(books)}):
+            (out.deleted if r.deleted else out.recorded).add((r.book_id, r.id))
     return out
 
 
