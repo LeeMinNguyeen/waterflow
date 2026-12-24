@@ -24,12 +24,13 @@ import { useTheme } from '@mui/material/styles'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useSearchParams } from 'react-router'
+import { Link as RouterLink, useSearchParams } from 'react-router'
 import { DialogFooter } from '../components/DialogFooter'
 import { DraftCard } from '../components/DraftCard'
 import { useErrorText } from '../components/errors'
 import { PageHeader } from '../components/Page'
 import { currentLanguage } from '../i18n'
+import { useAi } from '../lib/ai'
 import { api, ApiError, send, stream, type AssistantChat, type AssistantMessage, type AssistantStatus, type AssistantTool, type Book } from '../lib/api'
 import { readLabel } from '../lib/assistantTools'
 import { useInvalidateBook } from '../lib/queries'
@@ -77,6 +78,8 @@ export function Assistant({ book }: { book: Book }) {
   const s = status.data
   const canAsk = !!s?.on && !!s.key && (!current || current.mine)
   const canEdit = book.role !== 'viewer'
+  const noProvider = useAi().data?.providers.length === 0
+  const notReady = chatId || shown || !s ? null : !s.on ? (book.role === 'owner' ? 'off' as const : null) : !s.key ? 'key' as const : null
 
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: 'end' })
@@ -178,17 +181,26 @@ export function Assistant({ book }: { book: Book }) {
               )}
             </Stack>
           )}
-          {s?.on && canEdit && (
+          {notReady && (
+            <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
+              <Typography variant="h2">{t(`assistant.${notReady}Title`, { book: book.name })}</Typography>
+              <Typography color="textSecondary">{t(notReady === 'key' && noProvider ? 'aiKey.noProvider' : `assistant.${notReady}Text`)}</Typography>
+              {!(notReady === 'key' && noProvider) && <Button variant="contained" component={RouterLink} to={`/books/${book.id}/settings/${notReady === 'off' ? 'book/ai' : 'you/ai-apps'}`}>
+                {t(`assistant.${notReady}Action`)}
+              </Button>}
+            </Stack>
+          )}
+          {!notReady && s?.on && canEdit && (
             <Box>
               <FormControlLabel label={t('assistant.autoSave')} control={
                 <Switch size="small" checked={s.auto_save} onChange={(e) => act(() => send('PUT', `${url}/auto-save`, { on: e.target.checked }))} />} />
               <Typography variant="caption" color="textSecondary" component="div">{t('assistant.autoSaveHint')}</Typography>
             </Box>
           )}
-          {s && !s.on && <Alert severity="info">{t('errors.ai_off')}</Alert>}
-          {s?.on && !s.key && <Alert severity="info">{t('errors.ai_no_key')}</Alert>}
+          {!notReady && s && !s.on && <Alert severity="info">{t('errors.ai_off')}</Alert>}
+          {!notReady && s?.on && !s.key && <Alert severity="info">{t('errors.ai_no_key')}</Alert>}
           {chat.error ? <Alert severity="error">{errorText(chat.error)}</Alert> : null}
-          {!chatId && !shown && <Typography color="textSecondary">{t('assistant.intro')}</Typography>}
+          {!notReady && !chatId && !shown && <Typography color="textSecondary">{t('assistant.intro')}</Typography>}
           <Stack spacing={2} sx={{ flex: 1 }} aria-live="polite">
             {messages.map((m) => (
               <Stack key={m.id} spacing={1}>
@@ -208,7 +220,7 @@ export function Assistant({ book }: { book: Book }) {
             )}
           </Stack>
           {error ? <Alert severity="error">{errorText(error)}</Alert> : null}
-          <Box component="form" onSubmit={ask} sx={{ position: 'sticky', bottom: { xs: 'calc(64px + env(safe-area-inset-bottom))', md: 0 }, bgcolor: 'background.default', py: 1 }}>
+          {!notReady && <Box component="form" onSubmit={ask} sx={{ position: 'sticky', bottom: { xs: 'calc(64px + env(safe-area-inset-bottom))', md: 0 }, bgcolor: 'background.default', py: 1 }}>
             <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end' }}>
               <TextField fullWidth multiline maxRows={6} size="small" value={text} disabled={!canAsk}
                 placeholder={t('assistant.ask')} slotProps={{ htmlInput: { 'aria-label': t('assistant.ask'), maxLength: 4000 } }}
@@ -224,7 +236,7 @@ export function Assistant({ book }: { book: Book }) {
             {s?.key === 'server' && (
               <Typography variant="caption" color="textSecondary" component="div">{t('assistant.used', { used: s.questions_used, limit: s.monthly_limit })}</Typography>
             )}
-          </Box>
+          </Box>}
           <Box ref={end} sx={{ scrollMarginBottom: { xs: 96, md: 0 } }} />
         </Stack>
         {wide && (

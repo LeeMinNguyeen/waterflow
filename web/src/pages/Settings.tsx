@@ -18,15 +18,14 @@ import { BookAssistant } from '../components/AssistantSwitch'
 import { BookAiApps, ServerAiApps } from '../components/McpSwitches'
 import { RefreshButton } from '../components/RefreshButton'
 import type { Book } from '../lib/api'
-import { useMcp } from '../lib/mcp'
 import { useMe } from '../lib/queries'
 import { Backups, Invites, Jobs, Restore, ServerSettings, Updates, Users } from './Admin'
 import { AdminUsage } from './AdminUsage'
-import { AiApps } from './AiApps'
+import { AiKeyAndApps } from './AiKeyAndApps'
 import { BookGeneral } from './BookSettings'
 import { Appearance, Devices, PrivacyOnServer, ProfileForm, Security, YourData } from './Profile'
 
-type Item = { path: string; label: string; content: ReactNode; hidden?: boolean }
+type Item = { path: string; label: string; content: ReactNode }
 type Group = { title: string; items: Item[] }
 
 // One menu for the user's, the open book's and the server's settings. Phones show the menu, then one page at a time;
@@ -37,7 +36,6 @@ export function Settings({ book }: { book?: Book }) {
   const desktop = useMediaQuery(theme.breakpoints.up('md'))
   const { group, page } = useParams()
   const me = useMe()
-  const aiApps = !!useMcp().data?.on
   if (!me.data) return null
   const { profile, id } = me.data
   const base = book ? `/books/${book.id}/settings` : '/settings'
@@ -45,21 +43,21 @@ export function Settings({ book }: { book?: Book }) {
     { title: t('settings.you'), items: [
       { path: 'you/profile', label: t('settings.profile'), content: <><ProfileForm profile={profile} /><Appearance /></> },
       { path: 'you/security', label: t('settings.security'), content: <><Security /><Devices profile={profile} /></> },
-      { path: 'you/ai-apps', label: t('mcp.title'), content: <AiApps />, hidden: !aiApps },
+      { path: 'you/ai-apps', label: t('settings.aiKeyApps'), content: <AiKeyAndApps bookId={book?.id} /> },
       { path: 'you/data', label: t('settings.data'), content: <><PrivacyOnServer /><YourData profile={profile} /></> },
     ] },
     ...(book ? [{ title: book.name, items: [
       { path: 'book/general', label: t('settings.general'), content: <BookGeneral book={book} /> },
       { path: 'book/members', label: t('members.title'), content: <BookMembers book={book} /> },
       { path: 'book/calendar', label: t('settings.calendar'), content: <CalendarLink book={book} /> },
-      ...(book.role === 'owner' ? [{ path: 'book/ai', label: t('settings.ai'), content: <><BookAssistant bookId={book.id} /><BookAiApps bookId={book.id} /></> }] : []),
+      ...(book.role === 'owner' ? [{ path: 'book/ai', label: t('settings.aiAccess'), content: <><BookAssistant bookId={book.id} /><BookAiApps bookId={book.id} /></> }] : []),
     ] }] : []),
     ...(profile.is_admin ? [{ title: t('settings.server'), items: [
       { path: 'server/general', label: t('settings.general'), content: <><ServerSettings /><Updates /></> },
       { path: 'server/people', label: t('settings.people'), content: <><Invites /><Users selfId={id} /></> },
       { path: 'server/maintenance', label: t('settings.maintenance'),
         content: <><Jobs timezone={profile.timezone} /><Backups timezone={profile.timezone} /><Restore /></> },
-      { path: 'server/ai', label: t('settings.ai'), content: <ServerAiApps /> },
+      { path: 'server/ai', label: t('settings.aiProviders'), content: <ServerAiApps /> },
       { path: 'server/usage', label: t('settings.usage'), content: <AdminUsage /> },
     ] }] : []),
   ]
@@ -125,7 +123,7 @@ function Menu({ groups, base, current }: { groups: Group[]; base: string; curren
           <Box>
             <Typography id={`${id}-${n}`} variant="body2" color="textSecondary" noWrap sx={{ px: current ? 1.25 : 0, mb: 0.5 }}>{g.title}</Typography>
             <List aria-labelledby={`${id}-${n}`} disablePadding>
-              {g.items.filter((i) => !i.hidden).map((i) => (
+              {g.items.map((i) => (
                 <ListItemButton key={i.path} component={RouterLink} to={`${base}/${i.path}`} selected={i.path === current}
                   sx={current
                     ? { minHeight: 36, py: 0, px: 1.25, borderRadius: '7px', color: 'text.secondary',

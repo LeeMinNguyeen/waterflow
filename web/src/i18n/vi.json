@@ -943,12 +943,17 @@
       "upcoming": "Sắp tới",
       "people": "Mọi người"
     },
-    "kept": "{{name}} còn giao dịch khác nên được giữ lại."
+    "kept": "{{name}} còn giao dịch khác nên được giữ lại.",
+    "offTitle": "Trợ lý đang tắt trong {{book}}",
+    "offText": "Bật lên để hỏi về tiền trong sổ này. Chỉ chủ sổ mới làm được.",
+    "offAction": "Bật trong Cài đặt",
+    "keyTitle": "Trợ lý cần một khóa",
+    "keyText": "Máy chủ này không có khóa riêng. Thêm khóa của bạn để bắt đầu hỏi.",
+    "keyAction": "Thêm khóa của bạn"
   },
   "mcp": {
     "title": "Ứng dụng AI",
     "intro": "Cho Claude, hoặc một AI bạn đang dùng, đọc sổ của bạn để bạn hỏi nó về tiền bạc.",
-    "connected": "Đã kết nối",
     "connectAnother": "Kết nối ứng dụng khác",
     "connect": "Kết nối ứng dụng",
     "step1": "Sao chép địa chỉ Waterflow của bạn.",
@@ -1000,10 +1005,12 @@
     "data": "Dữ liệu của bạn",
     "general": "Chung",
     "calendar": "Lịch",
-    "ai": "AI",
     "people": "Người dùng",
     "maintenance": "Bảo trì",
-    "usage": "Thống kê"
+    "usage": "Thống kê",
+    "aiKeyApps": "Khóa và ứng dụng AI",
+    "aiAccess": "Quyền dùng AI",
+    "aiProviders": "Nhà cung cấp AI"
   },
   "assistantSwitch": {
     "label": "Trợ lý",
@@ -1012,5 +1019,29 @@
     "warning": "Câu hỏi, các tin nhắn trước trong cuộc trò chuyện và những gì Trợ lý đọc trong sổ này để trả lời được gửi đến một nhà cung cấp AI: nhà cung cấp mà máy chủ này dùng, hoặc của riêng từng thành viên. Trong đó có thể có số tiền, số dư, tài khoản, danh mục, ngân sách, ngày, người nhận, ghi chú, tên người và khoản vay nợ, kể cả bản ghi của thành viên khác. Quy định của nhà cung cấp quyết định họ giữ dữ liệu bao lâu và có dùng để huấn luyện hay không.",
     "confirm": "Tôi hiểu những gì được gửi đi, của mọi thành viên trong sổ này.",
     "turnOn": "Bật Trợ lý"
+  },
+  "aiKey": {
+    "title": "Khóa cho Trợ lý",
+    "provider": "Nhà cung cấp",
+    "key": "Khóa",
+    "goesTo": "Được gửi đến {{host}}. Khóa sẽ không bao giờ hiện lại.",
+    "goesToOptional": "Được gửi đến {{host}}. Để trống nếu mô hình không cần khóa. Khóa sẽ không bao giờ hiện lại.",
+    "before": "Trước khi lưu khóa",
+    "sent": "Câu hỏi và các bản ghi cần để trả lời (số tiền, tài khoản, người nhận, ghi chú và tên mọi người, kể cả của thành viên khác) được gửi đến địa chỉ của nhà cung cấp này. Quy định của họ quyết định họ giữ gì và có dùng để huấn luyện hay không.",
+    "kept": "Máy chủ này lưu khóa ở dạng mã hóa. Người vận hành máy chủ vẫn có thể dùng nó. Hãy tạo một khóa chỉ dành cho Waterflow, có giới hạn chi tiêu.",
+    "confirm": "Tôi hiểu những gì được gửi đi và khóa được giữ thế nào.",
+    "save": "Lưu khóa",
+    "replace": "Thay khóa",
+    "remove": "Xóa",
+    "noProvider": "Trợ lý chưa sẵn sàng trên máy chủ này. Quản trị viên cần thêm một nhà cung cấp AI trước.",
+    "needed": "Máy chủ không có khóa riêng, nên Trợ lý cần khóa của bạn.",
+    "serverUsed": "Đang dùng khóa của máy chủ, nên bạn không cần khóa.",
+    "asked": "Bạn đã hỏi {{used}} trên {{limit}} câu trong tháng này.",
+    "limit": "Mỗi người được hỏi {{limit}} câu mỗi tháng.",
+    "unused": "Khóa của bạn vẫn được lưu, nhưng không dùng đến",
+    "own": "Khóa của bạn · {{host}}",
+    "unreadable": "Không đọc được khóa này nữa. Hãy nhập lại để tiếp tục dùng Trợ lý.",
+    "enterAgain": "Nhập lại khóa",
+    "serverUnreadable": "Không đọc được khóa của máy chủ nữa, nên Trợ lý đã ngừng. Quản trị viên cần lưu lại khóa."
   }
 }

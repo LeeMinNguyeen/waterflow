@@ -15,7 +15,7 @@ const server = (is_admin: boolean, mcpOn = true) => fakeApi({
   'GET /v1/books/b1/members': [],
 })
 const rows = (name: string) => within(screen.getByRole('list', { name })).getAllByRole('link').map((a) => a.textContent)
-const menu = async () => { await screen.findByRole('list', { name: 'You' }); await screen.findByRole('link', { name: 'AI apps' }) }
+const menu = async () => { await screen.findByRole('list', { name: 'You' }); await screen.findByRole('link', { name: 'AI key and apps' }) }
 
 describe('the settings menu', () => {
   afterEach(() => desktop(false))
@@ -24,16 +24,16 @@ describe('the settings menu', () => {
     server(true)
     await renderApp(<SettingsScreen />, { route: settingsAt() })
     await menu()
-    expect(rows('You')).toEqual(['Profile', 'Security', 'AI apps', 'Your data'])
-    expect(rows('Household')).toEqual(['General', 'Members', 'Calendar', 'AI'])
-    expect(rows('Server')).toEqual(['General', 'People', 'Maintenance', 'AI', 'Usage'])
+    expect(rows('You')).toEqual(['Profile', 'Security', 'AI key and apps', 'Your data'])
+    expect(rows('Household')).toEqual(['General', 'Members', 'Calendar', 'AI access'])
+    expect(rows('Server')).toEqual(['General', 'People', 'Maintenance', 'AI providers', 'Usage'])
   })
 
-  it('has no server pages or book AI page for a viewer who is not an admin, and no AI apps while the server has them off', async () => {
+  it('has no server pages or book AI page for a viewer who is not an admin, and keeps the key page while AI apps are off', async () => {
     server(false, false)
     await renderApp(<SettingsScreen book={{ ...testBook, role: 'viewer' }} />, { route: settingsAt() })
     await screen.findByRole('list', { name: 'You' })
-    expect(rows('You')).toEqual(['Profile', 'Security', 'Your data'])
+    expect(rows('You')).toEqual(['Profile', 'Security', 'AI key and apps', 'Your data'])
     expect(rows('Household')).toEqual(['General', 'Members', 'Calendar'])
     expect(screen.queryByRole('list', { name: 'Server' })).not.toBeInTheDocument()
   })
@@ -42,7 +42,7 @@ describe('the settings menu', () => {
     server(false, false)
     await renderApp(<SettingsScreen />, { route: settingsAt() })
     await screen.findByRole('list', { name: 'You' })
-    expect(rows('Household')).toEqual(['General', 'Members', 'Calendar', 'AI'])
+    expect(rows('Household')).toEqual(['General', 'Members', 'Calendar', 'AI access'])
   })
 
   it('opens one page on a phone, with a way back to the menu', async () => {

@@ -26,15 +26,15 @@ export function AiApps() {
   const mcp = useMcp()
   return (
     <Stack spacing={2} sx={{ maxWidth: 720 }}>
-      <Typography variant="body2" color="textSecondary">{t('mcp.intro')}</Typography>
+      {!mcp.data?.connections.length && <Typography variant="body2" color="textSecondary">{t('mcp.intro')}</Typography>}
       {mcp.isError && <Alert severity="error">{errorText(mcp.error)}</Alert>}
       {mcp.data && !mcp.data.on && <Alert severity="info">{t('errors.mcp_off')}</Alert>}
       {mcp.data?.on && (
         <>
           {mcp.data.connections.length > 0 && <Connected mcp={mcp.data} />}
-          {isPublicAddress(mcp.data.address)
-            ? <Connect address={mcp.data.address} another={mcp.data.connections.length > 0} />
-            : <Unreachable guide={mcp.data.guide_url} />}
+          {!isPublicAddress(mcp.data.address) ? <Unreachable guide={mcp.data.guide_url} />
+            : mcp.data.connections.length > 0 ? <Another address={mcp.data.address} />
+              : <Connect address={mcp.data.address} another={false} />}
         </>
       )}
     </Stack>
@@ -82,7 +82,7 @@ function Connected({ mcp }: { mcp: Mcp }) {
   }
 
   return (
-    <FormSection title={t('mcp.connected')}>
+    <FormSection title={t('mcp.title')}>
       <Box>
         {mcp.connections.map((c) => (
           <Stack key={c.id} direction="row" sx={{ flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 2, py: 1.5,
@@ -121,6 +121,13 @@ function Connected({ mcp }: { mcp: Mcp }) {
       </Dialog>
     </FormSection>
   )
+}
+
+function Another({ address }: { address: string }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  return open ? <Connect address={address} another />
+    : <Button variant="outlined" sx={{ alignSelf: 'start' }} onClick={() => setOpen(true)}>{t('mcp.connectAnother')}</Button>
 }
 
 function Step({ n, children }: { n: number; children: ReactNode }) {
