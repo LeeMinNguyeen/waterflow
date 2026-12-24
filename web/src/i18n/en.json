@@ -935,6 +935,7 @@
     },
     "read": {
       "totals": "Totals",
+      "monthly": "Month by month",
       "spending": "Spending by category",
       "payees": "Spending by payee",
       "transactions": "Transactions",
