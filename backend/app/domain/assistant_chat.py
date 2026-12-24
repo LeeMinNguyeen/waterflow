@@ -104,7 +104,7 @@ def _history(db, chat_id: UUID, before: UUID) -> tuple[list[dict], bool]:
     for r in rows[:HISTORY_MESSAGES]:
         if not r.content:
             continue
-        size += len(r.content) + (len(json.dumps(r.tools, ensure_ascii=False)) if r.tools else 0)
+        size += len(r.content) + sum(len(json.dumps(shallow(t["arguments"]), ensure_ascii=False)) for t in r.tools)
         if size > HISTORY_CHARS:
             break
         kept.append([*_earlier_calls(r.tools), {"role": r.role, "content": r.content}])
@@ -121,7 +121,7 @@ def _earlier_calls(tools: list) -> list[dict]:
             continue
         call_id = uuid.uuid4().hex[:9]       # the longest and shortest some providers take
         calls.append({"id": call_id, "type": "function",
-                      "function": {"name": t["name"], "arguments": json.dumps(t["arguments"], ensure_ascii=False)}})
+                      "function": {"name": t["name"], "arguments": json.dumps(shallow(t["arguments"]), ensure_ascii=False)}})
         result = ({"drafted": t["drafted"]} if "drafted" in t else
                   {"note": "The result isn't kept. Call the tool again for any figure not written in this chat."})
         results.append({"role": "tool", "tool_call_id": call_id, "content": json.dumps(result)})
@@ -170,6 +170,15 @@ def _clean(value: str) -> str:
     return value.encode("utf-8", "replace").decode().replace("\x00", "")
 
 
+def shallow(arguments: dict) -> dict:
+    """{} for arguments nested so deeply that an answer holding them couldn't be sent back."""
+    try:
+        written = json.dumps(arguments)
+    except (ValueError, RecursionError):
+        return {}
+    return arguments if written.count("{") + written.count("[") <= 100 else {}
+
+
 def _used(name: str, arguments: str) -> dict:
     """A tool call as kept with the answer, for the app to say what was read."""
     try:
@@ -179,7 +188,7 @@ def _used(name: str, arguments: str) -> dict:
         given = {}
     if not isinstance(given, dict) or "\\u0000" in json.dumps(given):
         given = {}
-    return {"name": _clean(name)[:50], "arguments": given}
+    return {"name": _clean(name)[:50], "arguments": shallow(given)}
 
 
 def _ask(turn: Turn, messages: list, offer_tools: bool, deadline: float, said: list, tokens: dict, emit) -> list[dict]:

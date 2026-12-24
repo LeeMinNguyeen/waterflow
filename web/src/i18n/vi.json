@@ -236,6 +236,7 @@
     "invalid_code": "Mã sai hoặc đã hết hạn. Hãy thử mã mới.",
     "code_required": "Nhập mã từ ứng dụng xác thực.",
     "rate_limited": "Thử quá nhiều lần. Vui lòng đợi vài phút rồi thử lại.",
+    "request_too_large": "Dữ liệu gửi lên quá lớn.",
     "invite_invalid": "Mã mời sai, đã dùng, đã thu hồi hoặc hết hạn. Hãy xin quản trị viên mã mới.",
     "invite_required": "Máy chủ này chỉ nhận tài khoản mới qua lời mời.",
     "setup_invalid": "Sai mã thiết lập, hoặc máy chủ đã được thiết lập.",

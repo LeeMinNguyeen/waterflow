@@ -236,6 +236,7 @@
     "invalid_code": "That code is wrong or expired. Try a new one.",
     "code_required": "Enter the code from your authenticator app.",
     "rate_limited": "Too many attempts. Please wait a few minutes and try again.",
+    "request_too_large": "That’s too much to send at once.",
     "invite_invalid": "This invite code is wrong, used, revoked or expired. Ask the admin for a new one.",
     "invite_required": "This server takes new accounts by invite only.",
     "setup_invalid": "Wrong setup code, or this server is already set up.",

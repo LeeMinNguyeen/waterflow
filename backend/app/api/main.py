@@ -59,8 +59,38 @@ app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6,
 
 # Uploads refused by size before FastAPI reads the whole body (to disk, for a file), which it does before any check of
 # who's asking. OAUTH needs no account, and the token route takes a form, which would accept a file.
+MAX_BODY = 2**20
 RESTORES = {"/v1/admin/restore", "/v1/setup/restore"}
 OAUTH = {"/v1/oauth/token": "application/x-www-form-urlencoded", "/v1/oauth/register": "application/json"}
+
+
+class BodyLimit:
+    """No body is read past MAX_BODY, counted as it arrives: FastAPI holds a whole one in memory before it checks who's
+    asking. Restores have their own limit below."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or (scope["method"] == "POST" and scope["path"] in RESTORES):
+            return await self.app(scope, receive, send)
+        read, size, more = [], 0, True
+        while more:
+            message = await receive()
+            read.append(message)
+            size += len(message.get("body", b""))
+            if size > MAX_BODY:
+                refusal = JSONResponse({"detail": "request_too_large"}, status_code=413)
+                return await refusal(scope, receive, send)
+            more = message.get("more_body", False)
+
+        async def again():
+            return read.pop(0) if read else await receive()
+
+        await self.app(scope, again, send)
+
+
+app.add_middleware(BodyLimit)
 
 
 @app.middleware("http")

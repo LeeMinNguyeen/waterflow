@@ -193,6 +193,9 @@ function Row({ change, book, accounts, state, error, stale, direct, busy, onSave
       gridTemplateColumns: { xs: 'minmax(0, 1fr) auto', md: 'minmax(0, 1fr) auto minmax(180px, auto)' } }}>
       <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
         <Typography>{name}</Typography>
+        {now.note && (
+          <Typography variant="body2" color="textSecondary" sx={{ whiteSpace: 'pre-wrap' }}>{t('assistant.field.note')}: {now.note}</Typography>
+        )}
         {state === 'saved' ? (
           <Typography variant="body2" color="textSecondary" role="status">
             {t('dash.aiSaved')}
