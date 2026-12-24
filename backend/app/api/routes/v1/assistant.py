@@ -75,10 +75,10 @@ class ChatWithMessages(Chat):
     messages: list[Message]
 
 
-CHAT = ("select id, title, shared, user_id = current_app_user() as mine, created_at, last_message_at,"
-        " (select coalesce(p.display_name, p.name) from book_people p"
-        "   where p.book_id = c.book_id and p.user_id = c.user_id) as author"
-        " from ai_chats c where book_id = :b")
+CHAT = ("select c.id, c.title, c.shared, c.user_id = current_app_user() as mine, c.created_at, c.last_message_at,"
+        " coalesce(p.display_name, p.name) as author"
+        " from ai_chats c left join book_people p on p.book_id = c.book_id and p.user_id = c.user_id"
+        " where c.book_id = :b")
 
 
 LIVE = """
@@ -99,7 +99,7 @@ def _status(db: Session, book_id: UUID) -> Status:
 
 
 def _chat(db: Session, book_id: UUID, chat_id: UUID) -> Chat:
-    row = db.execute(text(CHAT + " and id = :c"), {"b": book_id, "c": chat_id}).mappings().first()
+    row = db.execute(text(CHAT + " and c.id = :c"), {"b": book_id, "c": chat_id}).mappings().first()
     if row is None:
         raise HTTPException(404, "not_found")
     return Chat(**row)
@@ -147,7 +147,7 @@ def auto_save(book_id: UUID, body: AutoSave, db: Session = Depends(get_db)) -> R
 @router.get("/chats")
 def chats(book_id: UUID, db: Session = Depends(get_db)) -> list[Chat]:
     get_book(db, book_id)
-    rows = db.execute(text(CHAT + " order by last_message_at desc, id"), {"b": book_id}).mappings()
+    rows = db.execute(text(CHAT + " order by c.last_message_at desc, c.id"), {"b": book_id}).mappings()
     return [Chat(**r) for r in rows]
 
 

@@ -76,7 +76,7 @@ export function Assistant({ book }: { book: Book }) {
     // A question with no answer yet was asked elsewhere, or before this page was opened again.
     refetchInterval: (q) => {
       const last = q.state.data?.messages.at(-1)
-      return last?.role === 'user' && Date.now() - Date.parse(last.created_at) < ANSWER_MS ? 3_000 : false
+      return last?.role === 'user' && Date.now() - Date.parse(last.created_at) < ANSWER_MS ? 3_000 : 60_000
     },
   })
   // Stopped being shared, or deleted, while it was open.
@@ -88,7 +88,9 @@ export function Assistant({ book }: { book: Book }) {
   const last = messages.at(-1)
   if (shown && last?.role === 'user' && last.content === shown.question) messages = messages.slice(0, -1)
   const s = status.data
-  const canAsk = !!s?.on && !!s.key && !gone && !theirs
+  // Whose chat this is isn't known until it has loaded.
+  const unknown = !!chatId && !current && !shown
+  const canAsk = !!s?.on && !!s.key && !gone && !theirs && !unknown
   const canEdit = book.role !== 'viewer'
   const noProvider = useAi().data?.providers.length === 0
   const notReady = chatId || shown || !s ? null : !s.on ? (book.role === 'owner' ? 'off' as const : null) : !s.key ? 'key' as const : null
@@ -219,7 +221,7 @@ export function Assistant({ book }: { book: Book }) {
               </Button>}
             </Stack>
           )}
-          {!notReady && s?.on && canEdit && !theirs && (
+          {!notReady && s?.on && canEdit && !theirs && !unknown && (
             <Box>
               <FormControlLabel label={t('assistant.autoSave')} control={
                 <Switch size="small" checked={s.auto_save} onChange={(e) => act(() => send('PUT', `${url}/auto-save`, { on: e.target.checked }))} />} />
@@ -250,7 +252,7 @@ export function Assistant({ book }: { book: Book }) {
           </Stack>
           {error ? <Alert severity="error">{errorText(error)}</Alert> : null}
           {theirs && <Typography color="textSecondary" variant="body2">{t('assistant.onlyAuthor', { name: theirs.author })}</Typography>}
-          {!notReady && !theirs && !gone && <Box component="form" onSubmit={ask} sx={{ position: 'sticky', bottom: { xs: 'calc(64px + env(safe-area-inset-bottom))', md: 0 }, bgcolor: 'background.default', py: 1 }}>
+          {!notReady && !theirs && !gone && !unknown && <Box component="form" onSubmit={ask} sx={{ position: 'sticky', bottom: { xs: 'calc(64px + env(safe-area-inset-bottom))', md: 0 }, bgcolor: 'background.default', py: 1 }}>
             <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end' }}>
               <TextField fullWidth multiline maxRows={6} size="small" value={text} disabled={!canAsk}
                 placeholder={t('assistant.ask')} slotProps={{ htmlInput: { 'aria-label': t('assistant.ask'), maxLength: 4000 } }}
