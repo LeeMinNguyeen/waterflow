@@ -30,6 +30,7 @@ import { DraftCard } from '../components/DraftCard'
 import { useErrorText } from '../components/errors'
 import { PageHeader } from '../components/Page'
 import { currentLanguage } from '../i18n'
+import { useAi } from '../lib/ai'
 import { api, ApiError, send, stream, type AssistantChat, type AssistantMessage, type AssistantStatus, type AssistantTool, type Book } from '../lib/api'
 import { readLabel } from '../lib/assistantTools'
 import { useInvalidateBook } from '../lib/queries'
@@ -77,6 +78,7 @@ export function Assistant({ book }: { book: Book }) {
   const s = status.data
   const canAsk = !!s?.on && !!s.key && (!current || current.mine)
   const canEdit = book.role !== 'viewer'
+  const noProvider = useAi().data?.providers.length === 0
   const notReady = chatId || shown || !s ? null : !s.on ? (book.role === 'owner' ? 'off' as const : null) : !s.key ? 'key' as const : null
 
   useEffect(() => {
@@ -182,10 +184,10 @@ export function Assistant({ book }: { book: Book }) {
           {notReady && (
             <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
               <Typography variant="h2">{t(`assistant.${notReady}Title`, { book: book.name })}</Typography>
-              <Typography color="textSecondary">{t(`assistant.${notReady}Text`)}</Typography>
-              <Button variant="contained" component={RouterLink} to={`/books/${book.id}/settings/${notReady === 'off' ? 'book/ai' : 'you/ai-apps'}`}>
+              <Typography color="textSecondary">{t(notReady === 'key' && noProvider ? 'aiKey.noProvider' : `assistant.${notReady}Text`)}</Typography>
+              {!(notReady === 'key' && noProvider) && <Button variant="contained" component={RouterLink} to={`/books/${book.id}/settings/${notReady === 'off' ? 'book/ai' : 'you/ai-apps'}`}>
                 {t(`assistant.${notReady}Action`)}
-              </Button>
+              </Button>}
             </Stack>
           )}
           {!notReady && s?.on && canEdit && (

@@ -48,6 +48,27 @@ describe('AI key and apps', () => {
     expect(screen.getByLabelText('Key')).toBeInTheDocument()
   })
 
+  it('never carries a typed key and its tick to another provider', async () => {
+    const local = { id: 'a', name: 'Another', base_url: 'https://other.example/v1', model: 'm' }
+    let providers = [openai]
+    fakeApi({ ...off, 'GET /v1/ai': () => ai({ providers }) })
+    await renderApp(<AiKeyAndApps />)
+    await userEvent.type(await screen.findByLabelText('Key'), 'sk-test')
+    await userEvent.click(screen.getByRole('checkbox'))
+    providers = [local]
+    window.dispatchEvent(new Event('visibilitychange'))
+    expect(await screen.findByText(/Goes to other.example/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Key')).toHaveValue('')
+    expect(screen.getByRole('checkbox')).not.toBeChecked()
+  })
+
+  it('warns when the server’s key can’t be read', async () => {
+    const server = { provider_id: 'p', has_key: true, usable: false, monthly_limit: 100 }
+    fakeApi({ ...off, 'GET /v1/ai': ai({ server }) })
+    await renderApp(<AiKeyAndApps />)
+    expect(await screen.findByText(/An admin needs to save it again/)).toBeInTheDocument()
+  })
+
   it('says when no provider has been added', async () => {
     fakeApi({ ...off, 'GET /v1/ai': ai({ providers: [] }) })
     await renderApp(<AiKeyAndApps />)

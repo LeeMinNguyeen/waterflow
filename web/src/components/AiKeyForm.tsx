@@ -26,10 +26,14 @@ type Props = {
 export function AiKeyForm({ providers, initial, confirmText, optional, onSave, onCancel }: Props) {
   const { t } = useTranslation()
   const errorText = useErrorText()
-  const [chosen, setChosen] = useState(initial)
+  const [chosen, setChosen] = useState(initial ?? providers[0].id)
   const provider = providers.find((p) => p.id === chosen) ?? providers[0]
-  const [key, setKey] = useState('')
-  const [understood, setUnderstood] = useState(false)
+  // The key and the tick belong to one provider: the list can change under the form, and a key must not move with it.
+  const [typed, setTyped] = useState({ for: provider.id, key: '' })
+  const [ticked, setTicked] = useState<string | null>(null)
+  const key = typed.for === provider.id ? typed.key : ''
+  const understood = ticked === provider.id
+  const setKey = (value: string) => setTyped({ for: provider.id, key: value })
   const [state, setState] = useState<{ error?: unknown; busy?: boolean }>({})
   const ready = understood && (optional || !!key.trim())
 
@@ -49,18 +53,18 @@ export function AiKeyForm({ providers, initial, confirmText, optional, onSave, o
   return (
     <Stack component="form" spacing={2} onSubmit={submit} sx={{ maxWidth: 480 }}>
       <TextField select size="small" label={t('aiKey.provider')} value={provider.id}
-        onChange={(e) => { setChosen(e.target.value); setUnderstood(false) }}>
+        onChange={(e) => { setChosen(e.target.value); setTicked(null); setTyped({ for: e.target.value, key: '' }) }}>
         {providers.map((p) => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
       </TextField>
       <TextField size="small" type="password" label={t('aiKey.key')} value={key} onChange={(e) => setKey(e.target.value)}
         helperText={t(optional ? 'aiKey.goesToOptional' : 'aiKey.goesTo', { host: host(provider.base_url) })}
-        slotProps={{ htmlInput: { autoComplete: 'off', maxLength: 500 } }} />
+        slotProps={{ htmlInput: { autoComplete: 'new-password', maxLength: 500 } }} />
       <Box>
         <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>{t('aiKey.before')}</Typography>
         <Typography variant="body2">{t('aiKey.sent')}</Typography>
         <Typography variant="body2" sx={{ mt: 1 }}>{t('aiKey.kept')}</Typography>
       </Box>
-      <FormControlLabel control={<Checkbox checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />}
+      <FormControlLabel control={<Checkbox checked={understood} onChange={(e) => setTicked(e.target.checked ? provider.id : null)} />}
         label={<Typography variant="body2">{confirmText}</Typography>} />
       {state.error ? <Alert severity="error">{errorText(state.error)}</Alert> : null}
       <Button type="submit" variant="contained" loading={state.busy} disabled={!ready} sx={primary}>{t('aiKey.save')}</Button>

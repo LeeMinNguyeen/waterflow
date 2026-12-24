@@ -1041,6 +1041,7 @@
     "unused": "Your own key is still saved, but not used",
     "own": "Your own key · {{host}}",
     "unreadable": "This key can’t be read any more. Enter it again to keep using the Assistant.",
-    "enterAgain": "Enter the key again"
+    "enterAgain": "Enter the key again",
+    "serverUnreadable": "The server’s key can’t be read any more, so the Assistant has stopped. An admin needs to save it again."
   }
 }

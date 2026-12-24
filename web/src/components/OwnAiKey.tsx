@@ -28,6 +28,7 @@ export function OwnAiKey({ bookId }: { bookId?: string }) {
     setState({ busy: true })
     try {
       await send('DELETE', '/v1/ai/key')
+      setReplacing(false)
       await changed()
       setState({})
     } catch (error) {
@@ -58,7 +59,8 @@ export function OwnAiKey({ bookId }: { bookId?: string }) {
   else if (server) {
     body = (
       <>
-        <Typography variant="body2">{t('aiKey.serverUsed')}</Typography>
+        {server.usable ? <Typography variant="body2">{t('aiKey.serverUsed')}</Typography>
+          : <Alert severity="warning">{t('aiKey.serverUnreadable')}</Alert>}
         {bookId ? <Asked bookId={bookId} /> : <Typography variant="body2" color="textSecondary">{t('aiKey.limit', { limit: monthly_limit })}</Typography>}
         {provider && saved(provider, t('aiKey.unused'))}
       </>

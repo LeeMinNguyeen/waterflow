@@ -1041,6 +1041,7 @@
     "unused": "Khóa của bạn vẫn được lưu, nhưng không dùng đến",
     "own": "Khóa của bạn · {{host}}",
     "unreadable": "Không đọc được khóa này nữa. Hãy nhập lại để tiếp tục dùng Trợ lý.",
-    "enterAgain": "Nhập lại khóa"
+    "enterAgain": "Nhập lại khóa",
+    "serverUnreadable": "Không đọc được khóa của máy chủ nữa, nên Trợ lý đã ngừng. Quản trị viên cần lưu lại khóa."
   }
 }
