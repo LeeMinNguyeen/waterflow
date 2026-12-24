@@ -31,6 +31,7 @@ LIABILITIES = ("credit_card", "loan", "other_liability")
 
 
 class Transaction(Arguments):
+    blank_clears = False
     type: Literal["expense", "income", "refund"]
     amount: Amount
     account: Words = Field(description="The account it was paid from (income: paid into), named as the user wrote it")
@@ -94,6 +95,7 @@ def _category(book: Book, a: Transaction) -> tuple[list[dict], str | None, str |
     if found := book.category_like(a.new_category, kind):
         return [], str(found.id), found.name
     under = a.new_category_under and book.category(a.new_category_under, kind)
+    book.category_name_is_free(a.new_category, under and under.id)
     made = book.new_category_id(a.new_category, kind, under and under.id)
     body = {"id": made, "name": a.new_category, "kind": kind, "parent_id": under and str(under.id)}
     shows = {"name": a.new_category, "under": under and under.name, "kind": kind}

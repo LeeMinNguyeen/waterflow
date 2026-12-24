@@ -26,11 +26,11 @@ export function useDraftValue() {
 
 export type Shows = Record<string, string | undefined>
 
-// What a waiting change is about. A loan's new person and a new account's opening balance are told by the other step.
 export function newCategory(t: TFunction, { name, under }: Shows) {
   return t(under ? 'assistant.newCategoryUnder' : 'assistant.newCategory', { name, under })
 }
 
+// What a waiting change is about. A loan's new person and a new account's opening balance are told by the other step.
 export function readChange(change: McpChange) {
   const steps = change.steps.map((s, i) => {
     const edit = 'now' in s && s.now ? s : null

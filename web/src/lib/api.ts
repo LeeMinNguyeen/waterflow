@@ -200,7 +200,7 @@ export type AssistantDraft = {
   saved_at: string | null
   auto: boolean
   steps: AssistantStep[]
-  records: { type: 'transaction' | 'account' | 'contact' | 'category' | 'category'; id: string; gone: boolean }[]
+  records: { type: 'transaction' | 'account' | 'contact' | 'category'; id: string; gone: boolean }[]
 }
 export type AssistantMessage = {
   id: string; role: 'user' | 'assistant'; content: string; tools: AssistantTool[]; error: string | null; created_at: string

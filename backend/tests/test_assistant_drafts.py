@@ -110,6 +110,26 @@ def test_a_new_category_is_drafted_with_its_record_and_saved_once(client, book):
         assert [s["create"] for s in again] == ["transaction"] and again[0]["body"]["category_id"] == steps[0]["body"]["id"]
 
 
+def test_blank_category_fields_count_as_left_out(book):
+    _, steps = draft(*book, "draft_transaction", type="expense", amount="5", account="Cash", category="",
+                     new_category="", new_category_under="")
+    assert [s["create"] for s in steps] == ["transaction"]
+
+
+def test_a_new_category_never_takes_a_name_that_could_not_be_saved(client, book):
+    u, bid = book
+    made = str(uuid.uuid4())
+    path = f"/v1/books/{bid}/categories"
+    client.post(path, headers=auth(u), json={"id": made, "name": "Bò", "kind": "expense"})
+    _, butter = draft(u, bid, "draft_transaction", type="expense", amount="5", account="Cash", new_category="Bơ")
+    assert [s["create"] for s in butter] == ["category", "transaction"]
+    answer, steps = draft(u, bid, "draft_transaction", type="income", amount="5", account="Cash", new_category="Bò")
+    assert steps == [] and "another type" in answer["error"]
+    assert client.patch(f"{path}/{made}", headers=auth(u), json={"version": 1, "archived": True}).status_code == 200
+    answer, steps = draft(u, bid, "draft_transaction", type="expense", amount="5", account="Cash", new_category="bò")
+    assert steps == [] and "archived" in answer["error"]
+
+
 @pytest.mark.parametrize("arguments, says", [
     ({"new_category": "Pets", "new_category_under": "Nowhere"}, "there is no expense category"),
     ({"new_category": "Pets", "category": "Food"}, "not both"),

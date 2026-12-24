@@ -3,7 +3,7 @@ import unicodedata
 import uuid
 from datetime import date
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, ClassVar
 from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -48,14 +48,15 @@ class Refused(Exception):
 
 class Arguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    blank_clears: ClassVar[bool] = True
 
     @model_validator(mode="before")
     @classmethod
     def blank_is_left_out(cls, given):
-        """Small models send "" for what they mean to leave out. In a new_ field it clears, so it stays."""
+        """Small models send "" for what they mean to leave out. In an edit's new_ field it clears, so it stays."""
         if not isinstance(given, dict):
             return given
-        return {k: v for k, v in given.items() if v != "" or k.startswith("new_")}
+        return {k: v for k, v in given.items() if v != "" or cls.blank_clears and k.startswith("new_")}
 
 
 class Book:
@@ -103,13 +104,23 @@ class Book:
     def category_like(self, name: str, kind: str):
         """The one category a new one of this name would double, or None."""
         rows = self.categories(kind)
-        for same in (_same, _bare):
+        # Accents tell Vietnamese words apart ("Bò", "Bơ"), so they are ignored only in a name written without any.
+        for same in (_same, _bare) if _bare(name) == _same(name) else (_same,):
             found = [r for r in rows if same(name) in (same(r.name), same(r.short))]
             if found:
                 if len(found) > 1:
                     raise Refused(f"several categories match {name!r}; say which: {', '.join(r.name for r in found)}")
                 return found[0]
         return None
+
+    def category_name_is_free(self, name: str, parent_id: UUID | None) -> None:
+        """A name is unique under its parent across kinds and archived categories."""
+        rows = self.rows("select name, archived_at from categories where book_id = :b"
+                         " and parent_id is not distinct from :p", p=parent_id)
+        for r in rows:
+            if _same(r.name) == _same(name):
+                raise Refused(f"the category {r.name!r} is archived: the user can unarchive it, or use another"
+                              if r.archived_at else f"{r.name!r} is a category for another type: use another name")
 
     def new_category_id(self, name: str, kind: str, parent_id: UUID | None) -> str:
         """The same for every draft of one new category, so saving them all makes it once."""
