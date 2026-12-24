@@ -173,7 +173,7 @@ describe('Assistant', () => {
 
   it('says why nothing can be asked', async () => {
     fakeApi(routes({ [`GET ${base}`]: { ...status, on: false } }))
-    await renderApp(<Assistant book={book} />)
+    await renderApp(<Assistant book={book} />, { route: '/?chat=c1' })
     expect(await screen.findByText('The Assistant is off in this book.')).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Ask about this book' })).toBeDisabled()
   })
@@ -200,5 +200,16 @@ describe('Assistant', () => {
     fakeApi(routes({ [`GET ${base}/chats/c1`]: reply([draft()]) }))
     await renderApp(<Assistant book={book} />, { route: '/?chat=c1' })
     expect(await screen.findByRole('group', { name: 'Expense •••• VND' })).toBeInTheDocument()
+  })
+
+  it('sends the owner to turn it on, and anyone without a key to add one', async () => {
+    fakeApi(routes({ [`GET ${base}`]: { ...status, on: false } }))
+    const { unmount } = await renderApp(<Assistant book={book} />)
+    expect(await screen.findByRole('link', { name: 'Turn it on in Settings' })).toHaveAttribute('href', '/books/b/settings/book/ai')
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    unmount()
+    fakeApi(routes({ [`GET ${base}`]: { ...status, key: null } }))
+    await renderApp(<Assistant book={book} />)
+    expect(await screen.findByRole('link', { name: 'Add your key' })).toHaveAttribute('href', '/books/b/settings/you/ai-apps')
   })
 })
