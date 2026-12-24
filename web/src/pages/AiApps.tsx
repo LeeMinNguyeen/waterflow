@@ -18,7 +18,7 @@ import { useErrorText } from '../components/errors'
 import { McpAbilities, McpBookChecks } from '../components/McpParts'
 import { FormSection, PageHeader } from '../components/Page'
 import { currentLanguage } from '../i18n'
-import { send, type Mcp, type McpConnection } from '../lib/api'
+import { ApiError, send, type Mcp, type McpConnection } from '../lib/api'
 import { copyText } from '../lib/clipboard'
 import { isPublicAddress, mcpKey, useMcp } from '../lib/mcp'
 import { useToast } from '../lib/toast'
@@ -66,18 +66,25 @@ function Connected({ mcp }: { mcp: Mcp }) {
   const [state, setState] = useState<{ error?: unknown; busy?: boolean }>({})
   const names = new Map(mcp.books.map((b) => [b.id, b.name]))
   const list = new Intl.ListFormat(currentLanguage())
+  // Only what can still be read: a book turned off while the dialog is open is dropped.
+  const ticked = mcp.books.filter((b) => b.allowed && changing?.books.includes(b.id)).map((b) => b.id)
 
   async function run(call: () => Promise<unknown>) {
     setState({ busy: true })
     try {
       await call()
+      await qc.invalidateQueries({ queryKey: mcpKey })
       setChanging(null)
       setState({})
     } catch (error) {
+      await qc.invalidateQueries({ queryKey: mcpKey })
       setState({ error })
     }
-    await qc.invalidateQueries({ queryKey: mcpKey })
   }
+  // Gone already (disconnected in another tab) is what was asked for.
+  const disconnect = (id: string) => send('DELETE', `/v1/me/mcp/connections/${id}`).catch((e) => {
+    if (!(e instanceof ApiError && e.status === 404)) throw e
+  })
   const reads = (c: McpConnection) => {
     const books = c.books.flatMap((id) => names.get(id) ?? [])
     return books.length ? t('mcp.readsBooks', { books: list.format(books) }) : t('mcp.readsNone')
@@ -98,7 +105,7 @@ function Connected({ mcp }: { mcp: Mcp }) {
             </Box>
             <Stack direction="row" spacing={1}>
               <Button sx={{ color: 'primary.main' }} onClick={() => { setState({}); setChanging({ id: c.id, books: c.books }) }}>{t('mcp.changeBooks')}</Button>
-              <Button color="error" disabled={state.busy} onClick={() => run(() => send('DELETE', `/v1/me/mcp/connections/${c.id}`))}>
+              <Button color="error" disabled={state.busy} onClick={() => run(() => disconnect(c.id))}>
                 {t('mcp.disconnect')}
               </Button>
             </Stack>
@@ -110,13 +117,13 @@ function Connected({ mcp }: { mcp: Mcp }) {
       <Dialog open={!!changing} onClose={() => setChanging(null)} fullWidth maxWidth="xs">
         <DialogTitle>{t('mcp.changeBooks')}</DialogTitle>
         <DialogContent>
-          {changing && <McpBookChecks books={mcp.books} chosen={changing.books} onChange={(books) => setChanging({ ...changing, books })} />}
+          {changing && <McpBookChecks books={mcp.books} chosen={ticked} onChange={(books) => setChanging({ ...changing, books })} />}
           {state.error ? <Alert severity="error">{errorText(state.error)}</Alert> : null}
         </DialogContent>
         <DialogFooter>
           <Button onClick={() => setChanging(null)}>{t('common.cancel')}</Button>
-          <Button variant="contained" loading={state.busy} disabled={!changing?.books.length}
-            onClick={() => changing && run(() => send('PUT', `/v1/me/mcp/connections/${changing.id}`, { books: changing.books }))}>
+          <Button variant="contained" loading={state.busy} disabled={!ticked.length}
+            onClick={() => changing && run(() => send('PUT', `/v1/me/mcp/connections/${changing.id}`, { books: ticked }))}>
             {t('profile.save')}
           </Button>
         </DialogFooter>

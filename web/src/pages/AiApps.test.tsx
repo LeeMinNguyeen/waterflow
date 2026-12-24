@@ -39,6 +39,24 @@ describe('AI apps', () => {
     await waitFor(() => expect(api.writes()[1].method).toBe('DELETE'))
   })
 
+  it('drops a book that was turned off from what it saves', async () => {
+    const off = [books[0], { ...books[1], allowed: false }]
+    const api = fakeApi({ 'GET /v1/me/mcp': mcp({ books: off, connections: [connection] }), 'PUT /v1/me/mcp/connections/k': undefined,
+      'DELETE /v1/me/mcp/connections/k': new Response('{"detail":"not_found"}', { status: 404 }) })
+    await renderApp(<AiApps />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Change books' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.writes()[0].body).toEqual({ books: ['a'] }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }))
+    await waitFor(() => expect(api.writes()).toHaveLength(2))
+    expect(screen.queryByText('Not found.')).not.toBeInTheDocument()
+  })
+
+  it('counts a public name that starts like a home number as public', () => {
+    expect(isPublicAddress('https://10.example.com')).toBe(true)
+  })
+
   it.each(['http://money.example.com', 'https://localhost', 'https://nas.local', 'https://10.0.0.2', 'https://172.20.1.1', 'https://100.80.0.1', 'https://[::1]'])(
     'counts %s as a home address', (address) => expect(isPublicAddress(address)).toBe(false))
 })
