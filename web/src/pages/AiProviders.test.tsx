@@ -34,6 +34,18 @@ describe('AI providers', () => {
       ['/v1/admin/ai/providers/p/key', { key: 'sk-1', confirmed: true }]]))
   })
 
+  it('drops the typed key when the address changes', async () => {
+    fakeApi(routes({ 'GET /v1/ai': ai([]) }))
+    await renderApp(<AiProviders />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Add provider' }))
+    await click('OpenAI')
+    await userEvent.type(screen.getByLabelText('Server’s key (optional)'), 'sk-openai')
+    await userEvent.click(screen.getByRole('checkbox'))
+    await click('Groq')
+    expect(screen.getByLabelText('Server’s key (optional)')).toHaveValue('')
+    expect(screen.getByRole('checkbox')).not.toBeChecked()
+  })
+
   it('takes typed names when there is no list, and saves no key without the tick', async () => {
     const api = fakeApi(routes({ 'GET /v1/ai': ai([]), 'POST /v1/admin/ai/models': { models: [], problem: 'ai_no_list' },
       'POST /v1/admin/ai/providers': openai }))
@@ -66,7 +78,7 @@ describe('AI providers', () => {
     await renderApp(<AiProviders />)
     await userEvent.click(await screen.findByRole('button', { name: 'Manage' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Test n' }))
-    expect(await screen.findByText(/none saved for this provider/)).toBeInTheDocument()
+    expect(await screen.findByText(/which may be why/)).toBeInTheDocument()
   })
 
   it('saves and removes a provider’s server key', async () => {

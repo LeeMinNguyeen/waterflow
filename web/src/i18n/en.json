@@ -1129,6 +1129,7 @@
     "limit": "Monthly limit",
     "limitLabel": "Questions per person each month",
     "limitHint": "Counts questions that use a server’s key, from 0 to 100,000. 0 allows none. Questions on someone’s own key don’t count.",
+    "testMaybeNoKey": "The provider had a problem. The server has no key saved for it, which may be why.",
     "testNoKey": "It asked for a key, and the server has none saved for this provider.",
     "nameTaken": "Another provider has that name.",
     "manage": "Manage",

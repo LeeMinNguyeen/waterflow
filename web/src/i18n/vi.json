@@ -1129,6 +1129,7 @@
     "limit": "Giới hạn hằng tháng",
     "limitLabel": "Số câu hỏi mỗi người mỗi tháng",
     "limitHint": "Tính các câu hỏi dùng khóa của máy chủ, từ 0 đến 100.000. Số 0 là không cho hỏi. Câu hỏi dùng khóa riêng không tính.",
+    "testMaybeNoKey": "Nhà cung cấp gặp lỗi. Máy chủ chưa lưu khóa cho nhà cung cấp này, có thể đó là lý do.",
     "testNoKey": "Nhà cung cấp đòi khóa, nhưng máy chủ chưa lưu khóa cho nhà cung cấp này.",
     "nameTaken": "Đã có nhà cung cấp mang tên này.",
     "manage": "Quản lý",

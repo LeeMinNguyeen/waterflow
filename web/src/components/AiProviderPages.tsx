@@ -94,12 +94,12 @@ export function AddProvider({ onBack, onAdded }: { onBack: () => void; onAdded: 
           <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
             {PRESETS.map(([label, url]) => (
               <Chip key={label} label={label || t('aiServer.other')} variant="outlined" color={preset === label ? 'primary' : 'default'}
-                aria-pressed={preset === label} onClick={() => { setPreset(label); set({ name: label, base_url: url }) }} />
+                aria-pressed={preset === label} onClick={() => { setPreset(label); set({ name: label, base_url: url, key: '', forAll: false }) }} />
             ))}
           </Stack>
           <TextField size="small" required label={t('aiServer.name')} value={draft.name} onChange={(e) => set({ name: e.target.value })}
             slotProps={{ htmlInput: { maxLength: 60 } }} />
-          <TextField size="small" required label={t('aiServer.address')} value={draft.base_url} onChange={(e) => set({ base_url: e.target.value })}
+          <TextField size="small" required label={t('aiServer.address')} value={draft.base_url} onChange={(e) => set({ base_url: e.target.value, key: '', forAll: false })}
             helperText={t('aiServer.addressFixed')} slotProps={{ htmlInput: { maxLength: 200, inputMode: 'url', autoCapitalize: 'none' } }} />
           <TextField size="small" type="password" label={t('aiServer.keyOptional')} value={draft.key} onChange={(e) => set({ key: e.target.value, forAll: false })}
             helperText={t('aiServer.keyHint')} slotProps={{ htmlInput: { autoComplete: 'new-password', maxLength: 500 } }} />
@@ -122,6 +122,8 @@ export function ManageProvider({ ai, provider, keyError, onDone }: { ai: Ai; pro
   const rename = useAiRun()
   const remove = useAiRun()
   const [keying, setKeying] = useState(false)
+  const [keyed, setKeyed] = useState(0) // a new key makes the list and test results stale
+  const [addError, setAddError] = useState(keyError)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const url = `/v1/admin/ai/providers/${provider.id}`
@@ -161,16 +163,18 @@ export function ManageProvider({ ai, provider, keyError, onDone }: { ai: Ai; pro
                 await changed()
               }
               setKeying(false)
+              setKeyed((n) => n + 1)
+              setAddError(undefined)
             }} />
         ) : !key || !key.usable ? (
           <Button variant="outlined" sx={{ alignSelf: 'start' }} onClick={() => setKeying(true)}>{t(key ? 'aiKey.enterAgain' : 'aiServer.setKey')}</Button>
         ) : null}
-        {keyError && !key ? <Alert severity="error">{errorText(keyError)}</Alert> : null}
+        {addError && !key ? <Alert severity="error">{errorText(addError)}</Alert> : null}
         {removeKey.error ? <Alert severity="error">{errorText(removeKey.error)}</Alert> : null}
       </FormSection>
       <FormSection title={t('aiServer.allowedModels')}>
         <Typography variant="body2" color="textSecondary">{t('aiServer.allowedHint')}</Typography>
-        <AiModelPicker key={`${provider.id} ${sendsKey}`} target={{ provider_id: provider.id }} cacheKey={`${provider.id} ${sendsKey}`} allowed={provider.models}
+        <AiModelPicker key={`${provider.id} ${sendsKey} ${keyed}`} target={{ provider_id: provider.id }} cacheKey={`${provider.id} ${sendsKey} ${keyed}`} allowed={provider.models}
           defaultModel={ai.default?.provider_id === provider.id ? ai.default.model : undefined} sendsKey={sendsKey} busy={save.busy}
           saveLabel={(count) => t('aiServer.saveModels', { count })} onSave={(models) => save.run(() => send('PUT', `${url}/models`, { models }))} />
         {save.error ? <Alert severity="error">{errorText(save.error)}</Alert> : null}

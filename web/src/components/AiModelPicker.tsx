@@ -37,7 +37,7 @@ export function AiModelPicker({ target, cacheKey, allowed, defaultModel, sendsKe
   const { t } = useTranslation()
   const errorText = useErrorText()
   const list = useQuery({
-    queryKey: ['ai-models', cacheKey], gcTime: 0, staleTime: Infinity, retry: false, refetchOnWindowFocus: false,
+    queryKey: ['ai-models', cacheKey], gcTime: 0, staleTime: Infinity, retry: false, refetchOnWindowFocus: false, refetchInterval: false,
     queryFn: () => send<{ models: string[]; problem: string | null }>('POST', '/v1/admin/ai/models', target),
   })
   const [ticked, setTicked] = useState(allowed)
@@ -48,8 +48,8 @@ export function AiModelPicker({ target, cacheKey, allowed, defaultModel, sendsKe
   const [name, setName] = useState('')
   const [tests, setTests] = useState<Record<string, Result>>({})
 
-  const problemText = (problem: string) => !sendsKey && (problem === 'ai_key_refused' || problem === 'ai_model_failed')
-    ? t('aiServer.testNoKey') : problem === 'ai_no_tools' ? t('aiServer.cantRead') : t(`errors.${problem}`, t('errors.ai_model_failed'))
+  const problemText = (problem: string) => !sendsKey && problem === 'ai_key_refused' ? t('aiServer.testNoKey')
+    : !sendsKey && problem === 'ai_model_failed' ? t('aiServer.testMaybeNoKey') : problem === 'ai_no_tools' ? t('aiServer.cantRead') : t(`errors.${problem}`, t('errors.ai_model_failed'))
   async function test(model: string) {
     setTests((all) => ({ ...all, [model]: { busy: true } }))
     let result: Result
@@ -70,7 +70,7 @@ export function AiModelPicker({ target, cacheKey, allowed, defaultModel, sendsKe
 
   if (list.isPending) return <Typography variant="body2" role="status">{t('aiServer.reading')}</Typography>
   const listed = list.data?.models ?? []
-  const names = [...new Set([...allowed, ...added, ...listed])]
+  const names = [...new Set([...allowed, ...added, ...listed, ...ticked])]
   const found = names.filter((n) => (only === 'all' || ticked.includes(n)) && n.toLowerCase().includes(search.trim().toLowerCase()))
   const noList = !listed.length
   return (
