@@ -37,6 +37,14 @@ describe('an AI app asking to read', () => {
       code_challenge: 'x', code_challenge_method: 'S256', state: 's', approve: true, books: ['b'] })
   })
 
+  it('points an owner to the switch of a book that is off', async () => {
+    const { api } = server()
+    api.routes['GET /v1/oauth/authorize'] = { app: 'Claude', sends_to: 'claude.ai', books: [book('a', 'Personal', { allowed: false })] }
+    await renderApp(<Connect />, { route })
+    expect(await screen.findByRole('link', { name: 'Turn them on in Book settings' })).toHaveAttribute('href', '/books/a/settings')
+    expect(screen.getByRole('checkbox', { name: /Personal/ })).toBeDisabled()
+  })
+
   it('cancels with no book', async () => {
     const { api, assign } = server()
     await renderApp(<Connect />, { route })

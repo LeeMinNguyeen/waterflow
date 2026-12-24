@@ -3,6 +3,7 @@ import CloseIcon from '@mui/icons-material/Close'
 import Box from '@mui/material/Box'
 import Checkbox from '@mui/material/Checkbox'
 import FormControlLabel from '@mui/material/FormControlLabel'
+import Link from '@mui/material/Link'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { useTranslation } from 'react-i18next'
@@ -32,7 +33,9 @@ export function McpBookChecks({ books, chosen, onChange }: { books: McpBook[]; c
             <>
               <Typography variant="body2" color={b.allowed ? 'textPrimary' : 'textSecondary'}>{b.name}</Typography>
               <Typography variant="body2" color="textSecondary" sx={{ fontSize: 13 }}>
-                {t(!b.allowed ? 'mcp.notAllowed' : b.shared ? 'mcp.shared' : 'mcp.onlyYou')}
+                {!b.allowed && b.role === 'owner'
+                  ? <>{t('mcp.offOwn')} <Link href={`/books/${b.id}/settings`} target="_blank">{t('mcp.turnOn')}</Link></>
+                  : t(!b.allowed ? 'mcp.notAllowed' : b.shared ? 'mcp.shared' : 'mcp.onlyYou')}
               </Typography>
             </>
           } />

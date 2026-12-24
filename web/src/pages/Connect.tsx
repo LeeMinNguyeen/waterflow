@@ -5,7 +5,7 @@ import CircularProgress from '@mui/material/CircularProgress'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import { useErrorText } from '../components/errors'
@@ -24,15 +24,22 @@ export function Connect() {
   const request = Object.fromEntries([...params].filter(([k]) => ASKED.includes(k)))
   const consent = useQuery({
     queryKey: ['mcp', 'consent', request], queryFn: () => api<McpConsent>(`/v1/oauth/authorize?${new URLSearchParams(request)}`),
-    retry: false, refetchOnWindowFocus: false, refetchInterval: false,
+    retry: false, refetchOnWindowFocus: 'always', refetchInterval: false,     // back from turning a book on
   })
   const [chosen, setChosen] = useState<string[]>([])
   const [state, setState] = useState<{ error?: unknown; busy?: boolean }>({})
+  const ticked = consent.data?.books.filter((b) => b.allowed && chosen.includes(b.id)).map((b) => b.id) ?? []
+  // Back after leaving: a page restored as it was would keep its buttons busy.
+  useEffect(() => {
+    const restored = () => setState({})
+    window.addEventListener('pageshow', restored)
+    return () => window.removeEventListener('pageshow', restored)
+  }, [])
 
   async function answer(approve: boolean) {
     setState({ busy: true })
     try {
-      const r = await send<{ redirect: string }>('POST', '/v1/oauth/authorize', { ...request, approve, books: approve ? chosen : [] })
+      const r = await send<{ redirect: string }>('POST', '/v1/oauth/authorize', { ...request, approve, books: approve ? ticked : [] })
       window.location.assign(r.redirect)
     } catch (error) {
       setState({ error })
@@ -46,13 +53,13 @@ export function Connect() {
         <Typography sx={{ fontWeight: 600, fontSize: 15, letterSpacing: '-0.01em' }}>{t('app.name')}</Typography>
         <Typography variant="body2" color="textSecondary">{me.data?.profile.username}</Typography>
       </Stack>
-      {consent.isError ? <Alert severity="error">{errorText(consent.error)}</Alert> : !consent.data ? <CircularProgress /> : (
+      {!consent.data ? (consent.isError ? <Alert severity="error">{errorText(consent.error)}</Alert> : <CircularProgress />) : (
         <>
           <Stack spacing={1}>
             <Typography variant="h1">{t('mcp.allowTitle', { app })}</Typography>
             <Typography variant="body2" color="textSecondary">{t('mcp.allowIntro')}</Typography>
           </Stack>
-          <McpBookChecks books={books} chosen={chosen} onChange={setChosen} />
+          <McpBookChecks books={books} chosen={ticked} onChange={setChosen} />
           <McpAbilities />
           <Typography variant="caption" color="textSecondary">{t('mcp.company')}</Typography>
           <Stack spacing={1.5} sx={{ borderTop: 1, borderColor: 'divider', pt: 2, mt: 'auto !important' }}>
@@ -60,7 +67,7 @@ export function Connect() {
               <Trans i18nKey="mcp.goBack" values={{ host, app: app.replace(/[<>]/g, '') }} components={{ b: <strong /> }} />
             </Box>
             {state.error ? <Alert severity="error">{errorText(state.error)}</Alert> : null}
-            <Button variant="contained" size="large" loading={state.busy} disabled={!chosen.length} onClick={() => answer(true)}>
+            <Button variant="contained" size="large" loading={state.busy} disabled={!ticked.length} onClick={() => answer(true)}>
               {t('mcp.allow', { app })}
             </Button>
             <Button sx={{ color: 'text.secondary' }} disabled={state.busy} onClick={() => answer(false)}>{t('common.cancel')}</Button>
