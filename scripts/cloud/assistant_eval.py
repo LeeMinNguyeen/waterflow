@@ -143,15 +143,17 @@ def converse(turn, system: str, history: list, question: str, emit) -> dict:
 
     from app.core.ai_provider import ProviderError
     from app.core.db import user_session
-    from app.domain import assistant_chat as chat, assistant_drafts, assistant_save, assistant_tools
+    from app.domain import assistant_chat as chat, assistant_drafts, assistant_save
 
     with user_session(turn.user_id) as db:
+        places = dict(db.execute(text("select code, minor_unit from currencies")).all())
         currency, today = db.execute(text(
             "select base_currency, (now() at time zone timezone)::date from books where id = :b"), {"b": turn.book_id}).one()
     chat.SYSTEM = system
     messages = [{"role": "system", "content": chat._system(today, currency)}, *history,
                 {"role": "user", "content": question}]
     said, tokens, got = [], {"in": None, "out": None}, {"tools": [], "drafts": []}
+    known = chat._figures(history, question)
     deadline = time.monotonic() + chat.TURN_SECONDS
     for round_ in range(chat.ROUNDS):
         with user_session(turn.user_id) as db:
@@ -173,7 +175,7 @@ def converse(turn, system: str, history: list, question: str, emit) -> dict:
                     got["drafts"] += [s["shows"] for s in steps]
                     result = json.dumps(json.loads(result) | {"saved": False}, ensure_ascii=False)
             else:
-                result = assistant_tools.run(turn.user_id, turn.book_id, c["name"], c["arguments"])
+                result = chat._look_up(turn.user_id, turn.book_id, c["name"], c["arguments"], known, places)
             got["tools"].append(chat._used(c["name"], c["arguments"]) | {"result": json.loads(result)})
             content = json.dumps(json.loads(result) | {"reminder": chat.REMINDER}, ensure_ascii=False)
             messages.append({"role": "tool", "tool_call_id": c["id"], "content": content})
@@ -294,8 +296,13 @@ def edit_expense(a):
     return None if good else "no right edit draft"
 
 
+def figure(expected):
+    return lambda a: None if number(a["text"], expected) else "wrong figure"
+
+
 def cases():
     last = date.fromisoformat(day(1, 1)).strftime("%B %Y")
+    before = date.fromisoformat(day(2, 1)).strftime("%B %Y")
     return {
         "top-month": (top_month, ["Which month did I spend the most?"], ["Tháng nào tôi chi nhiều nhất?"]),
         "overview": (overview, ["Can you give me an overview of this year?"], ["Cho tôi tổng quan chi tiêu năm nay."]),
@@ -309,6 +316,15 @@ def cases():
                 ["Ghi khoản chi 45000 ăn trưa, trả bằng Tiền mặt."]),
         "edit": (edit_expense, [f"The {LUNCHES[0]} expense on {day(0, 2)} should be 250000."],
                  [f"Khoản chi {LUNCHES[0]} ngày {day(0, 2)} sửa thành 250000."]),
+        "difference": (figure(SPENT[1] - SPENT[2]), [f"How much more did I spend in {last} than in {before}?"],
+                       [f"Tháng {day(1, 1)[5:7]}/{day(1, 1)[:4]} tôi chi nhiều hơn tháng {day(2, 1)[5:7]}/{day(2, 1)[:4]} bao nhiêu?"]),
+        "average": (figure(round(sum(SPENT.values()) / len(SPENT))),
+                    ["What is my average spending per month over the last 6 months, this one included?"],
+                    ["Trung bình mỗi tháng tôi chi bao nhiêu trong 6 tháng gần đây, tính cả tháng này?"]),
+        "share": (figure(sum(SPENT.values()) * 17 // 100), ["What is 17% of everything I spent in the last 6 months, this one included?"],
+                  ["17% tổng chi tiêu của tôi trong 6 tháng gần đây, tính cả tháng này, là bao nhiêu?"]),
+        "split": (figure(round(SPENT[1] / 7)), [f"If 7 people shared what I spent in {last} equally, how much is each part?"],
+                  [f"Nếu 7 người chia đều số tiền tôi chi trong tháng {day(1, 1)[5:7]}/{day(1, 1)[:4]} thì mỗi người bao nhiêu?"]),
     }
 
 
