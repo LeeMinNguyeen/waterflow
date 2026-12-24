@@ -18,7 +18,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES
 from app.api import errors
 from app.api.deps import get_public_db
 from app.api.routes.v1 import (accounts, admin, ai, assistant, books, budgets, calendar, categories, contacts, dashboard, installments, me,
-                               members, recurring, reference, restore, sign_in, transactions, upcoming)
+                               members, mcp_oauth, recurring, reference, restore, sign_in, transactions, upcoming)
 from app.core import updates, users
 from app.core.settings import settings
 
@@ -55,19 +55,25 @@ errors.install(app)
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6,
                    exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, "application/x-tar", "application/octet-stream"))
 
-# A restore's upload is refused by its size before FastAPI reads the whole body to disk, which it does before any
-# check of who's asking.
+# Uploads refused by size before FastAPI reads the whole body (to disk, for a file), which it does before any check of
+# who's asking. OAUTH needs no account, and the token route takes a form, which would accept a file.
 RESTORES = {"/v1/admin/restore", "/v1/setup/restore"}
+OAUTH = {"/v1/oauth/token": "application/x-www-form-urlencoded", "/v1/oauth/register": "application/json"}
 
 
 @app.middleware("http")
-async def refuse_oversized_restores(request: Request, call_next):
-    if request.method == "POST" and request.url.path in RESTORES:
+async def refuse_oversized_uploads(request: Request, call_next):
+    path = request.url.path
+    if request.method == "POST" and (path in RESTORES or path in OAUTH):
         length = request.headers.get("content-length", "")
-        if ("transfer-encoding" in request.headers or not length.isdigit()
-                or int(length) > restore.MAX_DUMP + restore.MAX_PURGED + 2**20):
-            return JSONResponse({"detail": "restore_too_large"}, status_code=413)
+        limit = 16 * 1024 if path in OAUTH else restore.MAX_DUMP + restore.MAX_PURGED + 2**20
+        if "transfer-encoding" in request.headers or not length.isdigit() or int(length) > limit:
+            return JSONResponse({"detail": "restore_too_large"} if path in RESTORES else {"error": "invalid_request"},
+                                status_code=413)
+        if path in OAUTH and request.headers.get("content-type", "").split(";")[0].strip().lower() != OAUTH[path]:
+            return JSONResponse({"error": "invalid_request"}, status_code=415)
     return await call_next(request)
+
 
 # Only this server's own web app may call the API from a browser: browsers send Origin, so a copy of the web app
 # hosted anywhere else is refused before anything runs. Phones send no Origin. Behind a reverse proxy the browser's
@@ -137,9 +143,10 @@ def instance(db: Session = Depends(get_public_db)) -> Instance:
 
 
 for module in (sign_in, admin, ai, assistant, restore, me, reference, books, members, accounts, contacts, categories, budgets,
-               recurring, transactions, installments, dashboard, upcoming, calendar):
+               recurring, transactions, installments, dashboard, upcoming, calendar, mcp_oauth):
     v1.include_router(module.router)
 app.include_router(v1)
+app.include_router(mcp_oauth.well_known)
 
 
 @app.api_route("/v1/{path:path}", methods=["GET", "POST", "PATCH", "PUT", "DELETE"], include_in_schema=False)
