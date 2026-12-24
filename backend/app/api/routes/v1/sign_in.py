@@ -249,8 +249,11 @@ def change_password(body: ChangePassword, caller: Caller = Depends(current_calle
     current = db.execute(text("select password_hash from local_credentials where user_id = :u"), {"u": caller.id}).scalar()
     if not si.password_matches(current, body.current_password):
         raise HTTPException(401, "invalid_credentials")
-    db.execute(text("update local_credentials set password_hash = :h, updated_at = now() where user_id = :u"),
-               {"h": si.hash_password(body.new_password), "u": caller.id})
+    # Only over the password just checked: one set meanwhile, by a reset, stays.
+    if not db.execute(text("update local_credentials set password_hash = :h, updated_at = now()"
+                           " where user_id = :u and password_hash = :old"),
+                      {"h": si.hash_password(body.new_password), "u": caller.id, "old": current}).rowcount:
+        raise HTTPException(401, "invalid_credentials")
     db.execute(text("delete from sessions where user_id = :u and token_sha256 <> :h"),
                {"u": caller.id, "h": caller.token_sha256})
     db.commit()
