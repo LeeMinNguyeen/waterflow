@@ -465,3 +465,35 @@ def test_a_user_tests_their_own_saved_key(client, admin, fake):
     client.delete(f"/v1/admin/ai/providers/{p}/key", headers=auth(admin))
     client.patch("/v1/admin/ai/server", headers=auth(admin), json={"own_keys": False})
     assert test().status_code == 409
+
+
+def test_with_no_model_ticked_an_own_key_offers_what_its_provider_lists(client, admin, fake):
+    Fake.listed = json.dumps({"data": [{"id": "chat-1"}, {"id": "whisper-large"}, {"id": "chat-2"}]})
+    r = client.post("/v1/admin/ai/providers", headers=auth(admin), json={"name": "Open", "base_url": fake, "models": []})
+    assert r.status_code == 201, r.text
+    p, path, u = r.json()["id"], f"/v1/admin/ai/providers/{r.json()['id']}", signed_up(client)
+    assert (r.json()["model"], r.json()["models"], ai(client, u).json()["default"]) == ("", [], None)
+    assert save(client, u, p).status_code == 204
+    assert client.post("/v1/ai/key/test", headers=auth(u), json={"provider_id": p}).json() == {"ok": True, "problem": None}
+    assert Fake.seen[-1] == ("/v1/models", "Bearer sk-mine", None)
+    assert ai(client, u).json()["own_keys"][0]["models"] == ["chat-1", "chat-2"]
+    choice = {"provider_id": p, "model": "chat-2", "own_key": True}
+    assert client.put("/v1/ai/choice", headers=auth(u), json=choice).status_code == 204
+
+    # A server key is used only with ticked models; until then own keys keep their list.
+    assert client.put(f"{path}/key", headers=auth(admin), json={"key": "sk-server", "confirmed": True}).status_code == 204
+    assert client.put("/v1/ai/choice", headers=auth(u), json=choice | {"own_key": False}).status_code == 404
+    assert client.put("/v1/ai/choice", headers=auth(u), json=choice).status_code == 204
+    assert ai(client, u).json()["default"] is None
+    assert client.put(f"{path}/models", headers=auth(admin), json={"models": ["chat-1"]}).status_code == 200
+    assert ai(client, u).json()["default"] == {"provider_id": p, "model": "chat-1"}
+    assert client.put("/v1/ai/choice", headers=auth(u), json=choice).status_code == 404          # not ticked
+    r = client.put(f"{path}/models", headers=auth(admin), json={"models": []})
+    assert (r.status_code, r.json()) == (409, {"detail": "ai_models_required"})
+    assert client.delete(f"{path}/key", headers=auth(admin)).status_code == 204
+    assert client.put(f"{path}/models", headers=auth(admin), json={"models": []}).json()["models"] == []
+    assert ai(client, u).json()["default"] is None
+    assert client.put("/v1/ai/choice", headers=auth(u), json=choice).status_code == 204
+
+    assert save(client, u, p, "sk-other").status_code == 204                                     # another key, another list
+    assert ai(client, u).json()["own_keys"][0]["models"] == []

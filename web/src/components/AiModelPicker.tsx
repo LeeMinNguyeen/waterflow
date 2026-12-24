@@ -30,10 +30,11 @@ type Props = {
   sendsKey: boolean
   saveLabel: (count: number) => string
   busy?: boolean
+  optional?: boolean // may be saved with nothing ticked: all are allowed
   onSave: (models: string[]) => void
 }
 
-export function AiModelPicker({ target, cacheKey, allowed, defaultModel, sendsKey, saveLabel, busy, onSave }: Props) {
+export function AiModelPicker({ target, cacheKey, allowed, defaultModel, sendsKey, saveLabel, busy, optional, onSave }: Props) {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const list = useQuery({
@@ -77,6 +78,7 @@ export function AiModelPicker({ target, cacheKey, allowed, defaultModel, sendsKe
     <Stack spacing={1.5} sx={{ maxWidth: 560 }}>
       {list.isError && <Alert severity="error">{errorText(list.error)}</Alert>}
       {list.data?.problem && <Alert severity="info">{list.data.problem === 'ai_no_list' ? t('aiServer.noList') : `${problemText(list.data.problem)} ${t('aiServer.typeNames')}`}</Alert>}
+      {optional && <Typography variant="body2" color="textSecondary">{t('aiServer.tickNone')}</Typography>}
       {names.length > 6 && (
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
           <ToggleButtonGroup size="small" exclusive value={only} onChange={(_, value) => value && setOnly(value)} sx={{ height: 36 }}>
@@ -119,8 +121,8 @@ export function AiModelPicker({ target, cacheKey, allowed, defaultModel, sendsKe
           <Button sx={{ color: 'primary.main' }} onClick={() => setAdding(true)}>{t('aiServer.addByName')}</Button>
         </Stack>
       )}
-      <Button variant="contained" sx={primary} loading={busy} disabled={!ticked.length || ticked.length > MOST} onClick={() => onSave(ticked)}>
-        {saveLabel(ticked.length)}
+      <Button variant="contained" sx={primary} loading={busy} disabled={(!ticked.length && !optional) || ticked.length > MOST} onClick={() => onSave(ticked)}>
+        {ticked.length || !optional ? saveLabel(ticked.length) : t('aiServer.allowAll')}
       </Button>
     </Stack>
   )

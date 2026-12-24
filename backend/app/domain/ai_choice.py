@@ -21,7 +21,7 @@ class Option:
 
 
 def options(db: Session) -> list[Option]:
-    """Every allowed model with each key the signed-in user may use for it."""
+    """Every usable model with each key the signed-in user may use for it."""
     server = dict(db.execute(text("select * from ai_server_key_list()")).all())
     own = {}
     if db.execute(text("select own_keys from ai_settings()")).scalar():
@@ -30,8 +30,14 @@ def options(db: Session) -> list[Option]:
     own = {p: k for p, k in own.items() if p not in server or server[p] is not None}
     rows = db.execute(text("select p.id, p.name, p.base_url, m.model from ai_models m"
                            " join ai_providers p on p.id = m.provider_id order by p.name, m.model")).all()
-    return [Option(r.id, r.name, r.base_url, r.model, mine, keys[r.id])
-            for r in rows for keys, mine in ((server, False), (own, True)) if r.id in keys]
+    usable = [Option(r.id, r.name, r.base_url, r.model, mine, keys[r.id])
+              for r in rows for keys, mine in ((server, False), (own, True)) if r.id in keys]
+    # With no model ticked, an own key offers what the provider listed for it; the server's key offers nothing.
+    listed = db.execute(text("select p.id, p.name, p.base_url, m.model from ai_user_keys k"
+                             " join ai_providers p on p.id = k.provider_id cross join unnest(k.models) as m (model)"
+                             " where not exists (select 1 from ai_models a where a.provider_id = p.id)")).all()
+    usable += [Option(r.id, r.name, r.base_url, r.model, True, own[r.id]) for r in listed if r.id in own]
+    return sorted(usable, key=lambda o: (o.provider.lower(), o.model, o.own_key))
 
 
 def pick(db: Session, usable: list[Option], *wanted: tuple | None) -> tuple[Option | None, bool]:

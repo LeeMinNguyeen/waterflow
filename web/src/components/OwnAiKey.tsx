@@ -22,7 +22,7 @@ export function OwnAiKey({ bookId }: { bookId?: string }) {
   if (ai.isError && !ai.data) return <Alert severity="error">{errorText(ai.error)}</Alert>
   if (!ai.data) return null
   const { providers, monthly_limit } = ai.data
-  const served = providers.filter((p) => p.server_key)
+  const served = providers.filter((p) => p.server_key && p.models.length)
   const names = served.map((p) => p.name).join(', ')
   if (!providers.length) {
     return <FormSection title={t('aiKey.own')}><Typography variant="body2">{t('aiKey.noProvider')}</Typography></FormSection>
@@ -60,15 +60,20 @@ function Keys({ ai: { providers, own_keys, own_keys_allowed, monthly_limit } }: 
     await send('PUT', '/v1/ai/key', { provider_id: p.id, key, confirmed: true, keep_others: true })
     await changed()
     setEditing(null)
+    await check(p)
+  }
+
+  async function check(p: AiProvider) {
     setTests((all) => ({ ...all, [p.id]: undefined }))
     setTesting(p.id)
     let problem: string | null
     try {
       const result = await send<Tested>('POST', '/v1/ai/key/test', { provider_id: p.id })
-      problem = result.problem === 'ai_no_tools' ? t('aiServer.cantRead') : result.problem && t(`errors.${result.problem}`, t('errors.ai_model_failed'))
+      problem = result.problem === 'ai_no_tools' ? t('aiServer.cantRead') : result.problem === 'ai_no_list' ? t('aiKey.noList') : result.problem && t(`errors.${result.problem}`, t('errors.ai_model_failed'))
     } catch (error) {
       problem = errorText(error)
     }
+    await changed()
     setTests((all) => ({ ...all, [p.id]: problem }))
     setTesting(null)
   }
@@ -86,6 +91,8 @@ function Keys({ ai: { providers, own_keys, own_keys_allowed, monthly_limit } }: 
               {!saved ? t(p.server_key ? 'aiKey.serverHas' : 'aiKey.serverLacks')
                 : !saved.usable ? t('aiKey.unreadable')
                 : t('aiKey.savedOn', { date: new Date(saved.saved_at).toLocaleDateString(currentLanguage(), { day: 'numeric', month: 'short' }) })}
+              {saved?.usable && own_keys_allowed && !p.models.length && !saved.models?.length && testing !== p.id
+                && <Typography variant="inherit" component="span" sx={{ display: 'block', color: 'warning.main' }}>{t('aiKey.refreshToPick')}</Typography>}
               {testing === p.id && <Typography variant="inherit" component="span" role="status" sx={{ display: 'block' }}>{t('aiKey.testing')}</Typography>}
               {saved && test !== undefined && <Typography variant="inherit" component="span" role="status" sx={{ display: 'block', color: test ? 'error.main' : 'success.main' }}>
                 {test ?? t('aiKey.works')}
@@ -93,6 +100,8 @@ function Keys({ ai: { providers, own_keys, own_keys_allowed, monthly_limit } }: 
             </>}>
               {own_keys_allowed && !(p.server_key && !p.server_key.has_key) && <Button sx={{ color: 'primary.main' }} disabled={testing !== null} aria-label={t(saved ? 'aiKey.replaceFor' : 'aiKey.addFor', { name: p.name })}
                 onClick={() => setEditing(p.id)}>{t(saved ? 'aiKey.replace' : 'aiKey.add')}</Button>}
+              {saved && own_keys_allowed && !p.models.length && <Button sx={{ color: 'primary.main' }} disabled={testing !== null}
+                aria-label={t('aiKey.refreshFor', { name: p.name })} onClick={() => check(p)}>{t('aiServer.refresh')}</Button>}
               {saved && <Button color="error" disabled={remove.busy} aria-label={t('aiKey.removeFor', { name: p.name })}
                 onClick={() => remove.run(() => send('DELETE', `/v1/ai/key?provider_id=${p.id}`))}>{t('aiKey.remove')}</Button>}
             </Row>

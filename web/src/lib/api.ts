@@ -182,7 +182,7 @@ export type AiMarked = { ai_added_for?: string | null; ai_edited_for?: string | 
 
 export type AiProvider = { id: string; name: string; base_url: string; model: string; models: string[]; server_key: { has_key: boolean; usable: boolean } | null }
 export type AiChoice = { provider_id: string; model: string; own_key: boolean }
-export type AiOwnKey = { provider_id: string; usable: boolean; saved_at: string }
+export type AiOwnKey = { provider_id: string; usable: boolean; saved_at: string; models?: string[] }
 export type AssistantModel = { provider_id: string; provider: string; model: string; own_key: boolean }
 export type Ai = {
   providers: AiProvider[]

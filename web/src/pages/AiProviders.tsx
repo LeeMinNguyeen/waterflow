@@ -52,7 +52,7 @@ function Providers({ ai: { providers }, onAdd, onManage }: { ai: Ai; onAdd: () =
       {providers.length ? (
         <Rows>
           {providers.map((p) => (
-            <Row key={p.id} title={p.name} detail={<>{t('aiServer.modelCount', { count: p.models.length })} · {state(p)} · {host(p.base_url)}</>}>
+            <Row key={p.id} title={p.name} detail={<>{p.models.length ? t('aiServer.modelCount', { count: p.models.length }) : t(p.server_key ? 'aiServer.noneTicked' : 'aiServer.anyModel')} · {state(p)} · {host(p.base_url)}</>}>
               <Button sx={{ color: 'primary.main' }} onClick={() => onManage(p.id)}>{t('aiServer.manage')}</Button>
             </Row>
           ))}

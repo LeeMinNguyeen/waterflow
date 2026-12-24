@@ -34,6 +34,17 @@ describe('AI providers', () => {
       ['/v1/admin/ai/providers/p/key', { key: 'sk-1', confirmed: true }]]))
   })
 
+  it('adds a provider with no key and no model ticked, so all are allowed', async () => {
+    const api = fakeApi(routes({ 'GET /v1/ai': ai([]), 'POST /v1/admin/ai/providers': openai }))
+    await renderApp(<AiProviders />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Add provider' }))
+    await click('Groq')
+    await click('Get models')
+    await userEvent.click(await screen.findByRole('button', { name: 'Allow all models' }))
+    await waitFor(() => expect(api.writes().slice(1).map((w) => w.body)).toEqual(
+      [{ name: 'Groq', base_url: 'https://api.groq.com/openai/v1', models: [] }]))
+  })
+
   it('drops the typed key when the address changes', async () => {
     fakeApi(routes({ 'GET /v1/ai': ai([]) }))
     await renderApp(<AiProviders />)

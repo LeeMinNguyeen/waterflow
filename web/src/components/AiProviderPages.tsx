@@ -86,7 +86,7 @@ export function AddProvider({ onBack, onAdded }: { onBack: () => void; onAdded: 
         <>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>{t('aiServer.allowTitle', { name })}</Typography>
           <AiModelPicker target={{ base_url, key: key || undefined }} cacheKey={base_url} allowed={[]} sendsKey={!!key} busy={state.busy}
-            saveLabel={(count) => t('aiServer.allow', { count })} onSave={save} />
+            saveLabel={(count) => t('aiServer.allow', { count })} optional={!draft.forAll} onSave={save} />
           {state.error ? <Alert severity="error">{errorText(state.error)}</Alert> : null}
         </>
       ) : (
@@ -174,9 +174,10 @@ export function ManageProvider({ ai, provider, keyError, onDone }: { ai: Ai; pro
       </FormSection>
       <FormSection title={t('aiServer.allowedModels')}>
         <Typography variant="body2" color="textSecondary">{t('aiServer.allowedHint')}</Typography>
+        {key && !provider.models.length && <Alert severity="warning">{t('aiServer.tickFirst')}</Alert>}
         <AiModelPicker key={`${provider.id} ${sendsKey} ${keyed}`} target={{ provider_id: provider.id }} cacheKey={`${provider.id} ${sendsKey} ${keyed}`} allowed={provider.models}
           defaultModel={ai.default?.provider_id === provider.id ? ai.default.model : undefined} sendsKey={sendsKey} busy={save.busy}
-          saveLabel={(count) => t('aiServer.saveModels', { count })} onSave={(models) => save.run(() => send('PUT', `${url}/models`, { models }))} />
+          saveLabel={(count) => t('aiServer.saveModels', { count })} optional={!key} onSave={(models) => save.run(() => send('PUT', `${url}/models`, { models }))} />
         {save.error ? <Alert severity="error">{errorText(save.error)}</Alert> : null}
       </FormSection>
       <FormSection>

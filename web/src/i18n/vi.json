@@ -263,7 +263,8 @@
     "already_restored": "Giao dịch này đã được khôi phục.",
     "restore_expired": "Chỉ khôi phục được giao dịch đã xóa trong vòng 30 ngày.",
     "restore_changed": "Một tài khoản của giao dịch này đã bị xóa hoặc đã đổi loại tiền, nên không thể khôi phục như cũ.",
-    "job_running": "Công việc đó đang chạy."
+    "job_running": "Công việc đó đang chạy.",
+    "ai_models_required": "Hãy chọn ít nhất một mô hình trước."
   },
   "nav": {
     "transactions": "Giao dịch",
@@ -1126,7 +1127,10 @@
     "works": "Dùng được.",
     "newChats": "Cuộc trò chuyện mới dùng",
     "pickInChat": "Bạn có thể chọn mô hình khác trong từng cuộc trò chuyện.",
-    "testing": "Đang kiểm tra…"
+    "testing": "Đang kiểm tra…",
+    "refreshFor": "Làm mới danh sách mô hình của {{name}}",
+    "refreshToPick": "Bấm Tải lại danh sách để chọn mô hình của bạn.",
+    "noList": "Nhà cung cấp không trả về mô hình nào cho khóa của bạn. Quản trị viên có thể cho phép theo tên."
   },
   "aiServer": {
     "providers": "Nhà cung cấp",
@@ -1192,7 +1196,12 @@
     "defaultHint": "Cuộc trò chuyện mới dùng mô hình này. Mọi người có thể chọn mô hình được phép khác.",
     "ownKeys": "Khóa riêng",
     "ownKeysLabel": "Cho mọi người thêm khóa riêng",
-    "ownKeysHint": "Cho các nhà cung cấp và mô hình bạn cho phép ở đây."
+    "ownKeysHint": "Cho các nhà cung cấp và mô hình bạn cho phép ở đây.",
+    "allowAll": "Cho phép mọi mô hình",
+    "tickNone": "Không chọn gì nghĩa là cho phép tất cả: mỗi người chọn từ danh sách mà khóa riêng của họ trả về.",
+    "tickFirst": "Hãy chọn mô hình trước khi khóa của máy chủ được dùng: những câu hỏi đó tính vào hóa đơn của bạn.",
+    "noneTicked": "chưa chọn mô hình nào",
+    "anyModel": "cho phép mọi mô hình"
   },
   "waiting": {
     "title": "Thay đổi đang chờ",
