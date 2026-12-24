@@ -11,7 +11,7 @@ import { useSearchParams } from 'react-router'
 import { useErrorText } from '../components/errors'
 import { McpAbilities, McpChoices } from '../components/McpParts'
 import { api, send, type McpConsent } from '../lib/api'
-import { access, type McpAccess } from '../lib/mcp'
+import { abilities, access, type McpAccess } from '../lib/mcp'
 import { useMe } from '../lib/queries'
 
 const ASKED = ['client_id', 'redirect_uri', 'response_type', 'code_challenge', 'code_challenge_method', 'state', 'resource']
@@ -61,7 +61,7 @@ export function Connect() {
             <Typography variant="body2" color="textSecondary">{t('mcp.allowIntro')}</Typography>
           </Stack>
           <McpChoices books={books} value={chosen} onChange={setChosen} />
-          <McpAbilities may={chosen.prepare ? 'prepare' : 'read'} />
+          <McpAbilities may={abilities(chosen.prepare, ticked)} />
           <Typography variant="caption" color="textSecondary">{t('mcp.company')}</Typography>
           <Stack spacing={1.5} sx={{ borderTop: 1, borderColor: 'divider', pt: 2, mt: 'auto !important' }}>
             <Box sx={{ fontSize: 13 }}>

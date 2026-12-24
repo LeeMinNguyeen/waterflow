@@ -1021,7 +1021,7 @@
     "backToRead": "Chuyển về chỉ đọc sẽ xóa các thay đổi từ {{app}} còn đang chờ.",
     "allowPrepare": "Cho {{app}} đọc và soạn",
     "changesSwitch": "Ứng dụng AI được soạn thay đổi",
-    "changesHint": "Thành viên có quyền sửa có thể để ứng dụng của họ đề xuất giao dịch ở đây.",
+    "changesHint": "Thành viên có quyền sửa có thể để ứng dụng của họ đề xuất thêm hoặc sửa ở đây.",
     "changesBefore": "Trước khi bạn bật",
     "changesWarning": "Ứng dụng có thể bị đánh lừa bởi chữ nó đọc, như tên người nhận hay một trang web. Mỗi thay đổi chờ đến khi thành viên kiểm tra và lưu, và luôn được đánh dấu là do AI làm.",
     "changesConfirm": "Tôi hiểu rằng thành viên có thể lưu thay đổi do ứng dụng AI soạn.",

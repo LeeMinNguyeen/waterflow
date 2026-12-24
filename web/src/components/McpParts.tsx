@@ -8,7 +8,7 @@ import Radio from '@mui/material/Radio'
 import RadioGroup from '@mui/material/RadioGroup'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { McpBook } from '../lib/api'
 import { access, mayPrepare, type McpAccess } from '../lib/mcp'
@@ -31,17 +31,18 @@ export function McpAbilities({ may = 'either' }: { may?: 'read' | 'prepare' | 'e
 
 const row = { display: 'flex', m: 0, gap: 1, minHeight: 56 }
 
-function Label({ title, hint, muted }: { title: string; hint?: ReactNode; muted?: boolean }) {
+function Label({ title, hint, hintId, muted }: { title: string; hint?: ReactNode; hintId?: string; muted?: boolean }) {
   return (
     <>
       <Typography variant="body2" color={muted ? 'textSecondary' : 'textPrimary'}>{title}</Typography>
-      {hint && <Typography variant="body2" color="textSecondary" sx={{ fontSize: 13 }}>{hint}</Typography>}
+      {hint && <Typography id={hintId} variant="body2" color="textSecondary" sx={{ fontSize: 13 }}>{hint}</Typography>}
     </>
   )
 }
 
 export function McpChoices({ books, value, onChange }: { books: McpBook[]; value: McpAccess; onChange: (a: McpAccess) => void }) {
   const { t } = useTranslation()
+  const id = useId()
   const chosen = access(books, value)
   const without = (ids: string[], id: string, keep: boolean) => keep ? [...ids, id] : ids.filter((i) => i !== id)
   const turnOn = (b: McpBook) => <Link href={`/books/${b.id}/settings/book/ai`} target="_blank">{t('mcp.turnOn')}</Link>
@@ -65,9 +66,9 @@ export function McpChoices({ books, value, onChange }: { books: McpBook[]; value
                 ? <>{t('mcp.offOwn')} {turnOn(b)}</> : t(!b.allowed ? 'mcp.notAllowed' : b.shared ? 'mcp.shared' : 'mcp.onlyYou')} />} />
             {value.prepare && chosen.books.includes(b.id) && (
               <FormControlLabel disabled={!mayPrepare(b)} sx={{ ...row, ml: 4 }}
-                control={<Checkbox checked={chosen.write.includes(b.id)} slotProps={{ input: { 'aria-label': `${t('mcp.mayPrepare')}: ${b.name}` } }}
+                control={<Checkbox checked={chosen.write.includes(b.id)} slotProps={{ input: { 'aria-label': `${t('mcp.mayPrepare')}: ${b.name}`, 'aria-describedby': `${id}-${b.id}` } }}
                   onChange={(e) => onChange({ ...value, not: without(value.not, b.id, !e.target.checked) })} />}
-                label={<Label title={t('mcp.mayPrepare')} muted={!mayPrepare(b)} hint={b.role === 'viewer' ? t('mcp.viewOnly')
+                label={<Label hintId={`${id}-${b.id}`} title={t('mcp.mayPrepare')} muted={!mayPrepare(b)} hint={b.role === 'viewer' ? t('mcp.viewOnly')
                   : b.changes ? null : b.role === 'owner' ? <>{t('mcp.changesOffOwn')} {turnOn(b)}</> : t('mcp.changesOff')} />} />
             )}
           </Box>

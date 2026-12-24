@@ -23,3 +23,7 @@ export function access(books: McpBook[], a: McpAccess) {
   const read = books.filter((b) => b.allowed && a.books.includes(b.id))
   return { books: read.map((b) => b.id), write: a.prepare ? read.filter((b) => mayPrepare(b) && !a.not.includes(b.id)).map((b) => b.id) : [] }
 }
+
+// Chosen books none of which take changes mean the app only reads, whatever was picked.
+export const abilities = (prepare: boolean, chosen: { books: string[]; write: string[] }) =>
+  prepare && (!chosen.books.length || chosen.write.length) ? 'prepare' : 'read'

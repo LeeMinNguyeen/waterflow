@@ -1021,7 +1021,7 @@
     "backToRead": "Going back to read only deletes the changes still waiting from {{app}}.",
     "allowPrepare": "Allow {{app}} to read and prepare",
     "changesSwitch": "AI apps may prepare changes",
-    "changesHint": "Members who can edit may let their app suggest entries here.",
+    "changesHint": "Members who can edit may let their app suggest new entries and changes here.",
     "changesBefore": "Before you turn it on",
     "changesWarning": "An app can be misled by text it reads, such as a payee or a web page. Each change waits until the member checks and saves it, and stays marked as made by AI.",
     "changesConfirm": "I understand that members can save changes an AI app prepared.",

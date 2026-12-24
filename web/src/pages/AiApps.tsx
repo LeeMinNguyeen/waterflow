@@ -17,7 +17,7 @@ import { FormSection } from '../components/Page'
 import { currentLanguage } from '../i18n'
 import { ApiError, send, type Mcp, type McpConnection } from '../lib/api'
 import { copyText } from '../lib/clipboard'
-import { access, isPublicAddress, mcpKey, useMcp, type McpAccess } from '../lib/mcp'
+import { abilities, access, isPublicAddress, mcpKey, useMcp, type McpAccess } from '../lib/mcp'
 import { useToast } from '../lib/toast'
 
 export function AiApps() {
@@ -116,7 +116,7 @@ function Connected({ mcp }: { mcp: Mcp }) {
           {changing && (
             <Stack spacing={2}>
               <McpChoices books={mcp.books} value={changing} onChange={(a) => setChanging({ ...changing, ...a })} />
-              <McpAbilities may={changing.prepare ? 'prepare' : 'read'} />
+              <McpAbilities may={abilities(changing.prepare, ticked)} />
               {changing.wrote && <Typography variant="caption" color="textSecondary">{t('mcp.backToRead', { app: changing.app })}</Typography>}
               {state.error ? <Alert severity="error">{errorText(state.error)}</Alert> : null}
             </Stack>
