@@ -93,7 +93,9 @@ def _call(user: UUID, connection: UUID, name: str, arguments: dict, at: str) -> 
 
 
 async def _list_tools(context, params) -> types.ListToolsResult:
-    books = await anyio.to_thread.run_sync(_granted, *context.request.scope["mcp"], limiter=running)
+    user, connection = context.request.scope["mcp"]
+    async with turns.setdefault(user, anyio.CapacityLimiter(1)):
+        books = await anyio.to_thread.run_sync(_granted, user, connection, limiter=running)
     return types.ListToolsResult(tools=TOOLS + WRITE_TOOLS if any(b["can_write"] for b in books) else TOOLS)
 
 

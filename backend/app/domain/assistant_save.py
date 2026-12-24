@@ -29,13 +29,18 @@ def currencies(db: Session, steps: list[dict]) -> list[dict]:
                                 if e["account_id"] in found}} for s in steps]
 
 
-def apply(db: Session, book_id: UUID, steps: list[dict]) -> None:
-    """Each step through its route, which commits. `db` must be a session that marks what it writes."""
+def check_currencies(db: Session, steps: list[dict]) -> None:
+    """Before the first step, so that a refused draft leaves nothing behind."""
     for step in steps:
         for account_id, currency in step["currencies"].items():
             now = db.execute(text("select currency from accounts where id = :i"), {"i": account_id}).scalar()
             if now != currency:
                 raise HTTPException(409, "conflict")
+
+
+def apply(db: Session, book_id: UUID, steps: list[dict]) -> None:
+    """Each step through its route, which commits. `db` must be a session that marks what it writes."""
+    for step in steps:
         try:
             if "create" in step:
                 model, route = CREATE[step["create"]]
@@ -63,6 +68,7 @@ def save(user_id: UUID, book_id: UUID, chat_id: UUID, draft_id: UUID, auto: bool
             raise HTTPException(404, "not_found")
         if row.saved_at:
             return
+        check_currencies(db, row.steps)
         apply(db, book_id, row.steps)
         db.execute(text("update ai_drafts set saved_at = now(), auto = :a where id = :d"), {"a": auto, "d": draft_id})
         db.commit()

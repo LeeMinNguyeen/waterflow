@@ -13,27 +13,36 @@ KEPT = "created_at > now() - interval '7 days'"
 TOOLS = assistant_drafts.TOOLS
 
 
+def _content(steps: list[dict]) -> list:
+    """What makes two drafts the same change: a new record's id doesn't, an edited one's and its version do."""
+    return [(s["shows"], s["currencies"], (s["id"], s["body"]) if "update" in s else None) for s in steps]
+
+
 def prepare(user_id: UUID, connection_id: UUID, book_id: UUID, name: str, arguments: str) -> tuple[dict, UUID | None]:
     """What to tell the app, and the waiting change's id (None: refused). One already waiting with the same content
     is returned again, so a retried call doesn't add a second."""
     answer, steps = assistant_drafts.run(user_id, book_id, name, arguments)
     if not steps:
         return json.loads(answer), None
-    shows = [s["shows"] for s in steps]
+    answer = json.loads(answer)
     with user_session(user_id) as db:
+        steps = assistant_save.currencies(db, steps)
         waiting = db.execute(text(
             f"select id, book_id, steps from mcp_drafts where connection_id = :c and saved_at is null and {KEPT}"),
             {"c": connection_id}).all()
-        same = next((w.id for w in waiting if w.book_id == book_id and [s["shows"] for s in w.steps] == shows), None)
-        if same is None:
+        same = next((w.id for w in waiting if w.book_id == book_id and _content(w.steps) == _content(steps)), None)
+        if same is not None:
+            answer |= {"already_waiting": "nothing was added, this change waits already;"
+                                          " a second identical record needs a different note"}
+        else:
             if len(waiting) >= WAITING:
                 return {"error": "too many changes are waiting: the user has to save or discard some first"}, None
             same = db.execute(text(
                 "insert into mcp_drafts (connection_id, user_id, book_id, steps)"
                 " values (:c, :u, :b, cast(:s as jsonb)) returning id"),
                 {"c": connection_id, "u": user_id, "b": book_id,
-                 "s": json.dumps(assistant_save.currencies(db, steps), ensure_ascii=False)}).scalar()
-    return json.loads(answer), same
+                 "s": json.dumps(steps, ensure_ascii=False)}).scalar()
+    return answer, same
 
 
 def save(user_id: UUID, draft_id: UUID) -> None:
@@ -47,6 +56,15 @@ def save(user_id: UUID, draft_id: UUID) -> None:
             return
         if not db.execute(text("select mcp_on()")).scalar():
             raise HTTPException(409, "mcp_off")
-        assistant_save.apply(db, row.book_id, row.steps)
-        db.execute(text("update mcp_drafts set saved_at = now() where id = :d"), {"d": draft_id})
+        assistant_save.check_currencies(db, row.steps)
+        assistant_save.apply(db, row.book_id, row.steps[:-1])
+        # Marked in the transaction that the last step's route commits: a second save, a discard or a withdrawn
+        # permission waits for it, and a failure leaves the change waiting.
+        claimed = db.execute(text("update mcp_drafts set saved_at = now() where id = :d and saved_at is null"),
+                             {"d": draft_id}).rowcount
+        if not claimed:
+            if db.execute(text("select 1 from mcp_drafts where id = :d"), {"d": draft_id}).first():
+                return
+            raise HTTPException(404, "not_found")
+        assistant_save.apply(db, row.book_id, row.steps[-1:])
         db.commit()
