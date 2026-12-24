@@ -272,8 +272,11 @@ def answer(turn: Turn, question_id: UUID, message_id: UUID, emit) -> str | None:
         log.exception("an answer failed")
         error = "unexpected_error"
     if turn.counted and error and error.startswith("ai_") and not said and not used:
-        with user_session(turn.user_id) as db:      # its own transaction: a deleted chat must not undo it
-            db.execute(text("select ai_refund_question()"))
+        try:
+            with user_session(turn.user_id) as db:      # its own transaction: a deleted chat must not undo it
+                db.execute(text("select ai_refund_question()"))
+        except Exception:
+            log.exception("a failed question couldn't be given back")
     try:
         with user_session(turn.user_id) as db:
             db.execute(text(

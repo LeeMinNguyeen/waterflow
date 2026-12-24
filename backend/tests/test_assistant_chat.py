@@ -584,6 +584,13 @@ def test_a_question_the_provider_fails_before_answering_is_not_counted_ten_times
         c.execute(text("update ai_usage set failed_on = failed_on - 1 where user_id = :u"), {"u": book.user})
     Fake.script = [503]
     assert book.ask()[1][-1]["type"] == "error" and used() == 1          # a new day
+    book.client.put("/v1/ai/key", headers=auth(book.user),
+                    json={"provider_id": book.provider, "key": "sk-own", "confirmed": True})
+    book.client.put("/v1/ai/choice", headers=auth(book.user),
+                    json={"provider_id": book.provider, "model": "m1", "own_key": True})
+    Fake.script = [503]
+    assert book.ask(chat=str(uuid.uuid4()))[1][-1]["type"] == "error" and Fake.seen[-1][0] == "Bearer sk-own"
+    assert used() == 1                                                   # an own key gives nothing back
 
 
 def test_a_question_that_fails_part_way_is_still_counted(book):
