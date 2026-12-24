@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.api.routes.v1.upcoming import book_upcoming
 from app.core.db import user_session
-from app.domain.bills import installment_plans
+from app.domain.bills import first_after, installment_plans, statement_date
 from app.domain.dashboard import dashboard
 
 log = logging.getLogger(__name__)
@@ -373,6 +373,8 @@ def monthly(db: Session, book_id: UUID, money: Money, a: Monthly) -> dict:
     most = max(rows, key=lambda r: r["spent"])
     return {"month_with_the_most_spending": {"month": most["month"], "spent": money(most["spent"])}
                                             if most["spent"] > 0 else None,
+            "total_spent": money(sum(r["spent"] for r in rows)), "total_income": money(sum(r["income"] for r in rows)),
+            "left_out_of_the_totals_for_lack_of_a_rate": sum(r["not_converted"] for r in rows),
             "months": [{"month": r["month"], "spent": money(r["spent"]), "income": money(r["income"])}
                        | ({"left_out_for_lack_of_a_rate": r["not_converted"]} if r["not_converted"] else {})
                        for r in rows]}
@@ -397,11 +399,20 @@ def loans(db: Session, book_id: UUID, money: Money, a: Nothing) -> dict:
 
 def card_installments(db: Session, book_id: UUID, money: Money, a: Nothing) -> dict:
     today = db.execute(text("select (now() at time zone timezone)::date from books where id = :b"), {"b": book_id}).scalar()
-    cards = {r["id"]: r for r in _rows(db, "select id, name, currency from accounts where book_id = :b", b=book_id)}
+    cards = {r["id"]: r for r in _rows(db, "select id, name, currency, statement_day, payment_due_day from accounts"
+                                           " where book_id = :b", b=book_id)}
     out = []
     for p in installment_plans(db, book_id, today):
         card = cards[p["account_id"]]
-        out.append({"card": card["name"], "payee": p["payee"], "bought_on": p["occurred_on"],
+        end = {}
+        if not p["ended_on"]:
+            last = statement_date(p["first_statement"], p["months"], card["statement_day"])
+            if p["billed"] < p["months"]:
+                end = {"months_left_to_bill": p["months"] - p["billed"], "last_statement_on": last}
+            due = card["payment_due_day"] and first_after(last, card["payment_due_day"])
+            if due and due >= today:
+                end["last_payment_due_on"] = due
+        out.append(end | {"card": card["name"], "payee": p["payee"], "bought_on": p["occurred_on"],
                     "amount": money(p["amount"], card["currency"]), "months": p["months"],
                     "each_month": money(p["installment"], card["currency"]), "months_billed": p["billed"],
                     "left_to_bill": money(p["left_to_bill"], card["currency"]), "ended_on": p["ended_on"]})
@@ -414,7 +425,15 @@ def people(db: Session, book_id: UUID, money: Money, a: Nothing) -> dict:
     def owing(side: str) -> list[dict]:
         return [{"name": r["name"], "amount": money(r[side], r["currency"])} for r in rows if r[side]]
 
-    return {"people_who_owe_the_user": owing("owed_to_you"), "people_the_user_owes": owing("you_owe")}
+    def in_all(side: str) -> list[str]:
+        sums = {}
+        for r in rows:
+            if r[side]:
+                sums[r["currency"]] = sums.get(r["currency"], 0) + r[side]
+        return [money(amount, currency) for currency, amount in sums.items()]
+
+    return {"people_who_owe_the_user": owing("owed_to_you"), "owed_to_the_user_in_all": in_all("owed_to_you"),
+            "people_the_user_owes": owing("you_owe"), "the_user_owes_in_all": in_all("you_owe")}
 
 
 TOOLS = {

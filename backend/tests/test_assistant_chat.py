@@ -208,6 +208,14 @@ def test_a_failing_provider_keeps_the_question(book, answer, code):
     assert question["content"] == "Still there?" and (kept["content"], kept["error"]) == ("", code)
 
 
+def test_the_model_can_calculate(book):
+    Fake.script = [call("calculate", operation="multiply", numbers=["90,000 VND", "3"]), say("270,000 VND")]
+    book.ask("What is 3 times 90k?")
+    [result] = [json.loads(m["content"]) for m in Fake.seen[-1][1]["messages"] if m["role"] == "tool"]
+    assert result["result"] == "270,000 VND"
+    assert "calculate" in [t["function"]["name"] for t in Fake.seen[0][1]["tools"]]
+
+
 def test_a_model_that_never_stops_calling_tools_is_stopped(book):
     Fake.script = [call("totals", **{"from": "2026-10-01", "to": "2026-10-31"})] * 20
     _, events = book.ask()

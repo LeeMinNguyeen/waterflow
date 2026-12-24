@@ -91,7 +91,7 @@ def parts(total: int, n: int) -> list[int]:
     return [each] * (n - 1) + [total - each * (n - 1)]
 
 
-def _statement(first_statement: date, number: int, statement_day: int) -> date:
+def statement_date(first_statement: date, number: int, statement_day: int) -> date:
     m = first_statement.month - 1 + number - 1
     return _on(first_statement.year + m // 12, m % 12 + 1, statement_day)
 
@@ -100,7 +100,7 @@ def billed(plan, statement_day: int, closed: date) -> int:
     """How many installments the statements up to `closed` have billed."""
     if plan.ended_on and plan.ended_on <= closed:
         return plan.months
-    return sum(_statement(plan.first_statement, k, statement_day) <= closed for k in range(1, plan.months + 1))
+    return sum(statement_date(plan.first_statement, k, statement_day) <= closed for k in range(1, plan.months + 1))
 
 
 PLANS = """
