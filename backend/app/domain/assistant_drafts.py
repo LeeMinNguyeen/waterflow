@@ -22,6 +22,7 @@ from app.api.routes.v1.books import get_book
 from app.core.db import user_session
 from app.domain import assistant_edits
 from app.domain.assistant_book import Amount, Arguments, Book, Day, Longer, Refused, Words, draft, entry
+from app.domain.assistant_tools import compact
 
 log = logging.getLogger(__name__)
 
@@ -32,9 +33,8 @@ LIABILITIES = ("credit_card", "loan", "other_liability")
 class Transaction(Arguments):
     type: Literal["expense", "income", "refund"]
     amount: Amount
-    account: Words = Field(description="The name of the account it was paid from; for income, paid into")
-    category: Words | None = Field(None, description="'Parent > Child', or a name alone. Only one the user named or a"
-                                              " tool showed, else leave out")
+    account: Words = Field(description="The account it was paid from (income: paid into), named as the user wrote it")
+    category: Words | None = Field(None, description="Leave out unless the user named a category or a tool showed it")
     payee: Longer | None = Field(None, description="Who was paid, or who paid")
     note: Longer | None = None
     date: Day | None = Field(None, description="YYYY-MM-DD. Leave out for today")
@@ -182,8 +182,7 @@ def definitions() -> list[dict]:
     """The tools as an OpenAI-compatible request names them."""
     out = []
     for name, (arguments, _, description) in TOOLS.items():
-        schema = arguments.model_json_schema()
-        schema.pop("title", None)
+        schema = compact(arguments.model_json_schema())
         out.append({"type": "function", "function": {"name": name, "description": description, "parameters": schema}})
     return out
 

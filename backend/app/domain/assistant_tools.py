@@ -35,6 +35,12 @@ Words = Annotated[str, Field(min_length=1, max_length=100)]
 class Arguments(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
+    @model_validator(mode="before")
+    @classmethod
+    def blank_is_left_out(cls, given):
+        """Small models send "" for what they mean to leave out."""
+        return {k: v for k, v in given.items() if v != ""} if isinstance(given, dict) else given
+
 
 class Period(Arguments):
     date_from: Day = Field(alias="from", description="First day, YYYY-MM-DD")
@@ -59,7 +65,7 @@ class Transactions(Arguments):
                                               " sub-categories are included")
     account: Words | None = Field(None, description="An account's name")
     search: Words | None = Field(None, description="Text in the payee or note")
-    order: Literal["newest", "largest"] = Field("newest", description="'largest' for the biggest amounts")
+    order: Literal["newest", "largest"] = Field("newest", description="'largest' only when asked for the biggest")
     limit: int = Field(50, ge=1, le=MAX_TRANSACTIONS, description="Most records listed; the totals cover all that match")
 
 
@@ -187,7 +193,7 @@ def spending(db: Session, book_id: UUID, money: Money, a: Spending) -> dict:
           from g order by spent desc, name limit :n""",
         b=book_id, n=MAX_GROUPS, **{"from": a.date_from, "to": a.date_to})
     first = rows[0] if rows else {"total": 0, "not_converted": 0, "groups": 0}
-    return {"from": a.date_from, "to": a.date_to, "by": a.by, "total_spent": money(first["total"]),
+    return {"from": a.date_from, "to": a.date_to, "by": a.by, "total_spent_in_all_groups": money(first["total"]),
             "groups": [{a.by: r["name"], "spent": money(r["spent"]), "transactions": r["entries"]} for r in rows],
             "groups_not_listed": first["groups"] - len(rows),
             "left_out_for_lack_of_a_rate": first["not_converted"]}
@@ -360,8 +366,9 @@ def monthly(db: Session, book_id: UUID, money: Money, a: Monthly) -> dict:
     most = max(rows, key=lambda r: r["spent"])
     return {"month_with_the_most_spending": {"month": most["month"], "spent": money(most["spent"])}
                                             if most["spent"] > 0 else None,
-            "months": [{"month": r["month"], "spent": money(r["spent"]), "income": money(r["income"]),
-                        "left_out_for_lack_of_a_rate": r["not_converted"]} for r in rows]}
+            "months": [{"month": r["month"], "spent": money(r["spent"]), "income": money(r["income"])}
+                       | ({"left_out_for_lack_of_a_rate": r["not_converted"]} if r["not_converted"] else {})
+                       for r in rows]}
 
 
 def loans(db: Session, book_id: UUID, money: Money, a: Nothing) -> dict:
@@ -410,10 +417,11 @@ TOOLS = {
                 " month', month by month and trends."),
     "spending": (Spending, spending,
                  "Spending of one period (expenses less refunds) split by category or payee, the largest first. For"
-                 " 'where did the money go' and 'how much on a category'. Not for comparing months: use monthly."),
+                 " 'where did the money go'. For how much on ONE category use transactions with that category. Not for"
+                 " comparing months: use monthly."),
     "transactions": (Transactions, transactions,
                      "Single records with date, amount, account, category, payee and note, newest first, and the totals"
-                     " of all that match. For 'show me', 'latest' and 'biggest'. Leave 'from' and 'to' out for the"
+                     " of all that match. For 'show me', 'latest', 'biggest' and 'how much on a category'. Leave 'from' and 'to' out for the"
                      " latest records of any date. For spending records set type to 'expense'. Dates select by the"
                      " month a record counts in."),
     "accounts": (Nothing, accounts,
@@ -433,12 +441,28 @@ MCP_TOOLS = TOOLS | {
 }
 
 
+UNSENT = {"title", "additionalProperties", "pattern", "minLength", "maxLength"}
+
+
+def compact(schema):
+    """A schema without what a model doesn't need: the tool's class checks the arguments, and a local model's context
+    is small."""
+    if isinstance(schema, list):
+        return [compact(x) for x in schema]
+    if not isinstance(schema, dict):
+        return schema
+    options = [x for x in schema.get("anyOf", []) if x != {"type": "null"}]
+    if len(options) == 1:
+        schema = {**{k: v for k, v in schema.items() if k != "anyOf"}, **options[0]}
+    return {k: compact(v) for k, v in schema.items()
+            if not (k in UNSENT and not isinstance(v, dict)) and not (k == "default" and v is None)}
+
+
 def definitions() -> list[dict]:
     """The tools as an OpenAI-compatible request names them."""
     out = []
     for name, (arguments, _, description) in TOOLS.items():
-        schema = arguments.model_json_schema(by_alias=True)
-        schema.pop("title", None)
+        schema = compact(arguments.model_json_schema(by_alias=True))
         out.append({"type": "function", "function": {"name": name, "description": description, "parameters": schema}})
     return out
 

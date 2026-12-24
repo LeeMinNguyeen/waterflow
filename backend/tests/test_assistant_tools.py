@@ -54,6 +54,12 @@ def test_an_empty_period_before_is_not_compared(client, made):
     assert got["period_before"]["records"].startswith("none") and "change_in_spending" not in got
 
 
+def test_a_blank_argument_is_left_out(client, made):
+    u, bid = made
+    blank = run(u, bid, "transactions", account="", search="", category="", **{"from": "", "to": ""})
+    assert blank["matching"] == run(u, bid, "transactions")["matching"] > 0
+
+
 def test_the_period_before():
     from app.domain.assistant_tools import _previous
     assert _previous(date(2026, 3, 1), date(2026, 3, 31)) == (date(2026, 2, 1), date(2026, 2, 28))
@@ -64,7 +70,7 @@ def test_the_period_before():
 def test_spending_and_transactions_are_added_up_by_the_database(made):
     u, bid = made
     by_category = run(u, bid, "spending", by="category", **month())
-    assert by_category["total_spent"] == "75,000 VND"
+    assert by_category["total_spent_in_all_groups"] == "75,000 VND"
     assert [(g["category"], g["spent"]) for g in by_category["groups"]] == [("Food > Cafe", "45,000 VND"), ("Food", "30,000 VND")]
     [payee] = run(u, bid, "spending", by="payee", **month())["groups"]
     assert (payee["spent"], payee["transactions"]) == ("75,000 VND", 2)

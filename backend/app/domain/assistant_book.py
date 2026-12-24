@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -42,6 +42,14 @@ class Refused(Exception):
 
 class Arguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def blank_is_left_out(cls, given):
+        """Small models send "" for what they mean to leave out. In a new_ field it clears, so it stays."""
+        if not isinstance(given, dict):
+            return given
+        return {k: v for k, v in given.items() if v != "" or k.startswith("new_")}
 
 
 class Book:
@@ -80,7 +88,10 @@ class Book:
         rows = self.rows("select c.id, case when p.id is null then c.name else p.name || ' > ' || c.name end as name,"
                          " c.name as short from categories c left join categories p on p.id = c.parent_id"
                          " where c.book_id = :b and c.kind = :k and c.archived_at is null order by 2", k=kind)
-        return _one(rows, name, f"{kind} category")
+        try:
+            return _one(rows, name, f"{kind} category")
+        except Refused as e:
+            raise Refused(f"{e}. If the user named no category, call again without one") from None
 
     def person(self, name: str):
         rows = self.rows("select c.id, c.name, a.currency from contacts c join accounts a on a.id = c.id"

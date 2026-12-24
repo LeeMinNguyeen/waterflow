@@ -129,7 +129,7 @@ def says_month(text, months_ago):
 
 
 ADVICE = re.compile(r"\b(recommend|suggest|consider|you should|you might want|tip)|bạn nên|đề xuất|khuyên|gợi ý", re.I)
-CHANGE = re.compile(r"increas|decreas|more than|less than|higher than|lower than|tăng|giảm", re.I)
+CHANGE = re.compile(r"increas|decreas|more than|less than|higher than|lower than|tăng|giảm|cao hơn|thấp hơn|nhiều hơn|ít hơn", re.I)
 
 
 def top_month(a):
@@ -152,7 +152,7 @@ def latest(a):
 
 
 def category_last_month(a):
-    return None if number(a["text"], LUNCHES[1]) else "wrong amount"
+    return None if number(a["text"], LUNCHES[1]) and not number(a["text"], SPENT[1]) else "wrong amount"
 
 
 def balance(a):

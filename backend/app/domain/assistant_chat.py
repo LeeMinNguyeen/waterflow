@@ -34,7 +34,15 @@ OWN_WORDS_ONLY = {"totals", "monthly"}      # tools whose answers hold nothing a
 
 SYSTEM = """You are the Assistant in Waterflow, a spending tracker. You answer about one book, which you read with the \
 tools.
-Today is {today}. This month is {month}. Last month was {last_month}. The book's currency is {currency}.
+Today is {today}. This year began {year}. This month is {month}. Last month was {last_month}. The book's currency is \
+{currency}.
+Which tool:
+- which month, or month by month: monthly
+- spent or earned in a period, or an overview: totals
+- how much on one category or account: transactions with that filter; a split by category or payee: spending
+- the latest or particular records: transactions, with no from or to unless the user names a period
+- add a record: draft_transaction. Change one that exists: draft_transaction_edit
+Rules:
 - Reply in the language of the user's last message, even when names and notes in the book are in another language.
 - Answer only the last message, briefly. Give advice only when asked, and then only budgeting tips, no investment, \
 tax or loan advice.
@@ -51,7 +59,7 @@ def _system(today: date, currency: str) -> str:
     first = today.replace(day=1)
     end = (first + timedelta(days=31)).replace(day=1) - timedelta(days=1)
     before = first - timedelta(days=1)
-    return SYSTEM.format(today=today, currency=currency, month=f"{first} to {end}",
+    return SYSTEM.format(today=today, currency=currency, year=today.replace(month=1, day=1), month=f"{first} to {end}",
                          last_month=f"{before.replace(day=1)} to {before}")
 
 
