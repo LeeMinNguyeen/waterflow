@@ -513,3 +513,35 @@ def test_saving_is_one_way():
     run(user, "update mcp_drafts set saved_at = now()")
     run(user, "update mcp_drafts set saved_at = null")
     assert q(user, "select saved_at is not null from mcp_drafts") == [(True,)]
+
+
+@pytest.mark.parametrize("call_", ["approve", "set"])
+@pytest.mark.parametrize("gone", ["member", "book"])
+def test_removing_the_books_creator_or_the_book_does_not_deadlock(database, gone, call_):
+    creator, (book,) = setup(f"dl_{gone[0]}{call_[0]}")
+    other = new_user(f"mcp_co_{uuid.uuid4().hex[:6]}")
+    share(creator, book, other, "owner")
+    client = register()
+    connection = approve(creator, client, [book], code := uuid.uuid4().hex)
+    assert exchange(client, code, "a" + code, "f" + code)
+    result = []
+
+    def calling():
+        try:
+            if call_ == "approve":
+                approve(creator, register(), [book], uuid.uuid4().hex)
+            else:
+                call(creator, "select mcp_set_books(:i, :b)", i=connection, b=[book])
+            result.append("done")
+        except DBAPIError as e:
+            result.append(type(e.orig).__name__)
+
+    thread = threading.Thread(target=calling)
+    where = ("book_members where book_id = :b and user_id = :u" if gone == "member" else "books where id = :b")
+    with database.connect().execution_options(isolation_level="READ COMMITTED") as c, c.begin():
+        c.execute(text(f"select 1 from {where} for update"), {"b": book, "u": creator})
+        thread.start()
+        time.sleep(0.5)
+        c.execute(text(f"delete from {where}"), {"b": book, "u": creator})
+    thread.join(10)
+    assert result and result[0] != "DeadlockDetected"

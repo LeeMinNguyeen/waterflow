@@ -152,8 +152,10 @@ begin
   if (p_write <@ p_books) is not true then
     raise exception 'mcp_books_invalid: changes only in a chosen book';
   end if;
-  -- Held so that a member made a viewer meanwhile waits, and then loses what this gives.
-  perform 1 from book_members where user_id = u and book_id = any (p_write) order by book_id for share;
+  -- Books, then memberships: the order a book's deletion takes them. The key lock still lets a removal move a book's
+  -- creator. Held so that a member made a viewer meanwhile waits, and then loses what this gives.
+  perform 1 from books where id = any (p_books) order by id for key share;
+  perform 1 from book_members where user_id = u and book_id = any (p_books) order by book_id for share;
   for b in select distinct unnest(p_books) loop
     perform 1 from books k join book_members m on m.book_id = k.id
       where k.id = b and m.user_id = u and m.accepted_at is not null and k.mcp_allowed_at is not null
@@ -193,8 +195,11 @@ begin
     raise exception 'mcp_books_invalid: changes only in a chosen book';
   end if;
   -- A kept book's row is touched only when its permission changes, after every lock, and removals come last: deleting first would deadlock with a revocation.
-  -- The memberships whose permission may change, held first: a removal or a demotion then waits instead of deadlocking.
-  perform 1 from book_members m where m.user_id = u and (m.book_id = any (p_write) or m.book_id in (
+  -- Books, then memberships: the order a book's deletion takes them. The key lock still lets a removal move a book's
+  -- creator. A removal or a demotion then waits instead of deadlocking.
+  perform 1 from books where id = any (p_books) or id in (
+    select g.book_id from mcp_connection_books g where g.connection_id = p_connection) order by id for key share;
+  perform 1 from book_members m where m.user_id = u and (m.book_id = any (p_books) or m.book_id in (
     select g.book_id from mcp_connection_books g where g.connection_id = p_connection and g.can_write))
    order by m.book_id for share;
   for b in select distinct unnest(p_books) loop
