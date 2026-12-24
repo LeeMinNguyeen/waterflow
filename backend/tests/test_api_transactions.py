@@ -714,3 +714,19 @@ def test_a_restored_purchase_keeps_its_plan(client):
         "occurred_on": "2026-10-20", "entries": [{"account_id": card, "amount": -due["amount"]}]})
     assert r.status_code == 201, r.text
     assert client.get(f"/v1/books/{other}/accounts/{card}/bill", headers=auth(u)).json()["fees"] == []
+
+
+def test_a_restore_uses_only_the_version_that_was_deleted(client, database):
+    u = signed_up(client)
+    bid, accounts = new_book_with_accounts(client, u)
+    tid, base = str(uuid.uuid4()), f"/v1/books/{bid}/transactions"
+    made = client.post(base, headers=auth(u), json={"id": tid, "type": "expense", "occurred_on": "2026-10-05",
+                                                    "entries": [{"account_id": accounts["Cash"], "amount": -100}]}).json()
+    assert client.put(f"{base}/{tid}", headers=auth(u), json={
+        "type": "expense", "occurred_on": "2026-10-05", "version": 1,
+        "entries": [{**made["entries"][0], "amount": -200}]}).status_code == 200
+    assert client.delete(f"{base}/{tid}?version=2", headers=auth(u)).status_code == 204
+    with database.connect() as c:
+        c.execute(text("delete from transaction_history where transaction_id = :t and action = 'edited'"), {"t": tid})
+    assert client.get(f"{base}/deleted", headers=auth(u)).json() == []
+    assert client.post(f"{base}/{tid}/restore", headers=auth(u)).status_code == 404
