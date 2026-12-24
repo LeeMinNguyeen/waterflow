@@ -42,6 +42,12 @@ Amount = Annotated[str, Field(pattern=r"^[0-9]{1,16}(\.[0-9]{1,4})?$",
                               description="Digits, with '.' before decimals, no thousands separators: 45000 or 12.50")]
 
 
+# What people call an account by its type, when the book has one of that type under another name.
+KIND_WORDS = {"cash": "cash", "tiền mặt": "cash", "savings": "savings", "savings account": "savings",
+              "tiết kiệm": "savings", "checking": "checking", "checking account": "checking",
+              "credit card": "credit_card", "thẻ tín dụng": "credit_card"}
+
+
 class Refused(Exception):
     """Said to the model, so it can ask the user instead of guessing."""
 
@@ -90,6 +96,10 @@ class Book:
         """paid_with: a refusal lists only the accounts money is usually paid from or into."""
         rows = self.rows("select id, name, currency, kind::text as kind from accounts where book_id = :b"
                          " and archived_at is null and kind <> 'person' order by name")
+        kind = KIND_WORDS.get(_same(name))
+        of_kind = [r for r in rows if r.kind == kind]
+        if len(of_kind) == 1 and not any(_same(r.name) == _same(name) for r in rows):
+            return of_kind[0]
         usual = [r for r in rows if r.kind in ("cash", "checking", "savings", "credit_card")] if paid_with else []
         return _one(rows, name, "account", usual)
 
