@@ -19,6 +19,7 @@ grant select on books, book_members, accounts, contacts, categories, transaction
   currencies, fx_rates, book_fx_rates, account_balances, contact_balances,
   book_member_list, book_balances_converted, book_net_worth, book_txn_amounts, book_monthly_cashflow,
   book_monthly_category_spend, book_people, category_ancestors, budget_progress to waterflow_bench;
+grant select (book_id, transaction_id, action) on transaction_history to waterflow_bench;
 grant execute on function current_app_user(), can_read_book(uuid), can_write_book(uuid), is_book_owner(uuid),
   shares_a_book_with(uuid), my_readable_books(), my_book_role(uuid), find_user_by_username(text), book_ai_on(uuid),
   book_rate(uuid, char, char, date),

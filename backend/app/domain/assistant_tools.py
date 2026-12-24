@@ -38,8 +38,8 @@ class Arguments(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def blank_is_left_out(cls, given):
-        """Small models send "" for what they mean to leave out."""
-        return {k: v for k, v in given.items() if v != ""} if isinstance(given, dict) else given
+        """Models send "" or null for what they mean to leave out."""
+        return {k: v for k, v in given.items() if v not in ("", None)} if isinstance(given, dict) else given
 
 
 class Period(Arguments):
@@ -461,8 +461,15 @@ def compact(schema):
         said = " ".join(x["description"] + "." for x in (schema, options[0]) if "description" in x)
         schema = {**{k: v for k, v in schema.items() if k != "anyOf"}, **options[0],
                   **({"description": said.replace("..", ".")} if said else {})}
-    return {k: compact(v) for k, v in schema.items()
-            if not (k in UNSENT and not isinstance(v, dict)) and not (k == "default" and v is None)}
+    out = {k: compact(v) for k, v in schema.items()
+           if not (k in UNSENT and not isinstance(v, dict)) and not (k == "default" and v is None)}
+    # Some providers check a call against the schema and refuse a null it doesn't allow.
+    for name, field in out.get("properties", {}).items():
+        if name not in out.get("required", ()) and "type" in field:
+            field["type"] = [field["type"], "null"]
+            if "enum" in field:
+                field["enum"] = [*field["enum"], None]
+    return out
 
 
 def definitions() -> list[dict]:
