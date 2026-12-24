@@ -247,8 +247,8 @@ SIGN_IN_STATE = ("sessions", "remembered_devices", "password_resets", "calendar_
 def _sign_everyone_out(url: str) -> None:
     """The backup's sessions, remembered devices, reset links, calendar links and AI app connections would work
     again, even ones ended after it, and so would an invite used or revoked after it, and an AI key removed after it.
-    Sign-up, AI app access or a book's Assistant on at the backup's day, and off since, would be on again. A backup from before a table
-    existed lacks it: the migrations add it after the restore."""
+    Sign-up, AI app access or a book's Assistant on at the backup's day, and off since, would be on again.
+    A backup from before a table existed lacks it: the migrations add it after the restore."""
     with psycopg.connect(url, autocommit=True) as conn:
         for table in SIGN_IN_STATE:
             if conn.execute("select to_regclass(%s)", (f"public.{table}",)).fetchone()[0]:

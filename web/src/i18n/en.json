@@ -782,7 +782,7 @@
   },
   "restore": {
     "title": "Restore a backup",
-    "intro": "Replace everything on this server with a backup: the file downloaded from Backups, on this server or another, or a .dump file from the backups folder. The server first backs up what's here, then restarts, and everyone signs in again with the passwords from the backup's day. Unused invites stop working, and sign-up goes back to invite-only: make new invites, and open sign-up again if you want it open. Saved AI keys are deleted: enter them again.",
+    "intro": "Replace everything on this server with a backup: the file downloaded from Backups, on this server or another, or a .dump file from the backups folder. The server first backs up what's here, then restarts, and everyone signs in again with the passwords from the backup's day. Unused invites stop working, and sign-up goes back to invite-only: make new invites, and open sign-up again if you want it open. Saved AI keys are deleted: enter them again. The Assistant and AI apps are turned off: turn them on again where you want them.",
     "file": "Backup file",
     "choose": "Choose…",
     "password": "Your password",

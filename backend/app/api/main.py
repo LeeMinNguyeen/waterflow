@@ -74,18 +74,21 @@ class BodyLimit:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or (scope["method"] == "POST" and scope["path"] in RESTORES):
             return await self.app(scope, receive, send)
-        read, size, more = [], 0, True
+        body, more = bytearray(), True
         while more:
             message = await receive()
-            read.append(message)
-            size += len(message.get("body", b""))
-            if size > MAX_BODY:
+            if message["type"] != "http.request":
+                break
+            body += message.get("body", b"")
+            if len(body) > MAX_BODY:
                 refusal = JSONResponse({"detail": "request_too_large"}, status_code=413)
                 return await refusal(scope, receive, send)
             more = message.get("more_body", False)
+        # one message: replaying each piece as it came would hold up the event loop
+        read = [message] if more else [{"type": "http.request", "body": bytes(body), "more_body": False}]
 
         async def again():
-            return read.pop(0) if read else await receive()
+            return read.pop() if read else await receive()
 
         await self.app(scope, again, send)
 
