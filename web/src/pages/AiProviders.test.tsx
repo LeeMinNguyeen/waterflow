@@ -26,10 +26,26 @@ describe('AI providers', () => {
   })
 
   it('says what a test found', async () => {
-    fakeApi(routes({ 'POST /v1/admin/ai/providers/p/test': { ok: false, problem: 'ai_key_refused' } }))
+    fakeApi(routes({ 'GET /v1/ai': ai({ server }), 'POST /v1/admin/ai/providers/p/test': { ok: false, problem: 'ai_key_refused' } }))
     await renderApp(<AiProviders />)
     await userEvent.click(await screen.findByRole('button', { name: 'Test' }))
     expect(await screen.findByText('The AI provider refused the key.')).toBeInTheDocument()
+  })
+
+  it('says no key was sent, and drops the result once the key is removed', async () => {
+    let now: object | null = null
+    fakeApi(routes({ 'GET /v1/ai': () => ai({ server: now }), 'POST /v1/admin/ai/providers/p/test': { ok: false, problem: 'ai_key_refused' },
+      'DELETE /v1/admin/ai/server': () => { now = null } }))
+    const { unmount } = await renderApp(<AiProviders />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Test' }))
+    expect(await screen.findByText(/none was sent/)).toBeInTheDocument()
+    unmount()
+    now = server
+    await renderApp(<AiProviders />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Test' }))
+    expect(await screen.findByText('The AI provider refused the key.')).toBeInTheDocument()
+    await click('Remove')
+    await waitFor(() => expect(screen.queryByText('The AI provider refused the key.')).not.toBeInTheDocument())
   })
 
   it('warns what deleting takes with it before doing it', async () => {

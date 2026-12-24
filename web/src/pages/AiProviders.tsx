@@ -14,7 +14,7 @@ import { FormSection } from '../components/Page'
 import { primary, quiet } from '../components/quiet'
 import { Row, Rows } from '../components/Rows'
 import { host, useAi, useAiChanged } from '../lib/ai'
-import { send, type Ai, type AiProvider } from '../lib/api'
+import { ApiError, send, type Ai, type AiProvider } from '../lib/api'
 
 type View = { name: 'list' } | { name: 'add' } | { name: 'edit'; id: string } | { name: 'key' }
 type State = { error?: unknown; busy?: boolean }
@@ -51,25 +51,27 @@ export function AiProviders() {
   if (view.name === 'key' && ai.data.providers.length) return <ServerKey ai={ai.data} onDone={list} />
   return (
     <>
-      <Providers providers={ai.data.providers} onAdd={() => setView({ name: 'add' })} onEdit={(id) => setView({ name: 'edit', id })} />
+      <Providers ai={ai.data} onAdd={() => setView({ name: 'add' })} onEdit={(id) => setView({ name: 'edit', id })} />
       <Server ai={ai.data} onKey={() => setView({ name: 'key' })} />
       <ServerAiApps />
     </>
   )
 }
 
-function Providers({ providers, onAdd, onEdit }: { providers: AiProvider[]; onAdd: () => void; onEdit: (id: string) => void }) {
+function Providers({ ai: { providers, server }, onAdd, onEdit }: { ai: Ai; onAdd: () => void; onEdit: (id: string) => void }) {
   const { t } = useTranslation()
+  // A test sends the server's key only to the server's provider.
+  const keyFor = (p: AiProvider) => server?.provider_id === p.id && server.has_key && server.usable
   return (
     <FormSection title={t('aiServer.providers')}>
-      {providers.length ? <Rows>{providers.map((p) => <ProviderRow key={p.id} provider={p} onEdit={() => onEdit(p.id)} />)}</Rows>
+      {providers.length ? <Rows>{providers.map((p) => <ProviderRow key={`${p.id} ${p.model} ${keyFor(p)}`} provider={p} sendsKey={keyFor(p)} onEdit={() => onEdit(p.id)} />)}</Rows>
         : <Typography variant="body2">{t('aiServer.none')}</Typography>}
       <Button variant="outlined" sx={{ alignSelf: 'start' }} onClick={onAdd}>{t('aiServer.add')}</Button>
     </FormSection>
   )
 }
 
-function ProviderRow({ provider, onEdit }: { provider: AiProvider; onEdit: () => void }) {
+function ProviderRow({ provider, sendsKey, onEdit }: { provider: AiProvider; sendsKey: boolean; onEdit: () => void }) {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const [test, setTest] = useState<{ busy?: boolean; ok?: boolean; problem?: string | null; error?: unknown }>({})
@@ -86,7 +88,7 @@ function ProviderRow({ provider, onEdit }: { provider: AiProvider; onEdit: () =>
       <>
         {provider.model} · {host(provider.base_url)}
         <Box component="span" role="status" sx={{ display: 'block', color: test.ok ? 'success.main' : 'error.main' }}>
-          {test.ok ? t('aiServer.answered') : test.problem ? t(`errors.${test.problem}`, t('errors.ai_model_failed')) : test.error ? errorText(test.error) : null}
+          {test.ok ? t('aiServer.answered') : test.problem === 'ai_key_refused' && !sendsKey ? t('aiServer.testNoKey') : test.problem ? t(`errors.${test.problem}`, t('errors.ai_model_failed')) : test.error ? errorText(test.error) : null}
         </Box>
       </>
     }>
@@ -111,9 +113,15 @@ function fields(e: FormEvent<HTMLFormElement>) {
   return Object.fromEntries([...new FormData(e.currentTarget)].map(([k, v]) => [k, String(v).trim()]))
 }
 
-function AddProvider({ onDone }: { onDone: () => void }) {
+function useProviderError() {
   const { t } = useTranslation()
   const errorText = useErrorText()
+  return (error: unknown) => error instanceof ApiError && error.code === 'name_taken' ? t('aiServer.nameTaken') : errorText(error)
+}
+
+function AddProvider({ onDone }: { onDone: () => void }) {
+  const { t } = useTranslation()
+  const errorText = useProviderError()
   const { run, busy, error } = useRun()
   return (
     <>
@@ -135,7 +143,7 @@ function AddProvider({ onDone }: { onDone: () => void }) {
 
 function EditProvider({ provider, onDone }: { provider: AiProvider; onDone: () => void }) {
   const { t } = useTranslation()
-  const errorText = useErrorText()
+  const errorText = useProviderError()
   const save = useRun()
   const remove = useRun()
   const [deleting, setDeleting] = useState(false)
@@ -237,10 +245,13 @@ function ServerKey({ ai, onDone }: { ai: Ai; onDone: () => void }) {
   return (
     <>
       <Back title={t('aiServer.serverKey')} onClick={onDone} />
-      <AiKeyForm providers={ai.providers} initial={ai.server?.provider_id} confirmText={t('aiServer.confirm')} optional
+      <AiKeyForm providers={ai.providers} initial={ai.server?.provider_id} confirmText={t('aiServer.confirm')} optional={!ai.server?.has_key}
         onSave={async (provider_id, key) => {
-          await send('PUT', '/v1/admin/ai/server', { provider_id, key: key || undefined, confirmed: true })
-          await changed()
+          try {
+            await send('PUT', '/v1/admin/ai/server', { provider_id, key: key || undefined, confirmed: true })
+          } finally {
+            await changed()
+          }
           onDone()
         }} />
     </>

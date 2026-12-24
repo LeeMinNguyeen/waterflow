@@ -1069,6 +1069,8 @@
     "confirm": "Tôi hiểu, và tôi lưu khóa này cho mọi người trên máy chủ.",
     "limit": "Giới hạn hằng tháng",
     "limitLabel": "Số câu hỏi mỗi người mỗi tháng",
-    "limitHint": "Tính các câu hỏi dùng khóa của máy chủ, từ 0 đến 100.000. Số 0 là không cho hỏi."
+    "limitHint": "Tính các câu hỏi dùng khóa của máy chủ, từ 0 đến 100.000. Số 0 là không cho hỏi.",
+    "testNoKey": "Nhà cung cấp đòi khóa nhưng không có khóa nào được gửi. Kiểm tra chỉ gửi khóa của máy chủ cho đúng nhà cung cấp của khóa đó.",
+    "nameTaken": "Đã có nhà cung cấp mang tên này."
   }
 }
