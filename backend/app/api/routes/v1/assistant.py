@@ -240,7 +240,7 @@ def _turn(db: Session, user_id: UUID, book_id: UUID, chat_id: UUID, asked: tuple
         key = ai_keys.decrypt(option.key_ciphertext, user_id if option.own_key else ai_keys.SERVER, option.base_url)
         if key is None:
             raise HTTPException(409, "ai_key_unreadable")
-    return assistant_chat.Turn(user_id, book_id, chat_id, option.base_url, option.model, key), option, fell_back
+    return assistant_chat.Turn(user_id, book_id, chat_id, option.base_url, option.model, key, not option.own_key), option, fell_back
 
 
 @router.post("/chats/{chat_id}/messages")
