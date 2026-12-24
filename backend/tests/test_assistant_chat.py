@@ -451,3 +451,11 @@ def test_a_deleted_or_archived_person_counts_as_gone(book):
                           json={"version": 1, "archived": True})
     assert r.status_code == 200, r.text
     assert book.messages()[-1]["drafts"][0]["records"] == [record | {"gone": True}]
+
+
+def test_a_new_account_always_waits_for_save(book):
+    book.put("/assistant/auto-save", {"on": True})
+    Fake.script = [call("draft_account", name="MoMo", kind="cash"), say("ok")]
+    _, events = book.ask("Add MoMo")
+    assert next(e for e in events if e["type"] == "draft")["saved"] is False
+    assert "MoMo" not in {a["name"] for a in book.client.get(f"{book.path}/accounts", headers=auth(book.user)).json()}

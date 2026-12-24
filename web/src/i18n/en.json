@@ -907,7 +907,7 @@
     "disclaimer": "AI can make mistakes. Don't treat its answers as financial advice.",
     "used": "{{used}} of {{limit}} questions used this month on the server's key",
     "autoSave": "Save new records without asking",
-    "autoSaveHint": "Only for you, in this book. Changes to existing records always ask, and in a shared book it may ask again.",
+    "autoSaveHint": "Only for you, in this book. New accounts and changes to existing records always ask, and in a shared book it may ask again.",
     "answering": "Answering",
     "save": "Save",
     "saved": "Saved",
