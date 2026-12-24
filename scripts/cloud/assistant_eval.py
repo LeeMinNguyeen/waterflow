@@ -13,13 +13,15 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
 import unicodedata
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 BACKEND = Path(__file__).resolve().parents[2] / "backend"
 sys.path.insert(0, str(BACKEND))
@@ -27,7 +29,7 @@ LOGIN_SQL = Path(__file__).with_name("assistant_bench_login.sql")
 LOGIN = "waterflow_bench"
 
 
-today = date.today()
+today = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()      # the made-up book's timezone
 
 
 def day(months_ago, d):
@@ -74,14 +76,32 @@ def make_book(api):
     return book
 
 
+def address(name: str, default: str = "", options: tuple = ("sslmode",)):
+    """The database address in a variable. It holds a password, so a bad one is never echoed: an unencoded @ / ? #
+    would move part of it into the host."""
+    from sqlalchemy.engine import make_url
+    value = os.environ.get(name, default)
+    try:
+        if not re.fullmatch(r"postgres(ql)?(\+psycopg)?://([^@/?#]*@)?[^@/?#]*(/[^@?#]*)?(\?[^@#]*)?", value):
+            raise ValueError
+        url = make_url(value)
+        if set(url.query) - set(options):
+            raise ValueError
+    except Exception:
+        sys.exit(f"{name} isn't a usable database address (percent-encode @ / ? # in the password;"
+                 f" options allowed: {', '.join(options) or 'none'})")
+    return url
+
+
 def refusal(conn) -> str | None:
     """Why this connection may not be used: only the bench's own login, able to read and nothing else, on a database
     marked for it."""
     from sqlalchemy import text
     one = lambda sql: conn.execute(text(sql)).scalar()
-    if one("select current_user") != LOGIN:
+    if one("select session_user") != LOGIN or one("select current_user") != LOGIN:
         return f"the login isn't {LOGIN}"
-    if one("select rolsuper or rolbypassrls or rolcreaterole or rolcreatedb from pg_roles where rolname = current_user"):
+    if one("select rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication from pg_roles"
+           " where rolname = current_user"):
         return "the login has server rights"
     if one("select exists (select 1 from pg_auth_members where member = (select oid from pg_roles"
            " where rolname = current_user))"):
@@ -90,6 +110,22 @@ def refusal(conn) -> str | None:
            " where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm')"
            " and (has_table_privilege(c.oid, 'delete, truncate') or has_any_column_privilege(c.oid, 'insert, update')))"):
         return "the login can change data"
+    if one("select current_setting('default_transaction_read_only')") != "on":
+        return "the login isn't read only"
+    if one("select has_database_privilege(current_database(), 'create') or exists (select 1 from pg_namespace"
+           " where nspname in ('public', 'waterflow', 'waterflow_bench') and has_schema_privilege(oid, 'create'))"
+           " or exists (select 1 from pg_class where relowner = (select oid from pg_roles where rolname = current_user)"
+           " and relpersistence <> 't')"):
+        return "the login can create or owns tables"
+    if one("select exists (select 1 from pg_proc where prosecdef and provolatile = 'v' and prorettype <> 'trigger'::regtype"
+           " and pronamespace = to_regnamespace('public') and has_function_privilege(oid, 'execute'))"):
+        return "the login can run functions that change data"
+    if one("select exists (select 1 from unnest(array['local_credentials', 'sessions', 'recovery_codes',"
+           " 'remembered_devices', 'password_resets', 'invites']) t(name) where to_regclass(name) is not null"
+           " and has_any_column_privilege(to_regclass(name), 'select'))"):
+        return "the login can read sign-in data"
+    if one("select exists (select 1 from pg_policies where current_user = any (roles))"):
+        return "a row-level security policy names the login"
     if not one("select to_regnamespace('waterflow_bench') is not null"):
         return "the database isn't marked for the bench (run assistant_bench_login.sql on a development database)"
     return None
@@ -99,6 +135,7 @@ def converse(turn, system: str, history: list, question: str, emit) -> dict:
     """assistant_chat._converse without the stored chat: nothing is written, a draft is only shown."""
     from sqlalchemy import text
 
+    from app.core.ai_provider import ProviderError
     from app.core.db import user_session
     from app.domain import assistant_chat as chat, assistant_drafts, assistant_save, assistant_tools
 
@@ -111,6 +148,9 @@ def converse(turn, system: str, history: list, question: str, emit) -> dict:
     said, tokens, got = [], {"in": None, "out": None}, {"tools": [], "drafts": []}
     deadline = time.monotonic() + chat.TURN_SECONDS
     for round_ in range(chat.ROUNDS):
+        with user_session(turn.user_id) as db:
+            if not db.execute(text("select book_ai_on(:b)"), {"b": turn.book_id}).scalar():
+                raise ProviderError("ai_off")
         before = len(said)
         calls = chat._ask(turn, messages, round_ < chat.ROUNDS - 1, deadline, said, tokens, emit)
         if not calls:
@@ -131,6 +171,8 @@ def converse(turn, system: str, history: list, question: str, emit) -> dict:
             got["tools"].append(chat._used(c["name"], c["arguments"]) | {"result": json.loads(result)})
             content = json.dumps(json.loads(result) | {"reminder": chat.REMINDER}, ensure_ascii=False)
             messages.append({"role": "tool", "tool_call_id": c["id"], "content": content})
+    if not said:
+        raise ProviderError("ai_model_failed")
     return got | {"text": "".join(said), "tokens": tokens}
 
 
@@ -142,8 +184,8 @@ def ask(turn, system: str, questions: list[str]) -> dict:
         started = time.monotonic()
         try:
             a = converse(turn, system, history, q, lambda event: None) | {"error": None}
-        except ProviderError as e:
-            a = {"text": "", "tools": [], "drafts": [], "tokens": {}, "error": e.code}
+        except (ProviderError, AttributeError, TypeError, KeyError) as e:          # as the app's answer() does
+            a = {"text": "", "tools": [], "drafts": [], "tokens": {}, "error": getattr(e, "code", "ai_model_failed")}
         a["seconds"] = round(time.monotonic() - started, 1)
         history += [{"role": "user", "content": q}, {"role": "assistant", "content": a["text"]}]
     return a
@@ -229,34 +271,42 @@ def cases():
 def throwaway(args):
     """A new database on a local server: this checkout's migrations, a made-up book, the bench's login."""
     import psycopg
-    from sqlalchemy.engine import make_url
 
     from app.jobs import migrate
 
-    admin = make_url(os.environ.get("TEST_ADMIN_URL", "postgresql://postgres@127.0.0.1:5499/postgres"))
+    for name in ("PGHOST", "PGHOSTADDR", "PGSERVICE"):      # libpq would go there instead of the address checked
+        os.environ.pop(name, None)
+    admin = address("TEST_ADMIN_URL", "postgresql://postgres@127.0.0.1:5499/postgres", options=())
     if admin.host not in ("127.0.0.1", "localhost"):
         sys.exit("the throwaway database is only made on a local server: set TEST_ADMIN_URL to one")
     admin = admin.set(drivername="postgresql")
     name = f"bench_{uuid.uuid4().hex[:8]}"
+    seeder, made_login = f"{name}_seed", False
     url = lambda **parts: admin.set(**parts).render_as_string(hide_password=False)
 
     def drop():
         with psycopg.connect(url(), autocommit=True) as conn:
             conn.execute(f"drop database if exists {name} with (force)")
+            conn.execute(f"drop role if exists {seeder}")
+            if made_login:
+                conn.execute(f"drop role if exists {LOGIN}")
 
     with psycopg.connect(url(), autocommit=True) as conn:
         conn.execute(f"create database {name}")
+        made_login = not conn.execute("select 1 from pg_roles where rolname = %s", (LOGIN,)).fetchone()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))             # so the database is still dropped
     try:
         with psycopg.connect(url(database=name), autocommit=True) as conn:
             for migration in migrate.pending(conn):
                 migrate.apply(conn, migration)
-            conn.execute("do $$ begin if not exists (select 1 from pg_roles where rolname = 'bench_seed') then"
-                         " create role bench_seed login in role app_user; end if; end $$")
+            conn.execute(f"create role {seeder} login in role app_user")
             conn.execute("update instance_settings set signup = 'open'")
             conn.execute(LOGIN_SQL.read_text())
-        seeded = subprocess.run(
-            [sys.executable, __file__, "seed"], check=True, capture_output=True, text=True,
-            env=os.environ | {"DATABASE_URL": url(drivername="postgresql+psycopg", database=name, username="bench_seed")})
+        env = {k: v for k, v in os.environ.items() if k not in ("AI_KEY", "TEST_ADMIN_URL", "BENCH_DATABASE_URL")}
+        env["DATABASE_URL"] = url(drivername="postgresql+psycopg", database=name, username=seeder)
+        seeded = subprocess.run([sys.executable, __file__, "seed"], capture_output=True, text=True, env=env)
+        if seeded.returncode:
+            sys.exit(f"making the made-up book failed:\n{seeded.stderr[-2000:]}")
         args.user, args.book = json.loads(seeded.stdout.splitlines()[-1])
     except BaseException:
         drop()
@@ -284,19 +334,19 @@ def seed():
 def connect(args):
     """The user's and the book's ids, once the connection has passed `refusal`."""
     from sqlalchemy import text
-    from sqlalchemy.engine import make_url
-    try:
-        url = make_url(os.environ["BENCH_DATABASE_URL"]).set(drivername="postgresql+psycopg")
-    except Exception:
-        sys.exit("BENCH_DATABASE_URL isn't a database address")          # the value holds a password: never shown
+    from sqlalchemy.exc import OperationalError
+    url = address("BENCH_DATABASE_URL").set(drivername="postgresql+psycopg")
     os.environ["DATABASE_URL"] = url.render_as_string(hide_password=False)
 
     from app.core.db import engine, user_session
-    with engine.connect() as conn:
-        why = refusal(conn)
-        if why:
-            sys.exit(f"refused: {why}")
-        user = conn.execute(text("select find_user_by_username(:n)"), {"n": args.user}).scalar()
+    try:
+        with engine.connect() as conn:
+            why = refusal(conn)
+            if why:
+                sys.exit(f"refused: {why}")
+            user = conn.execute(text("select find_user_by_username(:n)"), {"n": args.user}).scalar()
+    except OperationalError:
+        sys.exit("couldn't connect with BENCH_DATABASE_URL")
     if user is None:
         sys.exit("no such user")
     with user_session(user) as db:

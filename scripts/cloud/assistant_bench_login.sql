@@ -1,6 +1,7 @@
 -- The Assistant test bench's login (assistant_eval.py). Run once, as the database's owner, on a DEVELOPMENT database
 -- only, again after a migration adds something the tools read; then give it a password with \password waterflow_bench.
--- It can only SELECT, row-level security still applies (no policy names a role), and it has no sign-in data.
+-- On the app's data it can only SELECT, row-level security still applies (no policy names a role), and it has no
+-- sign-in data. Postgres still lets any login make temporary tables and large objects.
 -- The schema waterflow_bench marks the database as one the bench may use.
 do $$ begin
   if not exists (select 1 from pg_roles where rolname = 'waterflow_bench') then

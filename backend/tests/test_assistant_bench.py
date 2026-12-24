@@ -7,8 +7,9 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import NullPool
 
-from api_helpers import new_book_with_accounts, signed_up
+from api_helpers import auth, new_book_with_accounts, signed_up
 from conftest import _url
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "cloud"))
@@ -19,7 +20,7 @@ import assistant_eval as bench  # noqa: E402
 def login(database):
     with database.connect() as c:
         c.exec_driver_sql(bench.LOGIN_SQL.read_text())
-    engine = create_engine(_url(bench.LOGIN))
+    engine = create_engine(_url(bench.LOGIN), poolclass=NullPool)      # a session setting mustn't outlive its test
     yield engine
     engine.dispose()
 
@@ -37,6 +38,31 @@ def test_the_login_reads_and_nothing_else(login):
             c.exec_driver_sql("set default_transaction_read_only = off")
             c.commit()
             c.exec_driver_sql(sql)
+
+
+def test_a_bad_address_is_refused_without_echoing_it(monkeypatch):
+    for value in ("postgresql://u:Sec@retPw@127.0.0.1/dev", "postgresql://u:p@s:retPw@localhost:5499/dev",
+                  "postgresql://u:retPw/x@h/dev", "postgresql://u:x@localhost/dev?host=retPw"):
+        monkeypatch.setenv("BENCH_DATABASE_URL", value)
+        with pytest.raises(SystemExit) as e:
+            bench.address("BENCH_DATABASE_URL")
+        assert "retPw" not in str(e.value) and e.value.__context__.__class__ is not SystemExit
+    monkeypatch.setenv("BENCH_DATABASE_URL", "postgresql://u.ref:a%40b@h:6543/dev?sslmode=require")
+    assert bench.address("BENCH_DATABASE_URL").password == "a@b"
+
+
+def test_a_login_that_could_write_is_refused(database, login):
+    for give, take, why in (
+            ("grant create on schema public to", "revoke create on schema public from", "create or owns"),
+            ("grant execute on function purge_account(uuid) to", "revoke execute on function purge_account(uuid) from",
+             "functions that change"),
+            ("grant select on sessions to", "revoke select on sessions from", "sign-in data")):
+        with database.connect() as c:
+            c.exec_driver_sql(f"{give} {bench.LOGIN}")
+        with login.connect() as c:
+            assert why in bench.refusal(c)
+        with database.connect() as c:
+            c.exec_driver_sql(f"{take} {bench.LOGIN}")
 
 
 def test_other_logins_are_refused(database):
@@ -69,6 +95,7 @@ def test_the_bench_sends_the_model_what_the_app_sends(client, monkeypatch):
     from app.domain import assistant_chat
     user = signed_up(client)
     book, _ = new_book_with_accounts(client, user)
+    client.put(f"/v1/books/{book}/assistant/switch", headers=auth(user), json={"on": True, "confirmed": True}).raise_for_status()
     sent = []
 
     def model(base_url, key, payload, seconds):
