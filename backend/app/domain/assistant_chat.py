@@ -187,7 +187,7 @@ def _ask(turn: Turn, messages: list, offer_tools: bool, deadline: float, said: l
     payload = {"model": turn.model, "messages": messages}
     if offer_tools:
         payload["tools"] = assistant_tools.definitions() + assistant_calc.definitions() + assistant_drafts.definitions()
-    calls, length = {}, sum(map(len, said))
+    calls, length, earlier = {}, sum(map(len, said)), len(said)
     left = min(300, deadline - time.monotonic())
     if left <= 0:
         raise ProviderError("ai_too_slow")
@@ -200,6 +200,8 @@ def _ask(turn: Turn, messages: list, offer_tools: bool, deadline: float, said: l
             delta = choice.get("delta") or {}
             if delta.get("content"):
                 words = _clean(delta["content"])
+                if earlier and len(said) == earlier and not said[-1][-1:].isspace() and not words[:1].isspace():
+                    words = "\n\n" + words      # text from before a tool call
                 length += len(words)
                 if length > ANSWER_CHARS:
                     raise ProviderError("ai_model_failed")
