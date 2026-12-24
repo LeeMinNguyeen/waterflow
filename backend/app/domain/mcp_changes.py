@@ -14,7 +14,9 @@ TOOLS = assistant_drafts.TOOLS
 
 
 def _content(steps: list[dict]) -> str:
-    """What makes two drafts the same change: all of it but the ids made for new records."""
+    """What makes two drafts the same change: all of it but the ids made for new records, and whether the category
+    still had to be made."""
+    steps = [s for s in steps if s.get("create") != "category"]
     content = json.dumps([[s["shows"], s["currencies"], s.get("id"),
                            s["body"] if "update" in s else {k: v for k, v in s["body"].items() if k != "id"}]
                           for s in steps], sort_keys=True)

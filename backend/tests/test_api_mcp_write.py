@@ -207,3 +207,31 @@ def test_a_repeated_request_for_a_new_person_and_loan_adds_nothing(client):
     first, _ = call(client, token, "draft_lending", **loan)
     again, _ = call(client, token, "draft_lending", **loan)
     assert again["review_at"] == first["review_at"] and len(waiting(client, user)) == 1
+
+
+def test_an_app_prepares_a_new_category_with_its_record(client):
+    user, book, token = writing(client)
+    arguments = {k: v for k, v in LUNCH.items() if k != "category"} | {"new_category": "Pets"}
+    answer, failed = call(client, token, "draft_transaction", **arguments)
+    assert not failed, answer
+    again, _ = call(client, token, "draft_transaction", **arguments)
+    assert again["review_at"] == answer["review_at"]
+    [change] = waiting(client, user)
+    assert [r["type"] for r in change["records"]] == ["category", "transaction"]
+    assert client.post(f"/v1/me/mcp/changes/{change['id']}/save", headers=auth(user)).status_code == 204
+    categories = client.get(f"/v1/books/{book}/categories", headers=auth(user)).json()
+    [made] = [c for c in categories if c["name"] == "Pets"]
+    items = client.get(f"/v1/books/{book}/transactions", headers=auth(user)).json()["items"]
+    assert [t["category_id"] for t in items if t["payee"] == "Pho"] == [made["id"]]
+
+
+def test_a_retried_change_is_not_doubled_once_its_new_category_exists(client):
+    user, book, token = writing(client)
+    first = {k: v for k, v in LUNCH.items() if k != "category"} | {"new_category": "Pets"}
+    second = first | {"payee": "Vet"}
+    a, _ = call(client, token, "draft_transaction", **first)
+    b, _ = call(client, token, "draft_transaction", **second)
+    one = a["review_at"].rsplit("/", 1)[1]
+    assert client.post(f"/v1/me/mcp/changes/{one}/save", headers=auth(user)).status_code == 204
+    again, _ = call(client, token, "draft_transaction", **second)
+    assert again["review_at"] == b["review_at"] and "already_waiting" in again

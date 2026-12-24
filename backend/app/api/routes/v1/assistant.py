@@ -48,7 +48,7 @@ class Chat(BaseModel):
 
 
 class Record(BaseModel):
-    type: str                       # transaction, account or contact
+    type: str                       # transaction, account, contact or category
     id: UUID
     gone: bool                      # an auto-saved record since deleted or archived
 

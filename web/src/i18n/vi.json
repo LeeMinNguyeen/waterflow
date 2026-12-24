@@ -927,6 +927,8 @@
     "change": "Sửa: {{what}}",
     "newAccount": "Tài khoản mới: {{name}}",
     "newPerson": "Người mới: {{name}}",
+    "newCategory": "Danh mục mới: {{name}}",
+    "newCategoryUnder": "Danh mục mới: {{name}}, trong {{under}}",
     "addedByAi": "AI thêm cho {{name}}",
     "editedByAi": "AI sửa cho {{name}}",
     "lending": {

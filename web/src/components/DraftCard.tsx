@@ -5,7 +5,7 @@ import Typography from '@mui/material/Typography'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, send, type AssistantDraft } from '../lib/api'
-import { FIELDS, useDraftValue } from '../lib/draftFields'
+import { FIELDS, newCategory, useDraftValue } from '../lib/draftFields'
 import { useErrorText } from './errors'
 
 type Shows = Record<string, string | undefined>
@@ -29,7 +29,7 @@ export function DraftCard({ bookId, chatId, draft, canSave, onChanged }: {
       : was ? s.name ?? '' : t(record.type === 'account' ? 'assistant.newAccount' : 'assistant.newPerson', { name: s.name })
     return was ? t('assistant.change', { what }) : what
   }
-  const title = name(steps.find((s) => s.now.lending) ?? steps[0])
+  const title = name(steps.find((s) => s.now.lending) ?? steps.find((s) => s.record.type !== 'category') ?? steps[0])
 
   const made = draft.records.filter((r) => r.type === 'transaction')
   const gone = (made.length ? made : draft.records).every((r) => r.gone)
@@ -62,7 +62,9 @@ export function DraftCard({ bookId, chatId, draft, canSave, onChanged }: {
   return (
     <Box role="group" aria-label={title} sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 1.5 }}>
       <Typography sx={{ fontWeight: 600 }}>{title}</Typography>
-      {steps.map((step, i) => (
+      {steps.map((step, i) => step.record.type === 'category' ? (
+        <Typography key={i} variant="body2" sx={{ mt: 0.5 }}>{newCategory(t, step.now)}</Typography>
+      ) : (
         <Box key={i} sx={{ mt: 0.5 }}>
           {steps.length > 1 && name(step) !== title && <Typography variant="body2">{name(step)}</Typography>}
           {step.now.lending && <Typography variant="body2">{t(`assistant.lending.${step.now.lending}`, { person: step.now.person })}</Typography>}

@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { Link as RouterLink } from 'react-router'
 import { currentLanguage } from '../i18n'
 import { api, ApiError, send, type Book, type Dashboard, type McpChange } from '../lib/api'
-import { FIELDS, readChange, useDraftValue } from '../lib/draftFields'
+import { FIELDS, readChange, useDraftValue, newCategory } from '../lib/draftFields'
 import { shiftDay, todayIn } from '../lib/labels'
 import { mcpKey, useMcp } from '../lib/mcp'
 import { useErrorText } from './errors'
@@ -19,7 +19,7 @@ import { Money } from './Money'
 
 export const UNDO_MS = 5000
 type State = 'saving' | 'saved' | 'discarded' | 'discarding'
-const PAGES = { transaction: 'transactions', account: 'accounts', contact: 'people' }
+const PAGES = { transaction: 'transactions', account: 'accounts', contact: 'people', category: 'categories' }
 const without = <T,>(o: Record<string, T>, id: string) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== id))
 
 // The Overview's list of what AI apps prepared for this book. A discard is sent only once it can't be undone any more,
@@ -154,7 +154,7 @@ function Row({ change, book, accounts, state, error, stale, direct, busy, onSave
   const { t } = useTranslation()
   const errorText = useErrorText()
   const value = useDraftValue()
-  const { now, was, record, person, title } = readChange(change)
+  const { now, was, record, person, category, title } = readChange(change)
   const locale = currentLanguage() === 'vi' ? 'vi-VN' : 'en-GB'
   const today = todayIn(book.timezone)
   const day = (on: string) => on === today ? t('txn.today') : on === shiftDay(today, -1) ? t('txn.yesterday')
@@ -166,7 +166,7 @@ function Row({ change, book, accounts, state, error, stale, direct, busy, onSave
     now.date && !(record.type === 'account') ? day(now.date).toLocaleLowerCase(locale) : null,
     ...(was ? [new Intl.ListFormat(locale).format(changed.map((f) => t(`assistant.field.${f}`).toLocaleLowerCase(locale)))]
       : record.type === 'account' ? [now.kind && value('kind', now.kind), now.currency]
-        : [now.category, now.to_account ? `${now.account} → ${now.to_account}` : now.account]),
+        : [category ? newCategory(t, category) : now.category, now.to_account ? `${now.account} → ${now.to_account}` : now.account]),
   ].filter(Boolean).join(' · ')
   const field = record.type === 'account' ? 'balance' : 'amount'
   const sign = was || now.lending ? '' : now.type === 'expense' ? '−' : now.type === 'income' || now.type === 'refund' ? '+' : ''

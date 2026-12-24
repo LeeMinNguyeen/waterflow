@@ -15,7 +15,7 @@ router = APIRouter(prefix="/me/mcp/changes")
 
 
 class Record(BaseModel):
-    type: str               # transaction, account or contact
+    type: str               # transaction, account, contact or category
     id: UUID
 
 

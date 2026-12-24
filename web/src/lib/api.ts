@@ -200,7 +200,7 @@ export type AssistantDraft = {
   saved_at: string | null
   auto: boolean
   steps: AssistantStep[]
-  records: { type: 'transaction' | 'account' | 'contact'; id: string; gone: boolean }[]
+  records: { type: 'transaction' | 'account' | 'contact' | 'category'; id: string; gone: boolean }[]
 }
 export type AssistantMessage = {
   id: string; role: 'user' | 'assistant'; content: string; tools: AssistantTool[]; error: string | null; created_at: string
@@ -416,6 +416,6 @@ export type McpConnection = { id: string; app: string; sends_to: string; created
 export type Mcp = { on: boolean; address: string; guide_url: string | null; books: McpBook[]; connections: McpConnection[]; waiting: number }
 export type McpChange = {
   id: string; book_id: string; book: string; app: string; created_at: string; saved_at: string | null; can_save: boolean
-  steps: AssistantStep[]; records: { type: 'transaction' | 'account' | 'contact'; id: string }[]
+  steps: AssistantStep[]; records: { type: 'transaction' | 'account' | 'contact' | 'category'; id: string }[]
 }
 export type McpConsent = { app: string; sends_to: string; books: McpBook[] }

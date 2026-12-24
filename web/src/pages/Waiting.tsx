@@ -14,10 +14,10 @@ import { Link as RouterLink, useNavigate, useParams } from 'react-router'
 import { useErrorText } from '../components/errors'
 import { currentLanguage } from '../i18n'
 import { api, ApiError, send, type McpChange } from '../lib/api'
-import { FIELDS, readChange, useDraftValue } from '../lib/draftFields'
+import { FIELDS, readChange, useDraftValue, newCategory } from '../lib/draftFields'
 import { mcpKey } from '../lib/mcp'
 
-const PAGES = { transaction: 'transactions', account: 'accounts', contact: 'people' }
+const PAGES = { transaction: 'transactions', account: 'accounts', contact: 'people', category: 'categories' }
 const card = { border: 1, borderColor: 'divider', borderRadius: 2, p: 2 }
 
 // What connected AI apps prepared, for the user to save or discard. /waiting/:changeId is the link an app gives out.
@@ -86,7 +86,7 @@ function Change({ change, onSaved, onDiscarded }: { change: McpChange; onSaved: 
   const [busy, setBusy] = useState<'save' | 'discard' | null>(null)
   const [error, setError] = useState<unknown>(null)
 
-  const { now, was, record, person, title: titleKey } = readChange(change)
+  const { now, was, record, person, category, title: titleKey } = readChange(change)
   const title = t(titleKey)
   const label = (f: string) => now.lending && f === 'account' ? t('waiting.from') : t(`assistant.field.${f}`)
   const written = (f: string, v?: string) => {
@@ -128,6 +128,7 @@ function Change({ change, onSaved, onDiscarded }: { change: McpChange; onSaved: 
           </Box>
         ))}
       </Box>
+      {category && <Typography variant="body2">{newCategory(t, category)}</Typography>}
       {saved && <Typography variant="body2" role="status">{t(was ? 'waiting.savedEdit' : 'waiting.savedNew')}</Typography>}
       {!saved && !change.can_save && <Typography variant="body2">{t('waiting.viewOnly')}</Typography>}
       {stale ? <Alert severity="warning">{t('waiting.stale')}</Alert> : error ? <Alert severity="error">{errorText(error)}</Alert> : null}

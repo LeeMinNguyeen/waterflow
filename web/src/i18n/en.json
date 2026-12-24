@@ -927,6 +927,8 @@
     "change": "Change: {{what}}",
     "newAccount": "New account: {{name}}",
     "newPerson": "New person: {{name}}",
+    "newCategory": "New category: {{name}}",
+    "newCategoryUnder": "New category: {{name}}, under {{under}}",
     "addedByAi": "Added by AI for {{name}}",
     "editedByAi": "Edited by AI for {{name}}",
     "lending": {

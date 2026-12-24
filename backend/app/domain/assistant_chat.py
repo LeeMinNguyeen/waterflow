@@ -42,7 +42,7 @@ Which tool:
 - how much on one category or account: transactions with that filter; a split by category or payee: spending
 - the latest or particular records: transactions, with no from or to unless the user names a period
 - who owes whom: people. Loans and interest rates: loans. Purchases paid in installments: card_installments
-- add a record: draft_transaction. Change one that exists: draft_transaction_edit
+- add a record: draft_transaction, with the category that fits. Change one that exists: draft_transaction_edit
 Rules:
 - Reply in the language of the user's last message, even when names and notes in the book are in another language.
 - Answer only the last message, briefly. Give advice only when asked, and then only budgeting tips, no investment, \
@@ -111,8 +111,8 @@ def _draft(turn: Turn, message_id: UUID, name: str, arguments: str, read: bool, 
         db.execute(text("insert into ai_drafts (id, chat_id, message_id, steps) values (:i, :c, :m, cast(:s as jsonb))"),
                    {"i": draft_id, "c": turn.chat_id, "m": message_id, "s": json.dumps(steps, ensure_ascii=False)})
     saved = False
-    # New records only, and no account: it could be closed afterwards, not deleted. A note means the user has to look.
-    if "note" not in json.loads(result) and all(s.get("create") not in (None, "account") for s in steps) and _may_auto_save(turn, read):
+    # New records only; no account, which could be closed afterwards but not deleted, and no category.
+    if all(s.get("create") not in (None, "account", "category") for s in steps) and _may_auto_save(turn, read):
         try:
             assistant_save.save(turn.user_id, turn.book_id, turn.chat_id, draft_id, auto=True)
             saved = True
