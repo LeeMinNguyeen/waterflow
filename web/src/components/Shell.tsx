@@ -114,6 +114,8 @@ function Frame({ book, children, onAdd }: { book: Book; children: ReactNode; onA
   const { pathname } = useLocation()
   const me = useMe()
   const version = useInstance().data?.server_version
+  // The Assistant fills the window and scrolls inside itself.
+  const full = pathname.endsWith('/assistant')
   const canAdd = book.role !== 'viewer'
   const pages = [
     { to: `/books/${book.id}`, label: t('nav.dashboard'), icon: <DashboardIcon /> },
@@ -182,7 +184,7 @@ function Frame({ book, children, onAdd }: { book: Book; children: ReactNode; onA
           </Tooltip>
         </Box>
       </Drawer>
-      <Box component="main" sx={{ flex: 1, minWidth: 0, px: 6, pt: 4.5, pb: 7 }}>
+      <Box component="main" sx={{ flex: 1, minWidth: 0, ...(full ? fill : { px: 6, pt: 4.5, pb: 7 }) }}>
         <UpdatingNotice />
         <BookInvites />
         {children}
@@ -190,6 +192,8 @@ function Frame({ book, children, onAdd }: { book: Book; children: ReactNode; onA
     </Box>
   )
 }
+
+const fill = { height: '100dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }
 
 type Page = { to: string; label: string; icon: ReactNode; phoneMore?: boolean }
 const NAV_HEIGHT = 64
@@ -214,6 +218,16 @@ function PhoneFrame({ book, pages, canAdd, onAdd, children }: {
   const open = (books.data ?? []).filter((b) => !b.archived_at || b.id === book.id)
   const bottom = `calc(${NAV_HEIGHT}px + env(safe-area-inset-bottom))`
 
+  if (pathname.endsWith('/assistant')) {
+    return (
+      <Box component="main" sx={fill}>
+        <UpdatingNotice />
+        <BookInvites />
+        {children}
+      </Box>
+    )
+  }
+
   return (
     <Box sx={{ minHeight: '100dvh' }}>
       <AppBar position="sticky" elevation={0} sx={{ bgcolor: 'background.default', color: 'text.primary', borderBottom: 1, borderColor: 'divider' }}>
@@ -231,7 +245,7 @@ function PhoneFrame({ book, pages, canAdd, onAdd, children }: {
         <BookInvites />
         {children}
       </Box>
-      {canAdd && !pathname.endsWith('/assistant') && !pathname.includes('/settings') && (
+      {canAdd && !pathname.includes('/settings') && (
         <Fab color="primary" aria-label={t('txn.add')} onClick={onAdd}
           sx={{ position: 'fixed', right: 16, bottom: `calc(${bottom} + 16px)`, boxShadow: '0 6px 16px rgba(0,0,0,.18)' }}>
           <AddIcon />
