@@ -100,7 +100,7 @@ def billed(plan, statement_day: int, closed: date) -> int:
 
 PLANS = """
 select p.id, p.account_id, p.transaction_id, t.payee, t.occurred_on, -e.amount as amount, p.months, p.converted_on,
-       p.first_statement, p.fee, p.fee_split, p.counts_toward_limit, p.ended_on, p.version, a.statement_day
+       p.first_statement, p.fee, p.fee_split, coalesce(p.fee_key, p.id) as fee_key, p.counts_toward_limit, p.ended_on, p.version, a.statement_day
   from installment_plans p join transactions t on t.id = p.transaction_id
   join entries e on e.transaction_id = t.id join accounts a on a.id = p.account_id"""
 
@@ -208,7 +208,7 @@ def _read(db: Session, accounts: list, today: date) -> _Read:
                             {"a": cards}).mappings():
             out.plans.setdefault(p["account_id"], []).append(SimpleNamespace(**p))
             if p["fee"]:
-                ids += [installment_fee_transaction_id(p["id"], n) for n in range(1, (p["months"] if p["fee_split"] else 1) + 1)]
+                ids += [installment_fee_transaction_id(p["fee_key"], n) for n in range(1, (p["months"] if p["fee_split"] else 1) + 1)]
     if ids:
         out.recorded = set(db.execute(text("select id from transactions where id = any(:i)"), {"i": ids}).scalars())
     return out
@@ -246,7 +246,7 @@ def _card_statement(read: _Read, a: UUID, day: int, closes: date, today: date) -
         if plan.fee:
             fee_parts = parts(plan.fee, plan.months) if plan.fee_split else [plan.fee]
             for number in range(1, min(done, len(fee_parts)) + 1):
-                fee_id = installment_fee_transaction_id(plan.id, number)
+                fee_id = installment_fee_transaction_id(plan.fee_key, number)
                 if fee_id not in read.recorded:
                     fees.append({"plan_id": plan.id, "transaction_id": fee_id, "payee": plan.payee, "amount": fee_parts[number - 1]})
     fee = sum(f["amount"] for f in fees)

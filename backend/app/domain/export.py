@@ -349,7 +349,7 @@ def build_export(db: Session) -> bytes:
                                 order by (e->>'amount')::bigint)
                   from jsonb_array_elements(h.snapshot->'entries') e
                   left join accounts a on a.id = (e->>'account_id')::uuid and a.book_id = h.book_id
-                  left join currencies cur on cur.code = coalesce(a.currency, e->>'currency')) as entries
+                  left join currencies cur on cur.code = coalesce(e->>'currency', a.currency)) as entries
           from transaction_history h join books b on b.id = h.book_id
           left join categories c on c.id = (h.snapshot->>'category_id')::uuid and c.book_id = h.book_id
           left join book_people u on u.book_id = h.book_id and u.user_id = h.changed_by

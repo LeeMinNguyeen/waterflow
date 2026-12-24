@@ -1,3 +1,6 @@
+-- The fees' transaction ids come from the plan's first id, which a restore may have to replace.
+alter table installment_plans add column if not exists fee_key uuid;
+
 create or replace function restore_transaction(p_book uuid, p_txn uuid) returns void
 language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
 declare
@@ -66,6 +69,7 @@ begin
        select 1 from accounts a where a.id = (s->'entries'->0->>'account_id')::uuid and a.book_id = p_book
           and a.kind = 'credit_card' and a.statement_day is not null) then
     if exists (select 1 from installment_plans where id = plan.id) then
+      plan.fee_key := coalesce(plan.fee_key, plan.id);
       plan.id := gen_random_uuid();
     end if;
     perform set_config('waterflow.restoring_plan', plan.id::text, true);
