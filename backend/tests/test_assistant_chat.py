@@ -264,6 +264,30 @@ def test_a_chat_is_its_authors_alone(book, database):
     api.dispose()
 
 
+def test_a_shared_chat_is_read_by_members_and_asked_in_by_its_author_only(book):
+    draft = drafted(book)
+    viewer, editor = book.member("viewer"), book.member()
+    stranger = signed_up(book.client)
+    path = f"/assistant/chats/{book.chat}"
+    assert book.put(f"{path}/shared", {"on": True}, editor).status_code == 404
+    assert book.put(f"{path}/shared", {"on": True}, stranger).status_code == 404
+    assert book.put(f"{path}/shared", {"on": True}).status_code == 204
+
+    for member in (viewer, editor):
+        seen = book.get(path, member).json()
+        assert (seen["shared"], seen["mine"], seen["author"], len(seen["messages"])) == (True, False, book.name, 2)
+        assert [c["author"] for c in book.get("/assistant/chats", member).json()] == [book.name]
+    assert book.get(path, stranger).status_code == 404
+    assert book.ask(user=editor)[0].status_code == 403
+    assert book.put(f"{path}/shared", {"on": False}, editor).status_code == 403
+    assert book.client.patch(f"{book.path}{path}", headers=auth(editor), json={"title": "x"}).status_code == 403
+    assert book.client.delete(f"{book.path}{path}", headers=auth(editor)).status_code == 403
+    assert book.save(draft["id"], editor).status_code == 404
+
+    assert book.put(f"{path}/shared", {"on": False}).status_code == 204
+    assert book.get(path, editor).status_code == 404
+
+
 def test_a_removed_members_chats_go_with_them(book, database):
     editor = book.member()
     assert book.ask(user=editor, chat=str(uuid.uuid4()))[1][-1]["type"] == "done"

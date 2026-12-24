@@ -11,7 +11,7 @@ vi.mock('../lib/uuid', () => ({ newId: () => 'c9' }))
 const book = { id: 'b', name: 'Home', role: 'owner', base_currency: 'VND', timezone: 'UTC' } as Book
 const base = '/v1/books/b/assistant'
 const status = { on: true, key: 'server', questions_used: 3, monthly_limit: 100, auto_save: false }
-const chat = { id: 'c1', title: 'March spending', shared: false, mine: true, created_at: '2026-12-01T00:00:00Z', last_message_at: '2026-12-01T00:00:00Z' }
+const chat = { id: 'c1', title: 'March spending', shared: false, mine: true, author: 'me', created_at: '2026-12-01T00:00:00Z', last_message_at: '2026-12-01T00:00:00Z' }
 const reply = (drafts: unknown[] = [], tools: unknown[] = []) => ({
   ...chat,
   messages: [
@@ -169,6 +169,30 @@ describe('Assistant', () => {
     await screen.findByRole('group', { name: 'Expense 45,000 VND' })
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
     expect(screen.queryByRole('switch')).toBeNull()
+  })
+
+  it('shares a chat only once confirmed', async () => {
+    const api = fakeApi(routes({ [`PUT ${base}/chats/c1/shared`]: undefined }))
+    const user = userEvent.setup()
+    await renderApp(<Assistant book={book} />, { route: '/?chat=c1' })
+    await user.click(await screen.findByRole('button', { name: 'Chat actions' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Share with the book' }))
+    expect(screen.getByText(/anyone who joins later/)).toBeInTheDocument()
+    expect(api.writes()).toHaveLength(0)
+    await user.click(screen.getByRole('button', { name: 'Share chat' }))
+    await waitFor(() => expect(api.writes()[0].body).toEqual({ on: true }))
+  })
+
+  it("shows someone else's shared chat to read, with nothing to ask or change", async () => {
+    const theirs = { ...chat, shared: true, mine: false, author: 'lan' }
+    fakeApi(routes({ [`GET ${base}/chats`]: [theirs], [`GET ${base}/chats/c1`]: { ...reply([draft()]), ...theirs } }))
+    await renderApp(<Assistant book={book} />, { route: '/?chat=c1' })
+    expect(await screen.findByText('Shared by lan')).toBeInTheDocument()
+    expect(screen.getByText('Only lan can ask in this chat.')).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Shared by others' })).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'Ask about this book' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Chat actions' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
   })
 
   it('says why nothing can be asked', async () => {

@@ -949,7 +949,17 @@
     "offAction": "Turn it on in Settings",
     "keyTitle": "The Assistant needs a key",
     "keyText": "This server has no key of its own. Add yours to start asking.",
-    "keyAction": "Add your key"
+    "keyAction": "Add your key",
+    "sharedBy": "Shared by {{name}}",
+    "onlyAuthor": "Only {{name}} can ask in this chat.",
+    "yours": "Your chats",
+    "others": "Shared by others",
+    "share": "Share with the book",
+    "stopSharing": "Stop sharing",
+    "shareTitle": "Share this chat with {{book}}?",
+    "shareWho": "Every member can read all of it, also what you ask later. That includes viewers and anyone who joins later.",
+    "shareAsk": "Only you can ask in it. You can stop sharing at any time.",
+    "shareChat": "Share chat"
   },
   "mcp": {
     "title": "AI apps",
