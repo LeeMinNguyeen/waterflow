@@ -91,8 +91,8 @@ Rules:
 
 ## Jobs
 
-`app/jobs/scheduler.py`, inside the `waterflow` container, each job once a day at the time set on Server admin
-(`JOBS_HOUR`, UTC, until then; `app/core/jobs.py` says when one is due); a failed one runs again an hour later.
+`app/jobs/scheduler.py`, inside the `waterflow` container, each job once a day at the time set under
+Settings > Server > Maintenance (`JOBS_HOUR`, UTC, until then; `app/core/jobs.py` says when one is due); a failed one runs again an hour later.
 On Cloud Run the server has `RUN_JOBS=off` and a scheduled Cloud Run job runs `python -m app.launch jobs` (one look)
 every hour.
 `account_deletion` (purge after 30 days, expired sessions; ids to `PURGE_LOG` in the backups volume), `backup`

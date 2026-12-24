@@ -37,8 +37,8 @@ def reset_password(username: str) -> None:
     with psycopg.connect(owner_url(admin_url())) as conn:
         user_id, _, disabled = _user(conn, username)
         if disabled:
-            raise SystemExit(f"{username} is disabled, so a reset link wouldn't work: enable it on Server admin first,"
-                             " or make it the admin (make-admin), which enables it")
+            raise SystemExit(f"{username} is disabled, so a reset link wouldn't work: enable it first under "
+                             "Settings > Server > People, or make it the admin (make-admin), which enables it")
         conn.execute("insert into password_resets (token_sha256, user_id, expires_at) values (%s, %s, %s)",
                      (digest, user_id, datetime.now(timezone.utc) + timedelta(hours=24)))
     print("Open this path on the server's address within 24 hours (for example https://money.example.com"
