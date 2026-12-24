@@ -236,4 +236,25 @@ describe('Assistant', () => {
     await renderApp(<Assistant book={book} />)
     expect(await screen.findByRole('link', { name: 'Add your key' })).toHaveAttribute('href', '/books/b/settings/you/ai-apps')
   })
+
+  it('puts an example question in the box without sending it', async () => {
+    const api = fakeApi(routes())
+    await renderApp(<Assistant book={book} />)
+    await box()
+    await userEvent.click(screen.getByRole('button', { name: 'Add a coffee for 45k, cash' }))
+    expect(screen.getByRole('textbox', { name: 'Ask about this book' })).toHaveValue('Add a coffee for 45k, cash')
+    expect(api.writes()).toEqual([])
+  })
+
+  it('keeps the chats and saving without asking in the menu on a phone', async () => {
+    desktop(false)
+    const api = fakeApi(routes({ [`PUT ${base}/auto-save`]: undefined }))
+    const user = userEvent.setup()
+    await renderApp(<Assistant book={book} />)
+    await box()
+    await user.click(screen.getByRole('button', { name: 'Chat actions' }))
+    expect(screen.getByRole('menuitem', { name: 'Chats' })).toBeInTheDocument()
+    await user.click(screen.getByRole('menuitemcheckbox', { name: /Save new records without asking/ }))
+    await waitFor(() => expect(api.writes().map((c) => c.body)).toEqual([{ on: true }]))
+  })
 })

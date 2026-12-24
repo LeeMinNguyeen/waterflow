@@ -14,10 +14,9 @@ import { Link as RouterLink, useNavigate, useParams } from 'react-router'
 import { useErrorText } from '../components/errors'
 import { currentLanguage } from '../i18n'
 import { api, ApiError, send, type McpChange } from '../lib/api'
-import { FIELDS, useDraftValue } from '../lib/draftFields'
+import { FIELDS, readChange, useDraftValue } from '../lib/draftFields'
 import { mcpKey } from '../lib/mcp'
 
-type Shows = Record<string, string | undefined>
 const PAGES = { transaction: 'transactions', account: 'accounts', contact: 'people' }
 const card = { border: 1, borderColor: 'divider', borderRadius: 2, p: 2 }
 
@@ -87,19 +86,8 @@ function Change({ change, onSaved, onDiscarded }: { change: McpChange; onSaved: 
   const [busy, setBusy] = useState<'save' | 'discard' | null>(null)
   const [error, setError] = useState<unknown>(null)
 
-  const steps = change.steps.map((s, i) => {
-    const edit = 'now' in s && s.now ? s : null
-    return { now: (edit ? edit.now : s) as Shows, was: (edit?.was ?? null) as Shows | null, record: change.records[i] }
-  })
-  // A loan's new person and a new account's opening balance are told by the other step.
-  const main = steps.find((s) => s.now.lending) ?? steps[0]
-  const { was, record } = main
-  // The day a new account's balance is dated, which only its own step has.
-  const opened = record.type === 'account' && !was ? steps[1]?.now.date : undefined
-  const now: Shows = opened ? { ...main.now, date: opened } : main.now
-  const person = steps.find((s) => s !== main && s.record.type === 'contact')?.now.name
-  const title = now.lending ? t(`waiting.lending.${now.lending}`)
-    : t(`waiting.${was ? 'edit' : 'new'}.${record.type === 'transaction' ? (was ?? now).type : record.type}`)
+  const { now, was, record, person, title: titleKey } = readChange(change)
+  const title = t(titleKey)
   const label = (f: string) => now.lending && f === 'account' ? t('waiting.from') : t(`assistant.field.${f}`)
   const written = (f: string, v?: string) => {
     const text = value(f, v)

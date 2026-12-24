@@ -182,7 +182,8 @@
     "refresh": "Refresh",
     "optional": "Optional",
     "flipSign": "Change sign",
-    "amountRecheck": "Check the amount: the currency changed after you typed it."
+    "amountRecheck": "Check the amount: the currency changed after you typed it.",
+    "back": "Back"
   },
   "crashed": {
     "home": "Start page"
@@ -527,7 +528,23 @@
     "people": "Who owes whom",
     "emptyViewer": "Nothing in this book yet.",
     "ratesBy": "Exchange rates:",
-    "pinHint": "Pin accounts on Accounts to choose these."
+    "pinHint": "Pin accounts on Accounts to choose these.",
+    "aiSection": "AI changes",
+    "aiTitle_one": "{{count}} AI change to check",
+    "aiTitle_other": "{{count}} AI changes to check",
+    "aiBy": "Prepared by {{app}}. Nothing is in your book until you save it.",
+    "aiSaveNew_one": "Save {{count}} new",
+    "aiSaveNew_other": "Save {{count}} new",
+    "aiFailed_one": "{{count}} couldn’t be saved. The reason is under it.",
+    "aiFailed_other": "{{count}} couldn’t be saved. The reason is under each.",
+    "aiMore": "{{count}} more in {{book}}",
+    "aiMoreBooks": "{{count}} more in other books",
+    "aiSaved": "Saved to your book",
+    "aiBalance": "{{account}} is now",
+    "aiOpen": "Open",
+    "aiReview": "Review",
+    "aiDiscarded": "{{name}} discarded",
+    "aiUndo": "Undo"
   },
   "budget": {
     "title": "Budgets",
@@ -887,7 +904,6 @@
     }
   },
   "assistant": {
-    "intro": "Ask about spending and saving in this book.",
     "ask": "Ask about this book",
     "send": "Send",
     "newChat": "New chat",
@@ -962,7 +978,14 @@
     "shareTitle": "Share this chat with {{book}}?",
     "shareWho": "Every member can read all of it, also what you ask later. That includes viewers and anyone who joins later.",
     "shareAsk": "Only you can ask in it. You can stop sharing at any time.",
-    "shareChat": "Share chat"
+    "shareChat": "Share chat",
+    "emptyTitle": "Ask about {{book}}",
+    "usedShort": "{{used}} of {{limit}} used",
+    "examples": {
+      "month": "Which month did I spend the most?",
+      "bills": "What bills are coming up?",
+      "coffee": "Add a coffee for 45k, cash"
+    }
   },
   "mcp": {
     "title": "AI apps",

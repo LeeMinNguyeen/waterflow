@@ -1,4 +1,5 @@
-import AddIcon from '@mui/icons-material/Add'
+import ArrowBackIcon from '@mui/icons-material/ArrowBack'
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
@@ -10,6 +11,7 @@ import DialogTitle from '@mui/material/DialogTitle'
 import Drawer from '@mui/material/Drawer'
 import FormControlLabel from '@mui/material/FormControlLabel'
 import IconButton from '@mui/material/IconButton'
+import InputBase from '@mui/material/InputBase'
 import List from '@mui/material/List'
 import ListSubheader from '@mui/material/ListSubheader'
 import ListItemButton from '@mui/material/ListItemButton'
@@ -25,15 +27,16 @@ import { useTheme } from '@mui/material/styles'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link as RouterLink, useSearchParams } from 'react-router'
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router'
 import { DialogFooter } from '../components/DialogFooter'
 import { DraftCard } from '../components/DraftCard'
 import { useErrorText } from '../components/errors'
-import { PageHeader } from '../components/Page'
+import { Markdown } from '../components/Markdown'
 import { currentLanguage } from '../i18n'
 import { useAi } from '../lib/ai'
 import { api, ApiError, send, stream, type AssistantChat, type AssistantMessage, type AssistantStatus, type AssistantTool, type Book } from '../lib/api'
 import { readLabel } from '../lib/assistantTools'
+import { useHideAmounts } from '../lib/hideAmounts'
 import { useInvalidateBook } from '../lib/queries'
 import { newId } from '../lib/uuid'
 
@@ -50,12 +53,14 @@ function dayLabel(at: string, language: string) {
 
 export function Assistant({ book }: { book: Book }) {
   const { t } = useTranslation()
+  const { hidden, toggle: toggleAmounts } = useHideAmounts()
   const errorText = useErrorText()
   const qc = useQueryClient()
   const invalidateBook = useInvalidateBook()
   const theme = useTheme()
   const wide = useMediaQuery(theme.breakpoints.up('md'))
   const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
   const chatId = params.get('chat')
   const [text, setText] = useState('')
   const [live, setLive] = useState<Live | null>(null)
@@ -64,6 +69,7 @@ export function Assistant({ book }: { book: Book }) {
   const [menu, setMenu] = useState<HTMLElement | null>(null)
   const [dialog, setDialog] = useState<'rename' | 'share' | 'delete' | null>(null)
   const end = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
 
   const url = `/v1/books/${book.id}/assistant`
   const key = ['books', book.id, 'assistant'] as const
@@ -155,17 +161,16 @@ export function Assistant({ book }: { book: Book }) {
       {content}
     </Box>
   )
-  // Plain text on purpose: a link or an image in an answer could carry data out.
   const answer = (content: string, above: ReactNode, below?: ReactNode) => (
     <Stack spacing={1}>
       <div>{above}</div>
-      {content && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{content}</Typography>}
+      {content && <Markdown text={content} />}
       {below}
     </Stack>
   )
 
   const rows = (mine: boolean) => chats.data?.filter((c) => c.mine === mine).map((c) => (
-    <ListItemButton key={c.id} selected={c.id === chatId} onClick={() => open(c.id)} sx={{ borderRadius: 1 }}>
+    <ListItemButton key={c.id} selected={c.id === chatId} onClick={() => open(c.id)} sx={{ borderRadius: 1, '&.Mui-selected, &.Mui-selected:hover': { bgcolor: 'background.subtle' } }}>
       <ListItemText primary={c.title} slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
         secondary={[mine ? c.shared && t('assistant.shared') : c.author, dayLabel(c.last_message_at, currentLanguage())].filter(Boolean).join(' · ')} />
     </ListItemButton>
@@ -185,106 +190,168 @@ export function Assistant({ book }: { book: Book }) {
     </>
   )
 
+  const showSwitch = !notReady && !!s?.on && canEdit && !theirs && !unknown
+  const saveSwitch = (on: boolean) => act(() => send('PUT', `${url}/auto-save`, { on }))
+  const column = { width: '100%', maxWidth: 960, mx: 'auto', px: { xs: 2, md: 4 } }
+  const heading = current && (
+    <Box sx={{ flex: 1, minWidth: 0 }}>
+      <Typography variant="h2" noWrap>{current.title}</Typography>
+      {(theirs || current.shared) && (
+        <Typography variant="caption" color="textSecondary">
+          {theirs ? t('assistant.sharedBy', { name: theirs.author }) : t('assistant.shared')}
+        </Typography>
+      )}
+    </Box>
+  )
+  const actions = (!wide || current?.mine) && (
+    <IconButton size="small" aria-label={t('assistant.chatActions')} onClick={(e) => setMenu(e.currentTarget)}>
+      <MoreVertIcon fontSize="small" />
+    </IconButton>
+  )
+  const item = (label: string, run: () => void, color?: string) => (
+    <MenuItem key={label} sx={{ color }} onClick={() => { setMenu(null); run() }}>{label}</MenuItem>
+  )
+  const examples = ['month', 'bills', ...(canEdit ? ['coffee'] : [])].map((k) => t(`assistant.examples.${k}`))
+
   return (
-    <Stack spacing={2}>
-      <PageHeader title={t('nav.assistant')}>
-        <Stack direction="row" spacing={1}>
-          {!wide && <Button color="inherit" onClick={() => setList(true)}>{t('assistant.chats')}</Button>}
-          <Button variant="outlined" startIcon={<AddIcon />} onClick={() => open(null)}>{t('assistant.newChat')}</Button>
-        </Stack>
-      </PageHeader>
-      <Stack direction="row" spacing={4} sx={{ alignItems: 'flex-start' }}>
-        <Stack spacing={2} sx={{ flex: 1, minWidth: 0, maxWidth: 760, minHeight: '60dvh' }}>
-          {current && (
-            <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
-              <Box sx={{ flex: 1, minWidth: 0 }}>
-                <Typography variant="h2" noWrap>{current.title}</Typography>
-                {(theirs || current.shared) && (
-                  <Typography variant="caption" color="textSecondary">
-                    {theirs ? t('assistant.sharedBy', { name: theirs.author }) : t('assistant.shared')}
-                  </Typography>
-                )}
-              </Box>
-              {current.mine && (
-                <IconButton size="small" aria-label={t('assistant.chatActions')} onClick={(e) => setMenu(e.currentTarget)}>
-                  <MoreVertIcon fontSize="small" />
-                </IconButton>
-              )}
-            </Stack>
-          )}
-          {notReady && (
-            <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
-              <Typography variant="h2">{t(`assistant.${notReady}Title`, { book: book.name })}</Typography>
-              <Typography color="textSecondary">{t(notReady === 'key' && noProvider ? 'aiKey.noProvider' : `assistant.${notReady}Text`)}</Typography>
-              {!(notReady === 'key' && noProvider) && <Button variant="contained" component={RouterLink} to={`/books/${book.id}/settings/${notReady === 'off' ? 'book/ai' : 'you/ai-apps'}`}>
-                {t(`assistant.${notReady}Action`)}
-              </Button>}
-            </Stack>
-          )}
-          {!notReady && s?.on && canEdit && !theirs && !unknown && (
-            <Box>
-              <FormControlLabel label={t('assistant.autoSave')} control={
-                <Switch size="small" checked={s.auto_save} onChange={(e) => act(() => send('PUT', `${url}/auto-save`, { on: e.target.checked }))} />} />
-              <Typography variant="caption" color="textSecondary" component="div">{t('assistant.autoSaveHint')}</Typography>
+    <Box sx={{ flex: 1, minHeight: 0, display: 'flex' }}>
+      {wide && (
+        <Box component="aside" sx={{ width: 264, flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0, borderRight: 1, borderColor: 'divider' }}>
+          <Box sx={{ px: 3, pt: 4.5, pb: 2 }}>
+            <Typography variant="h1" sx={{ mb: 2.5 }}>{t('nav.assistant')}</Typography>
+            <Button fullWidth variant="outlined" onClick={() => open(null)}>{t('assistant.newChat')}</Button>
+          </Box>
+          <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', px: 1.5 }}>{chatList}</Box>
+          {showSwitch && (
+            <Box sx={{ borderTop: 1, borderColor: 'divider', px: 3, py: 2 }}>
+              <FormControlLabel label={t('assistant.autoSave')} sx={{ alignItems: 'flex-start', m: 0, gap: 1 }} control={
+                <Switch size="small" checked={s.auto_save} onChange={(e) => saveSwitch(e.target.checked)} />} />
+              <Typography variant="caption" color="textSecondary" component="div" sx={{ mt: 0.5 }}>{t('assistant.autoSaveHint')}</Typography>
             </Box>
           )}
-          {!notReady && !theirs && s && !s.on && <Alert severity="info">{t('errors.ai_off')}</Alert>}
-          {!notReady && !theirs && s?.on && !s.key && <Alert severity="info">{t('errors.ai_no_key')}</Alert>}
-          {chat.error ? <Alert severity="error">{errorText(chat.error)}</Alert> : null}
-          {!notReady && !chatId && !shown && <Typography color="textSecondary">{t('assistant.intro')}</Typography>}
-          <Stack spacing={2} sx={{ flex: 1 }} aria-live="polite">
-            {messages.map((m) => (
-              <Stack key={m.id} spacing={1}>
-                {m.role === 'user' ? question(m.content) : answer(m.content, reads(m.tools), (
-                  <>
-                    {m.drafts.map((d) => <DraftCard key={d.id} bookId={book.id} chatId={chatId!} draft={d} canSave={canEdit && !theirs} onChanged={changed} />)}
-                    {m.error && <Alert severity="error">{errorText(new ApiError(0, m.error))}</Alert>}
-                  </>
-                ))}
-              </Stack>
-            ))}
-            {shown && (
-              <>
-                {question(shown.question)}
-                {answer(shown.text, reads(shown.tools), <CircularProgress size={18} aria-label={t('assistant.answering')} />)}
-              </>
-            )}
+        </Box>
+      )}
+      <Box sx={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        {!wide && (
+          <Stack direction="row" sx={{ alignItems: 'center', gap: 1, px: 1, minHeight: 52, borderBottom: 1, borderColor: 'divider' }}>
+            <IconButton aria-label={t('common.back')} onClick={() => navigate(`/books/${book.id}`)}><ArrowBackIcon fontSize="small" /></IconButton>
+            {heading || <Typography variant="h2" sx={{ flex: 1 }}>{t('nav.assistant')}</Typography>}
+            {actions}
           </Stack>
-          {error ? <Alert severity="error">{errorText(error)}</Alert> : null}
-          {theirs && <Typography color="textSecondary" variant="body2">{t('assistant.onlyAuthor', { name: theirs.author })}</Typography>}
-          {!notReady && !theirs && !gone && !unknown && <Box component="form" onSubmit={ask} sx={{ position: 'sticky', bottom: { xs: 'calc(64px + env(safe-area-inset-bottom))', md: 0 }, bgcolor: 'background.default', py: 1 }}>
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end' }}>
-              <TextField fullWidth multiline maxRows={6} size="small" value={text} disabled={!canAsk}
-                placeholder={t('assistant.ask')} slotProps={{ htmlInput: { 'aria-label': t('assistant.ask'), maxLength: 4000 } }}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
-                  e.preventDefault()
-                  void ask()
-                }} />
-              <Button type="submit" variant="contained" disabled={!canAsk || !text.trim() || !!live}>{t('assistant.send')}</Button>
-            </Stack>
-            <Typography variant="caption" color="textSecondary" component="div" sx={{ mt: 0.5 }}>{t('assistant.disclaimer')}</Typography>
-            {s?.key === 'server' && (
-              <Typography variant="caption" color="textSecondary" component="div">{t('assistant.used', { used: s.questions_used, limit: s.monthly_limit })}</Typography>
-            )}
-          </Box>}
-          <Box ref={end} sx={{ scrollMarginBottom: { xs: 96, md: 0 } }} />
-        </Stack>
-        {wide && (
-          <Box sx={{ width: 240, flexShrink: 0 }}>{chatList}</Box>
         )}
-      </Stack>
+        {wide && current && (
+          <Stack direction="row" sx={{ alignItems: 'center', gap: 1, px: 3, minHeight: 64, borderBottom: 1, borderColor: 'divider' }}>
+            {heading}
+            {actions}
+          </Stack>
+        )}
+        <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+          <Stack spacing={2} useFlexGap sx={{ ...column, flex: 1, py: 3 }}>
+            {notReady && (
+              <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
+                <Typography variant="h2">{t(`assistant.${notReady}Title`, { book: book.name })}</Typography>
+                <Typography color="textSecondary">{t(notReady === 'key' && noProvider ? 'aiKey.noProvider' : `assistant.${notReady}Text`)}</Typography>
+                {!(notReady === 'key' && noProvider) && <Button variant="contained" component={RouterLink} to={`/books/${book.id}/settings/${notReady === 'off' ? 'book/ai' : 'you/ai-apps'}`}>
+                  {t(`assistant.${notReady}Action`)}
+                </Button>}
+              </Stack>
+            )}
+            {!notReady && !theirs && s && !s.on && <Alert severity="info">{t('errors.ai_off')}</Alert>}
+            {!notReady && !theirs && s?.on && !s.key && <Alert severity="info">{t('errors.ai_no_key')}</Alert>}
+            {chat.error ? <Alert severity="error">{errorText(chat.error)}</Alert> : null}
+            {!notReady && !chatId && !shown && (
+              <Box sx={{ my: 'auto' }}>
+                <Typography variant="h1" sx={{ mb: 2 }}>{t('assistant.emptyTitle', { book: book.name })}</Typography>
+                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5 }}>
+                  {examples.map((example) => (
+                    <Button key={example} variant="outlined" color="inherit" disabled={!canAsk}
+                      sx={{ justifyContent: 'flex-start', textAlign: 'left', fontWeight: 400, py: 1.25, borderColor: 'divider', '&:last-of-type:nth-of-type(odd)': { gridColumn: '1 / -1' } }}
+                      onClick={() => { setText(example); input.current?.focus() }}>
+                      {example}
+                    </Button>
+                  ))}
+                </Box>
+              </Box>
+            )}
+            <Stack spacing={3} aria-live="polite">
+              {messages.map((m) => (
+                <Stack key={m.id} spacing={1}>
+                  {m.role === 'user' ? question(m.content) : answer(m.content, reads(m.tools), (
+                    <>
+                      {m.drafts.map((d) => <DraftCard key={d.id} bookId={book.id} chatId={chatId!} draft={d} canSave={canEdit && !theirs} onChanged={changed} />)}
+                      {m.error && <Alert severity="error">{errorText(new ApiError(0, m.error))}</Alert>}
+                    </>
+                  ))}
+                </Stack>
+              ))}
+              {shown && (
+                <>
+                  {question(shown.question)}
+                  {answer(shown.text, reads(shown.tools), <CircularProgress size={18} aria-label={t('assistant.answering')} />)}
+                </>
+              )}
+            </Stack>
+            <div ref={end} />
+          </Stack>
+        </Box>
+        <Box sx={{ ...column, flexShrink: 0, pb: 'calc(8px + env(safe-area-inset-bottom))' }}>
+          {error ? <Alert severity="error" sx={{ mb: 1 }}>{errorText(error)}</Alert> : null}
+          {theirs && <Typography color="textSecondary" variant="body2" sx={{ py: 1 }}>{t('assistant.onlyAuthor', { name: theirs.author })}</Typography>}
+          {!notReady && !theirs && !gone && !unknown && (
+            <Box component="form" onSubmit={ask}>
+              <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 3, px: 1.75, pt: 1, pb: 0.75, '&:focus-within': { borderColor: 'primary.main' } }}>
+                <InputBase fullWidth multiline maxRows={6} value={text} disabled={!canAsk} inputRef={input}
+                  placeholder={t('assistant.ask')} slotProps={{ input: { 'aria-label': t('assistant.ask'), maxLength: 4000 } }}
+                  onChange={(e) => setText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+                    e.preventDefault()
+                    void ask()
+                  }} />
+                <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'flex-end' }}>
+                  <IconButton type="submit" aria-label={t('assistant.send')} disabled={!canAsk || !text.trim() || !!live}
+                    sx={{ bgcolor: 'primary.main', color: 'primary.contrastText', '&:hover': { bgcolor: 'primary.dark' },
+                      '&.Mui-disabled': { bgcolor: 'action.disabledBackground' } }}>
+                    <ArrowUpwardIcon fontSize="small" />
+                  </IconButton>
+                </Stack>
+              </Box>
+              <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 2, mt: 0.75 }}>
+                <Typography variant="caption" color="textSecondary">{t('assistant.disclaimer')}</Typography>
+                {s?.key === 'server' && (
+                  <Typography variant="caption" color="textSecondary" sx={{ whiteSpace: 'nowrap' }}>
+                    {t(wide ? 'assistant.used' : 'assistant.usedShort', { used: s.questions_used, limit: s.monthly_limit })}
+                  </Typography>
+                )}
+              </Stack>
+            </Box>
+          )}
+        </Box>
+      </Box>
       <Drawer anchor="bottom" open={!wide && list} onClose={() => setList(false)}
         slotProps={{ paper: { sx: { borderTopLeftRadius: 16, borderTopRightRadius: 16, maxHeight: '70dvh', p: 1, pb: 'env(safe-area-inset-bottom)' } } }}>
         {chatList}
       </Drawer>
       <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
-        {current?.shared
-          ? <MenuItem onClick={() => { setMenu(null); void act(() => send('PUT', `${url}/chats/${current.id}/shared`, { on: false })) }}>{t('assistant.stopSharing')}</MenuItem>
-          : <MenuItem onClick={() => { setMenu(null); setDialog('share') }}>{t('assistant.share')}</MenuItem>}
-        <MenuItem onClick={() => { setMenu(null); setDialog('rename') }}>{t('assistant.rename')}</MenuItem>
-        <MenuItem sx={{ color: 'error.main' }} onClick={() => { setMenu(null); setDialog('delete') }}>{t('assistant.delete')}</MenuItem>
+        {!wide && item(t('assistant.chats'), () => setList(true))}
+        {!wide && item(t('assistant.newChat'), () => open(null))}
+        {!wide && item(t(hidden ? 'common.showAmounts' : 'common.hideAmounts'), toggleAmounts)}
+        {!wide && showSwitch && (
+          <MenuItem role="menuitemcheckbox" aria-checked={s.auto_save} onClick={() => void saveSwitch(!s.auto_save)} sx={{ gap: 2, whiteSpace: 'normal', maxWidth: 320 }}>
+            <Box>
+              {t('assistant.autoSave')}
+              <Typography variant="caption" color="textSecondary" component="div">{t('assistant.autoSaveHint')}</Typography>
+            </Box>
+            <Switch size="small" checked={s.auto_save} tabIndex={-1} slotProps={{ input: { 'aria-hidden': true } }} />
+          </MenuItem>
+        )}
+        {current?.mine && [
+          current.shared
+            ? item(t('assistant.stopSharing'), () => void act(() => send('PUT', `${url}/chats/${current.id}/shared`, { on: false })))
+            : item(t('assistant.share'), () => setDialog('share')),
+          item(t('assistant.rename'), () => setDialog('rename')),
+          item(t('assistant.delete'), () => setDialog('delete'), 'error.main'),
+        ]}
       </Menu>
       {dialog && current && (
         <Dialog open onClose={() => setDialog(null)} fullWidth maxWidth="xs">
@@ -316,6 +383,6 @@ export function Assistant({ book }: { book: Book }) {
           </Box>
         </Dialog>
       )}
-    </Stack>
+    </Box>
   )
 }
