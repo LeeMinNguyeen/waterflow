@@ -274,8 +274,9 @@ def ask(book_id: UUID, chat_id: UUID, body: Ask, user_id: UUID = Depends(current
                 raise HTTPException(404, "not_found")
             elif not existing.mine:
                 raise HTTPException(403, "forbidden")
-            db.execute(text("update ai_chats set provider_id = :p, model = :m, own_key = :o where id = :c"),
-                       {"p": option.provider_id, "m": option.model, "o": option.own_key, "c": chat_id})
+            if asked or fell_back:       # a chat nobody picked a model for follows the defaults
+                db.execute(text("update ai_chats set provider_id = :p, model = :m, own_key = :o where id = :c"),
+                           {"p": option.provider_id, "m": option.model, "o": option.own_key, "c": chat_id})
             if not option.own_key:
                 db.execute(text("select ai_count_question()"))
             db.execute(text("insert into ai_messages (id, chat_id, role, content) values (:i, :c, 'user', :t)"),

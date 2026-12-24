@@ -112,9 +112,9 @@ def add(client, admin, url="https://api.example.com/v1", name=None):
     return r.json()["id"]
 
 
-def save(client, user, provider, key="sk-mine", confirmed=True):
-    return client.put("/v1/ai/key", headers=auth(user),
-                      json={"provider_id": provider, "key": key, "confirmed": confirmed})
+def save(client, user, provider, key="sk-mine", confirmed=True, keep_others=False):
+    return client.put("/v1/ai/key", headers=auth(user), json={
+        "provider_id": provider, "key": key, "confirmed": confirmed, "keep_others": keep_others})
 
 
 def ai(client, user):
@@ -377,6 +377,8 @@ def test_each_provider_has_its_own_server_key_allowed_models_and_one_default(cli
 def test_own_keys_can_be_kept_per_provider_and_switched_off(client, admin, database):
     a, b, u = add(client, admin), add(client, admin), signed_up(client)
     assert save(client, u, a, "sk-a").status_code == save(client, u, b, "sk-b").status_code == 204
+    assert [k["provider_id"] for k in ai(client, u).json()["own_keys"]] == [b]      # replaced, as with one key
+    assert save(client, u, a, "sk-a", keep_others=True).status_code == 204
     assert {k["provider_id"] for k in ai(client, u).json()["own_keys"]} == {a, b}
     choice = {"provider_id": b, "model": "m1", "own_key": True}
     assert client.put("/v1/ai/choice", headers=auth(u), json=choice).status_code == 204
@@ -390,3 +392,13 @@ def test_own_keys_can_be_kept_per_provider_and_switched_off(client, admin, datab
     r = save(client, u, b, "sk-b")
     assert (r.status_code, r.json()) == (409, {"detail": "ai_own_keys_off"})
     assert client.put("/v1/ai/choice", headers=auth(u), json=choice | {"provider_id": a}).status_code == 404
+
+
+def test_a_provider_the_server_uses_without_a_key_takes_no_own_key(client, admin):
+    p, u = add(client, admin), signed_up(client)
+    save(client, u, p)
+    client.put(f"/v1/admin/ai/providers/{p}/key", headers=auth(admin), json={"confirmed": True})
+    r = save(client, u, p)
+    assert (r.status_code, r.json()) == (409, {"detail": "ai_own_keys_off"})
+    choice = {"provider_id": p, "model": "m1", "own_key": True}       # the key saved before is not used either
+    assert client.put("/v1/ai/choice", headers=auth(u), json=choice).status_code == 404

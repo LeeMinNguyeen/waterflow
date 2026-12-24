@@ -26,6 +26,8 @@ def options(db: Session) -> list[Option]:
     own = {}
     if db.execute(text("select own_keys from ai_settings()")).scalar():
         own = dict(db.execute(text("select provider_id, key_ciphertext from ai_user_keys")).all())
+    # A provider the server uses without a key would ignore an own one, and its questions would escape the limit.
+    own = {p: k for p, k in own.items() if p not in server or server[p] is not None}
     rows = db.execute(text("select p.id, p.name, p.base_url, m.model from ai_models m"
                            " join ai_providers p on p.id = m.provider_id order by p.name, m.model")).all()
     return [Option(r.id, r.name, r.base_url, r.model, mine, keys[r.id])

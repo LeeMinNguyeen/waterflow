@@ -136,6 +136,7 @@ class SaveKey(BaseModel):
     provider_id: UUID
     key: Key
     confirmed: bool = False
+    keep_others: bool = False    # false: the user's keys for other providers are removed
 
 
 @router.put("/ai/key", status_code=204)
@@ -143,6 +144,8 @@ def save_key(body: SaveKey, user_id: UUID = Depends(current_user), db: Session =
     provider = _provider(db, body.provider_id)
     db.execute(text("select set_my_ai_key(:p, :k, :c)"), {
         "p": provider.id, "k": _encrypted(body.key, user_id, provider.base_url), "c": body.confirmed})
+    if not body.keep_others:
+        db.execute(text("delete from ai_user_keys where provider_id <> :p"), {"p": provider.id})
     db.commit()
     return Response(status_code=204)
 

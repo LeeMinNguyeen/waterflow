@@ -50,7 +50,14 @@ drop policy if exists own_choice on ai_user_choice;
 create policy own_choice on ai_user_choice using (user_id = current_app_user()) with check (user_id = current_app_user());
 grant select, insert, update, delete on ai_user_choice to app_user;
 
-drop function if exists ai_server_settings();
+-- Kept for one release: code from before this migration still calls it during a rolling update.
+create or replace function ai_server_settings()
+returns table (provider_id uuid, key_ciphertext bytea, monthly_limit int)
+language sql stable security definer set search_path = pg_catalog, public, pg_temp as $$
+  select k.provider_id, k.key_ciphertext, s.monthly_limit
+    from ai_server s left join ai_server_keys k on k.provider_id = s.provider_id
+   where current_app_user() is not null
+$$;
 
 create or replace function ai_settings()
 returns table (provider_id uuid, default_model text, own_keys boolean, monthly_limit int)
@@ -76,7 +83,8 @@ begin
   if not exists (select 1 from ai_providers where id = p_provider) then
     raise exception 'not_found: no such provider';
   end if;
-  if not (select own_keys from ai_server) then
+  if not (select own_keys from ai_server)
+     or exists (select 1 from ai_server_keys where provider_id = p_provider and key_ciphertext is null) then
     raise exception 'ai_own_keys_off: this server does not take own keys';
   end if;
   insert into ai_user_keys (user_id, provider_id, key_ciphertext) values (current_app_user(), p_provider, p_key)
