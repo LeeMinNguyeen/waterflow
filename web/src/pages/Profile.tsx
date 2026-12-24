@@ -18,6 +18,8 @@ import { useColorScheme } from '@mui/material/styles'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link as RouterLink, useParams } from 'react-router'
+import { useMcp } from '../lib/mcp'
 import { FormSection, PageHeader } from '../components/Page'
 import { useErrorText } from '../components/errors'
 import { LanguagePicker } from '../components/LanguagePicker'
@@ -45,9 +47,22 @@ export function Profile() {
       <Appearance />
       <Security />
       <Devices profile={me.data.profile} />
+      <AiAppsLink />
       <PrivacyOnServer />
       <YourData profile={me.data.profile} />
     </Stack>
+  )
+}
+
+function AiAppsLink() {
+  const { t } = useTranslation()
+  const { bookId } = useParams()
+  if (!useMcp().data?.on) return null
+  return (
+    <FormSection title={t('mcp.title')}>
+      <Typography variant="body2" color="textSecondary">{t('mcp.intro')}</Typography>
+      <Button component={RouterLink} to={`/books/${bookId}/ai-apps`} variant="outlined" sx={{ alignSelf: 'start' }}>{t('mcp.title')}</Button>
+    </FormSection>
   )
 }
 

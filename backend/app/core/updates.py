@@ -111,9 +111,13 @@ def status() -> str | None:
     return found[0]
 
 
-def changelog_url() -> str | None:
+def docs_url(page: str) -> str | None:
     site = os.environ.get("PROJECT_SITE_URL", "").strip().rstrip("/")
-    return f"{site}/docs/changelog/" if site else None
+    return f"{site}/docs/{page}/" if site else None
+
+
+def changelog_url() -> str | None:
+    return docs_url("changelog")
 
 
 def request_update() -> None:
