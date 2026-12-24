@@ -160,15 +160,17 @@ function PayBillDialog({ book, account, bill, minorUnit, onClose }: {
     if (!valid || parsed === null) return
     setBusy(true)
     setError(null)
-    const post = (id: string, type: 'expense' | 'transfer', entries: { account_id: string; amount: number }[], note: string) =>
-      send('POST', `/v1/books/${book.id}/transactions`, { id, type, occurred_on: date, occurred_time: time, entries, category_id: null, payee: null, note })
+    const post = (id: string, type: 'expense' | 'transfer', entries: { account_id: string; amount: number }[], note: string, on = date) =>
+      send('POST', `/v1/books/${book.id}/transactions`, { id, type, occurred_on: on, occurred_time: time, entries, category_id: null, payee: null, note })
     try {
       if (bill.fee > 0 && bill.fee_transaction_id) {
         await post(bill.fee_transaction_id, 'expense', [{ account_id: account.id, amount: -bill.fee }], t('bill.feeNote'))
       }
       for (const f of bill.fees ?? []) {
         await post(f.transaction_id, 'expense', [{ account_id: account.id, amount: -f.amount }],
-          t('bill.installmentFeeNote', { payee: f.payee ?? t('plan.purchase') }))
+          t('bill.installmentFeeNote', { payee: f.payee ?? t('plan.purchase') }),
+          // Dated later than the statement that asks for it, the fee would move to the next one.
+          date < bill.period_end ? date : bill.period_end)
       }
       if (bill.interest > 0 && bill.interest_transaction_id) {
         await post(bill.interest_transaction_id, 'expense', [{ account_id: account.id, amount: -bill.interest }],
