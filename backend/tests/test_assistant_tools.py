@@ -48,6 +48,12 @@ def test_totals_equal_the_overviews(client, made):
     assert accounts["net_worth"] == f"{overview['net_worth']:,} VND"
 
 
+def test_an_empty_period_before_is_not_compared(client, made):
+    u, bid = made[0], made[1]
+    got = run(u, bid, "totals", **{"from": "2000-01-01", "to": "2000-01-31"})
+    assert got["period_before"]["records"].startswith("none") and "change_in_spending" not in got
+
+
 def test_the_period_before():
     from app.domain.assistant_tools import _previous
     assert _previous(date(2026, 3, 1), date(2026, 3, 31)) == (date(2026, 2, 1), date(2026, 2, 28))

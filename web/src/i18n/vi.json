@@ -951,6 +951,7 @@
     },
     "read": {
       "totals": "Tổng thu chi",
+      "monthly": "Theo từng tháng",
       "spending": "Chi theo danh mục",
       "payees": "Chi theo người nhận",
       "transactions": "Giao dịch",

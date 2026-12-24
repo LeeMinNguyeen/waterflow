@@ -32,11 +32,12 @@ LIABILITIES = ("credit_card", "loan", "other_liability")
 class Transaction(Arguments):
     type: Literal["expense", "income", "refund"]
     amount: Amount
-    account: Words = Field(description="The account paid from or into")
-    category: Words | None = Field(None, description="'Parent > Child', or a name alone")
-    payee: Longer | None = None
+    account: Words = Field(description="The name of the account it was paid from; for income, paid into")
+    category: Words | None = Field(None, description="'Parent > Child', or a name alone. Only one the user named or a"
+                                              " tool showed, else leave out")
+    payee: Longer | None = Field(None, description="Who was paid, or who paid")
     note: Longer | None = None
-    date: Day | None = Field(None, description="Default: today")
+    date: Day | None = Field(None, description="YYYY-MM-DD. Leave out for today")
 
 
 class Transfer(Arguments):
@@ -45,17 +46,18 @@ class Transfer(Arguments):
     to_account: Words
     received: Amount | None = Field(None, description="What arrives, only when the two currencies differ")
     note: Longer | None = None
-    date: Day | None = None
+    date: Day | None = Field(None, description="YYYY-MM-DD. Leave out for today")
 
 
 class Lending(Arguments):
-    what: Literal["i_lent", "i_borrowed", "they_repaid_me", "i_repaid_them"]
+    what: Literal["i_lent", "i_borrowed", "they_repaid_me", "i_repaid_them"] = Field(
+        description="i_lent: the user gave them money. i_borrowed: they gave the user money. Or a repayment")
     person: Words
     amount: Amount = Field(description="In the currency of the account")
     account: Words = Field(description="The account the money left or reached")
     in_their_currency: Amount | None = Field(None, description="Only when the person's currency differs from the account's")
     note: Longer | None = None
-    date: Day | None = None
+    date: Day | None = Field(None, description="YYYY-MM-DD. Leave out for today")
 
 
 class Account(Arguments):
@@ -160,11 +162,18 @@ def person(book: Book, a: Person) -> list[dict]:
 
 
 TOOLS = {
-    "draft_transaction": (Transaction, transaction, "Prepare an expense, income or refund for the user to save."),
-    "draft_transfer": (Transfer, transfer, "Prepare a transfer between two of the book's accounts."),
-    "draft_lending": (Lending, lending, "Prepare money lent, borrowed or paid back. A new person is added with it."),
-    "draft_account": (Account, account, "Prepare a new account."),
-    "draft_person": (Person, person, "Prepare a new person to lend to or borrow from."),
+    "draft_transaction": (Transaction, transaction,
+                          "Prepare ONE new expense, income or refund, only when the user asks to record it. Between the"
+                          " user's own accounts use draft_transfer, with a person draft_lending, and to change a record"
+                          " that exists draft_transaction_edit."),
+    "draft_transfer": (Transfer, transfer,
+                       "Prepare money moved between two of the book's own accounts, only when the user asks."),
+    "draft_lending": (Lending, lending,
+                      "Prepare money lent to, borrowed from, or repaid between the user and a person, only when the"
+                      " user asks. A new person is added with it."),
+    "draft_account": (Account, account, "Prepare a new account, only when the user asks."),
+    "draft_person": (Person, person,
+                     "Prepare a new person to lend to or borrow from, without any money, only when the user asks."),
     **assistant_edits.TOOLS,
 }
 

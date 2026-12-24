@@ -48,23 +48,23 @@ class Period(Arguments):
 
 
 class Spending(Period):
-    by: Literal["category", "payee"]
+    by: Literal["category", "payee"] = Field(description="What each group is")
 
 
 class Transactions(Arguments):
     date_from: Day | None = Field(None, alias="from", description="First day, YYYY-MM-DD")
     date_to: Day | None = Field(None, alias="to", description="Last day, YYYY-MM-DD")
-    type: Literal["expense", "income", "refund", "transfer"] | None = None
+    type: Literal["expense", "income", "refund", "transfer"] | None = Field(None, description="Leave out for every type")
     category: Words | None = Field(None, description="'Parent > Child' as other tools name it, a name alone, or 'No category';"
                                               " sub-categories are included")
     account: Words | None = Field(None, description="An account's name")
     search: Words | None = Field(None, description="Text in the payee or note")
-    order: Literal["newest", "largest"] = "newest"
-    limit: int = Field(50, ge=1, le=MAX_TRANSACTIONS)
+    order: Literal["newest", "largest"] = Field("newest", description="'largest' for the biggest amounts")
+    limit: int = Field(50, ge=1, le=MAX_TRANSACTIONS, description="Most records listed; the totals cover all that match")
 
 
 class Upcoming(Arguments):
-    days: int = Field(30, ge=1, le=400, description="How far ahead")
+    days: int = Field(30, ge=1, le=400, description="How many days ahead of today")
 
 
 class Nothing(Arguments):
@@ -72,7 +72,7 @@ class Nothing(Arguments):
 
 
 class Monthly(Arguments):
-    months: int = Field(12, ge=1, le=60, description="How many months back, this one included")
+    months: int = Field(12, ge=1, le=60, description="How many months, up to and including this one")
 
 
 class Money:
@@ -145,16 +145,21 @@ def totals(db: Session, book_id: UUID, money: Money, a: Period) -> dict:
            " select coalesce(-sum(base_amount) filter (where type in ('expense', 'refund')), 0)::bigint as spent,"
            " coalesce(sum(base_amount) filter (where type = 'income'), 0)::bigint as income,"
            " coalesce(sum(base_amount), 0)::bigint as saved,"
-           " count(*) filter (where base_amount is null) as not_converted from v")
+           " count(*) filter (where base_amount is null) as not_converted, count(*) as records from v")
     both = []
     for start, end in ((a.date_from, a.date_to), before):
         row = _rows(db, sql, b=book_id, **{"from": start, "to": end})[0]
         both.append((row, {"from": start, "to": end, "spent": money(row["spent"]), "income": money(row["income"]),
                            "income_minus_spent": money(row["saved"]),
                            "left_out_for_lack_of_a_rate": row["not_converted"]}))
+    (now, shown), (earlier, shown_before) = both
+    if not earlier["records"]:
+        start, end = before
+        return {"period": shown, "period_before": {"from": start, "to": end,
+                                                   "records": "none, so there is nothing to compare with"}}
     change = db.execute(text("select cast(:a as bigint) - cast(:b as bigint)"),
-                        {"a": both[0][0]["spent"], "b": both[1][0]["spent"]}).scalar()
-    return {"period": both[0][1], "period_before": both[1][1], "change_in_spending": money(change)}
+                        {"a": now["spent"], "b": earlier["spent"]}).scalar()
+    return {"period": shown, "period_before": shown_before, "change_in_spending": money(change)}
 
 
 CATEGORY = "case when p.id is null then c.name else p.name || ' > ' || c.name end"
@@ -352,7 +357,10 @@ def monthly(db: Session, book_id: UUID, money: Money, a: Monthly) -> dict:
           from generate_series(cast(:from as timestamp), cast(:to as timestamp), interval '1 month') s
           left join g on g.month = s::date order by s""",
         b=book_id, **{"from": start, "to": after - timedelta(days=1)})
-    return {"months": [{"month": r["month"], "spent": money(r["spent"]), "income": money(r["income"]),
+    most = max(rows, key=lambda r: r["spent"])
+    return {"month_with_the_most_spending": {"month": most["month"], "spent": money(most["spent"])}
+                                            if most["spent"] > 0 else None,
+            "months": [{"month": r["month"], "spent": money(r["spent"]), "income": money(r["income"]),
                         "left_out_for_lack_of_a_rate": r["not_converted"]} for r in rows]}
 
 
@@ -394,23 +402,34 @@ def people(db: Session, book_id: UUID, money: Money, a: Nothing) -> dict:
 
 
 TOOLS = {
-    "totals": (Period, totals, "Spending and income over a period, beside the period just before it."),
-    "spending": (Spending, spending, "Spending over a period grouped by category or by payee, the largest first."),
+    "totals": (Period, totals,
+               "Total spending and income of ONE period, compared with the period just before it. For 'how much did I"
+               " spend or earn' and overviews. To compare months, or to find which month, use monthly."),
+    "monthly": (Monthly, monthly,
+                "Spending and income of every month, oldest first, and the month with the most spending. For 'which"
+                " month', month by month and trends."),
+    "spending": (Spending, spending,
+                 "Spending of one period (expenses less refunds) split by category or payee, the largest first. For"
+                 " 'where did the money go' and 'how much on a category'. Not for comparing months: use monthly."),
     "transactions": (Transactions, transactions,
-                     "Transactions matching filters, with the totals of all that match, not only those listed."
-                     " Dates select as totals do: by the month a transaction counts in."),
-    "accounts": (Nothing, accounts, "Open accounts with their balances, and net worth."),
-    "budgets": (Nothing, budgets, "Budgets running now and how much of each is used."),
-    "upcoming": (Upcoming, upcoming, "What is due soon, and the recurring items of open accounts."),
-    "people": (Nothing, people, "People who owe the book money or are owed by it."),
+                     "Single records with date, amount, account, category, payee and note, newest first, and the totals"
+                     " of all that match. For 'show me', 'latest' and 'biggest'. Leave 'from' and 'to' out for the"
+                     " latest records of any date. For spending records set type to 'expense'. Dates select by the"
+                     " month a record counts in."),
+    "accounts": (Nothing, accounts,
+                 "The balance now of each open account, and net worth. For 'how much money is in' an account or in all."),
+    "budgets": (Nothing, budgets, "The budgets of the current period: limit, spent and remaining."),
+    "upcoming": (Upcoming, upcoming, "Payments due from today on, and the repeating ones. For 'what do I have to pay'."),
+    "people": (Nothing, people, "Who owes the user money and whom the user owes, now."),
 }
 
 
 # Offered to AI apps over MCP, not to the Assistant.
 MCP_TOOLS = TOOLS | {
-    "monthly": (Monthly, monthly, "Spending and income for each month, oldest first."),
-    "loans": (Nothing, loans, "Loans, money lent and credit cards: balance, yearly interest, installment and payment days."),
-    "card_installments": (Nothing, card_installments, "Credit card purchases being paid in monthly installments."),
+    "loans": (Nothing, loans, "Loans, money lent and credit cards now: balance, yearly interest, monthly installment and"
+                              " payment days."),
+    "card_installments": (Nothing, card_installments,
+                          "Credit card purchases being paid off monthly: the amount each month and what is left."),
 }
 
 
