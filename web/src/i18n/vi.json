@@ -206,6 +206,7 @@
     "ai_no_key": "Chưa lưu khóa AI. Hãy thêm khóa trước.",
     "ai_off": "Trợ lý đang tắt trong sổ này.",
     "ai_confirm_required": "Hãy đánh dấu vào ô để xác nhận bạn đã hiểu cảnh báo.",
+    "ai_own_keys_off": "Máy chủ này không nhận khóa AI của riêng bạn.",
     "mcp_off": "Máy chủ này đang tắt quyền truy cập cho ứng dụng AI.",
     "mcp_request_invalid": "Yêu cầu từ ứng dụng AI không hợp lệ. Hãy bắt đầu lại từ ứng dụng đó.",
     "mcp_books_invalid": "Hãy xem lại các sổ: ứng dụng chỉ được đọc hay thay đổi những gì từng sổ cho phép.",

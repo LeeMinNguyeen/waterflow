@@ -492,24 +492,24 @@ def test_a_restore_signs_everyone_out(live, tmp_path):
     assert sql(name, "select signup from instance_settings") == [("invite",)]
 
 
-@pytest.mark.parametrize("server_key,left", [("'\\x01'", None), ("null", "local")])
-def test_a_restore_deletes_the_saved_ai_keys(live, tmp_path, server_key, left):
-    """One removed after the backup would work again. The server's provider stays when it needs no key."""
+@pytest.mark.parametrize("server_key,kept", [("'\\x01'", 0), ("null", 1)])
+def test_a_restore_deletes_the_saved_ai_keys(live, tmp_path, server_key, kept):
+    """One removed after the backup would work again. The server keeps using a provider that needs no key."""
     from app.jobs import backup, restore as web_restore
     name, _ = live
     who = "(select id from users where username = 'backup_user')"
     sql(name, "insert into ai_providers (name, base_url, model) values ('local', 'http://127.0.0.1:1/v1', 'm')",
         f"insert into ai_user_keys (user_id, provider_id, key_ciphertext) select {who}, id, '\\x01' from ai_providers",
-        f"update ai_server set provider_id = (select id from ai_providers), key_ciphertext = {server_key},"
-        f" confirmed_at = now(), confirmed_by = {who}, monthly_limit = 7")
+        f"insert into ai_server_keys (provider_id, key_ciphertext) select id, {server_key} from ai_providers",
+        "update ai_server set monthly_limit = 7")
     with_keys = tmp_path / "with-keys"
     with_keys.mkdir()
     dump, _, _ = backup.run_backup(libpq_url(name), str(with_keys))
     backups = requested(tmp_path, Path(dump).read_bytes())
     assert web_restore.restore_if_requested(libpq_url(name), str(backups)) == "done"
     assert sql(name, "select count(*) from ai_user_keys") == [(0,)]
-    assert sql(name, "select p.name, s.key_ciphertext, s.confirmed_by is null, s.monthly_limit from ai_server s"
-                     " left join ai_providers p on p.id = s.provider_id") == [(left, None, left is None, 7)]
+    assert sql(name, "select count(*) from ai_server_keys") == [(kept,)]
+    assert sql(name, "select monthly_limit from ai_server") == [(7,)]
     assert sql(name, "select name from ai_providers") == [("local",)]
 
 

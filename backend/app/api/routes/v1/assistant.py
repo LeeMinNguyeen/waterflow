@@ -19,7 +19,7 @@ from app.api.routes.v1.books import get_book, require_role
 from app.core import ai_keys
 from app.core.auth import current_user
 from app.core.db import user_session
-from app.domain import assistant_chat, assistant_save
+from app.domain import ai_choice, assistant_chat, assistant_save
 
 router = APIRouter(prefix="/books/{book_id}/assistant")
 
@@ -29,12 +29,21 @@ answering: set[UUID] = set()
 answering_lock = threading.Lock()
 
 
+class ModelOption(BaseModel):
+    provider_id: UUID
+    provider: str
+    model: str
+    own_key: bool
+
+
 class Status(BaseModel):
     on: bool                        # the book's switch
     key: str | None                 # whose key a question would use: "server", "own", or none saved
     questions_used: int             # this month, on the server's key
     monthly_limit: int
     auto_save: bool                 # this user's, in this book
+    models: list[ModelOption]       # what this user can ask
+    default: ModelOption | None     # what a new chat uses
 
 
 class Chat(BaseModel):
@@ -45,6 +54,9 @@ class Chat(BaseModel):
     author: str
     created_at: datetime
     last_message_at: datetime
+    provider_id: UUID | None        # the model last used in the chat
+    model: str | None
+    own_key: bool | None
 
 
 class Record(BaseModel):
@@ -76,6 +88,7 @@ class ChatWithMessages(Chat):
 
 
 CHAT = ("select c.id, c.title, c.shared, c.user_id = current_app_user() as mine, c.created_at, c.last_message_at,"
+        " c.provider_id, c.model, c.own_key,"
         " coalesce(p.display_name, p.name) as author"
         " from ai_chats c left join book_people p on p.book_id = c.book_id and p.user_id = c.user_id"
         " where c.book_id = :b")
@@ -90,12 +103,16 @@ select 'transaction', id from transactions where book_id = :b and id = any (cast
 
 def _status(db: Session, book_id: UUID) -> Status:
     row = db.execute(text(
-        "select book_ai_on(:b) as on, s.provider_id is not null as server,"
-        " exists (select 1 from ai_user_keys) as own, ai_questions_used() as used, s.monthly_limit,"
-        " exists (select 1 from ai_auto_save where book_id = :b) as auto from ai_server_settings() s"),
+        "select book_ai_on(:b) as on, ai_questions_used() as used, s.monthly_limit,"
+        " exists (select 1 from ai_auto_save where book_id = :b) as auto from ai_settings() s"),
         {"b": book_id}).one()
-    return Status(on=row.on, key="server" if row.server else "own" if row.own else None, questions_used=row.used,
-                  monthly_limit=row.monthly_limit, auto_save=row.auto)
+    usable = ai_choice.options(db)
+    default, _ = ai_choice.pick(db, usable)
+    models = [ModelOption(provider_id=o.provider_id, provider=o.provider, model=o.model, own_key=o.own_key)
+              for o in usable]
+    return Status(on=row.on, key=("own" if default.own_key else "server") if default else None, questions_used=row.used,
+                  monthly_limit=row.monthly_limit, auto_save=row.auto, models=models,
+                  default=next((m for m, o in zip(models, usable) if o is default), None))
 
 
 def _chat(db: Session, book_id: UUID, chat_id: UUID) -> Chat:
@@ -204,26 +221,26 @@ def delete(book_id: UUID, chat_id: UUID, db: Session = Depends(get_db)) -> Respo
 class Ask(BaseModel):
     content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000,
                                               pattern=r"^[^\x00]*$")]
+    provider_id: UUID | None = None          # with model: what to ask, else what the chat last used
+    model: str | None = None
+    own_key: bool = False
 
 
-def _turn(db: Session, user_id: UUID, book_id: UUID, chat_id: UUID) -> tuple[assistant_chat.Turn, bool]:
-    """The provider and key a question uses, and whether the key is the server's."""
-    server = db.execute(text("select * from ai_server_settings()")).one()
-    if server.provider_id:
-        provider_id, stored, owner = server.provider_id, server.key_ciphertext, ai_keys.SERVER
-    else:
-        own = db.execute(text("select provider_id, key_ciphertext from ai_user_keys")).first()
-        if own is None:
-            raise HTTPException(409, "ai_no_key")
-        provider_id, stored, owner = own.provider_id, own.key_ciphertext, user_id
-    provider = db.execute(text("select base_url, model from ai_providers where id = :i"), {"i": provider_id}).one()
+def _turn(db: Session, user_id: UUID, book_id: UUID, chat_id: UUID, asked: tuple | None) \
+        -> tuple[assistant_chat.Turn, ai_choice.Option, bool]:
+    """The provider and key a question uses, and whether what was asked for or kept on the chat couldn't be."""
+    kept = db.execute(text("select provider_id, model, own_key from ai_chats"
+                           " where id = :c and user_id = current_app_user()"), {"c": chat_id}).first()
+    option, fell_back = ai_choice.pick(db, ai_choice.options(db), asked,
+                                       tuple(kept) if kept and kept.model else None)
+    if option is None:
+        raise HTTPException(409, "ai_no_key")
     key = None
-    if stored is not None:
-        key = ai_keys.decrypt(stored, owner, provider.base_url)
+    if option.key_ciphertext is not None:
+        key = ai_keys.decrypt(option.key_ciphertext, user_id if option.own_key else ai_keys.SERVER, option.base_url)
         if key is None:
             raise HTTPException(409, "ai_key_unreadable")
-    return (assistant_chat.Turn(user_id, book_id, chat_id, provider.base_url, provider.model, key),
-            bool(server.provider_id))
+    return assistant_chat.Turn(user_id, book_id, chat_id, option.base_url, option.model, key), option, fell_back
 
 
 @router.post("/chats/{chat_id}/messages")
@@ -241,7 +258,8 @@ def ask(book_id: UUID, chat_id: UUID, body: Ask, user_id: UUID = Depends(current
             get_book(db, book_id)
             if not db.execute(text("select book_ai_on(:b)"), {"b": book_id}).scalar():
                 raise HTTPException(409, "ai_off")
-            turn, on_server_key = _turn(db, user_id, book_id, chat_id)
+            asked = (body.provider_id, body.model, body.own_key) if body.provider_id and body.model else None
+            turn, option, fell_back = _turn(db, user_id, book_id, chat_id, asked)
             existing = db.execute(text("select book_id, user_id = current_app_user() as mine from ai_chats"
                                        " where id = :c"), {"c": chat_id}).first()
             if existing is None:
@@ -256,7 +274,9 @@ def ask(book_id: UUID, chat_id: UUID, body: Ask, user_id: UUID = Depends(current
                 raise HTTPException(404, "not_found")
             elif not existing.mine:
                 raise HTTPException(403, "forbidden")
-            if on_server_key:
+            db.execute(text("update ai_chats set provider_id = :p, model = :m, own_key = :o where id = :c"),
+                       {"p": option.provider_id, "m": option.model, "o": option.own_key, "c": chat_id})
+            if not option.own_key:
                 db.execute(text("select ai_count_question()"))
             db.execute(text("insert into ai_messages (id, chat_id, role, content) values (:i, :c, 'user', :t)"),
                        {"i": question_id, "c": chat_id, "t": body.content})
@@ -265,6 +285,9 @@ def ask(book_id: UUID, chat_id: UUID, body: Ask, user_id: UUID = Depends(current
         raise
 
     events: queue.Queue = queue.Queue()
+    if fell_back:
+        events.put({"type": "model", "provider_id": option.provider_id, "model": option.model,
+                    "own_key": option.own_key, "fell_back": True})
 
     # Its own thread, so a client that goes away still leaves the answer in the chat.
     def work():

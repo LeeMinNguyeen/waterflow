@@ -260,6 +260,8 @@ def _sign_everyone_out(url: str) -> None:
         if conn.execute("select to_regclass('public.ai_server')").fetchone()[0]:
             conn.execute("update public.ai_server set provider_id = null, key_ciphertext = null, confirmed_at = null,"
                          " confirmed_by = null where key_ciphertext is not null")
+        if conn.execute("select to_regclass('public.ai_server_keys')").fetchone()[0]:
+            conn.execute("delete from public.ai_server_keys where key_ciphertext is not null")
         if conn.execute("select to_regclass('public.mcp_connections')").fetchone()[0]:
             conn.execute("update public.instance_settings set mcp_on = false")
             conn.execute("update public.books set mcp_allowed_at = null, mcp_allowed_by = null"

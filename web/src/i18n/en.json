@@ -206,6 +206,7 @@
     "ai_no_key": "No AI key is saved. Add one first.",
     "ai_off": "The Assistant is off in this book.",
     "ai_confirm_required": "Tick the box to confirm you understand the warning.",
+    "ai_own_keys_off": "This server doesn’t take your own AI key.",
     "mcp_off": "AI apps are turned off on this server.",
     "mcp_request_invalid": "This request from the AI app isn't valid. Start again from the app.",
     "mcp_books_invalid": "Check the books: an app may only read or change what each book allows.",

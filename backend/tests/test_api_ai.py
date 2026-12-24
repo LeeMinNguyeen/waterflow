@@ -92,7 +92,8 @@ def reset(database):
     yield
     with database.connect() as c:
         c.execute(text("update ai_server set provider_id = null, key_ciphertext = null, confirmed_at = null,"
-                       " confirmed_by = null, monthly_limit = 100"))
+                       " confirmed_by = null, monthly_limit = 100,"
+                       " own_keys = true, default_model = null"))
         c.execute(text("delete from ai_providers"))
 
 
@@ -190,9 +191,9 @@ def test_the_servers_key(client, admin, database):
     assert client.patch("/v1/admin/ai/server", headers=auth(admin), json={"monthly_limit": 7}).status_code == 204
     got = ai(client, u)
     assert got.json()["server"] == {"provider_id": p, "has_key": True, "usable": True, "monthly_limit": 7}
-    assert "sk-server" not in got.text and b"sk-server" not in bytes(stored(database, "ai_server"))
+    assert "sk-server" not in got.text and b"sk-server" not in bytes(stored(database, "ai_server_keys"))
     assert client.delete("/v1/admin/ai/server", headers=auth(admin)).status_code == 204
-    assert ai(client, u).json()["server"] is None and stored(database, "ai_server") is None
+    assert ai(client, u).json()["server"] is None and stored(database, "ai_server_keys") is None
 
 
 def test_a_saved_key_opens_only_for_its_address_owner_and_secret(client, admin, database, monkeypatch):
@@ -346,3 +347,46 @@ def test_an_empty_secret_file_is_made_again(tmp_path, monkeypatch):
     (tmp_path / "ai_secret.partial").write_text("left by a start that was killed")
     assert len(launch.ai_secret("postgresql://postgres:pw@db/postgres")) == 64
     assert (tmp_path / "ai_secret").read_text() and not (tmp_path / "ai_secret.partial").exists()
+
+
+def test_each_provider_has_its_own_server_key_allowed_models_and_one_default(client, admin, database):
+    a, b, u = add(client, admin), add(client, admin), signed_up(client)
+    path = f"/v1/admin/ai/providers/{a}"
+    for p, key in ((a, "sk-a"), (b, None)):
+        r = client.put(f"/v1/admin/ai/providers/{p}/key", headers=auth(admin), json={"key": key, "confirmed": True})
+        assert r.status_code == 204, r.text
+    got = client.put(f"{path}/models", headers=auth(admin), json={"models": ["m2", "m3"]})
+    assert (got.json()["models"], got.json()["model"]) == (["m2", "m3"], "m2")
+    info = ai(client, u).json()
+    assert info["default"] == {"provider_id": a, "model": "m2"}         # the first keyed one, then its first model
+    assert {x["id"]: x["server_key"]["has_key"] for x in info["providers"]} == {a: True, b: False}
+    assert client.put("/v1/admin/ai/default", headers=auth(admin), json={"provider_id": b, "model": "m1"}).status_code == 204
+    assert ai(client, u).json()["server"]["provider_id"] == b
+    r = client.put("/v1/admin/ai/default", headers=auth(admin), json={"provider_id": b, "model": "m9"})
+    assert r.status_code == 404
+    assert client.delete(f"{path}/key", headers=auth(admin)).status_code == 204
+    assert {x["id"]: bool(x["server_key"]) for x in ai(client, u).json()["providers"]} == {a: False, b: True}
+    for method, url, body in (("put", f"{path}/key", {"confirmed": True}), ("delete", f"{path}/key", None),
+                              ("put", f"{path}/models", {"models": ["x"]}),
+                              ("put", "/v1/admin/ai/default", {"provider_id": b, "model": "m1"}),
+                              ("patch", "/v1/admin/ai/server", {"own_keys": False})):
+        r = client.request(method, url, headers=auth(u), json=body)
+        assert (r.status_code, r.json()) == (403, {"detail": "admin_only"}), url
+
+
+def test_own_keys_can_be_kept_per_provider_and_switched_off(client, admin, database):
+    a, b, u = add(client, admin), add(client, admin), signed_up(client)
+    assert save(client, u, a, "sk-a").status_code == save(client, u, b, "sk-b").status_code == 204
+    assert {k["provider_id"] for k in ai(client, u).json()["own_keys"]} == {a, b}
+    choice = {"provider_id": b, "model": "m1", "own_key": True}
+    assert client.put("/v1/ai/choice", headers=auth(u), json=choice).status_code == 204
+    assert ai(client, u).json()["choice"] == choice
+    assert client.put("/v1/ai/choice", headers=auth(u), json=choice | {"own_key": False}).status_code == 404
+    assert client.delete(f"/v1/ai/key?provider_id={b}", headers=auth(u)).status_code == 204
+    assert [k["provider_id"] for k in ai(client, u).json()["own_keys"]] == [a]
+    assert client.patch("/v1/admin/ai/server", headers=auth(admin), json={"own_keys": False}).status_code == 204
+    info = ai(client, u).json()
+    assert info["own_keys_allowed"] is False and [k["provider_id"] for k in info["own_keys"]] == [a]
+    r = save(client, u, b, "sk-b")
+    assert (r.status_code, r.json()) == (409, {"detail": "ai_own_keys_off"})
+    assert client.put("/v1/ai/choice", headers=auth(u), json=choice | {"provider_id": a}).status_code == 404

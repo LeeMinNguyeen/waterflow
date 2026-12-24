@@ -74,7 +74,8 @@ def reset(database, monkeypatch):
     yield
     with database.connect() as c:
         c.execute(text("update ai_server set provider_id = null, key_ciphertext = null, confirmed_at = null,"
-                       " confirmed_by = null, monthly_limit = 100"))
+                       " confirmed_by = null, monthly_limit = 100,"
+                       " own_keys = true, default_model = null"))
         c.execute(text("delete from ai_providers"))
 
 
@@ -234,8 +235,10 @@ def test_the_servers_key_has_a_monthly_limit_that_deleting_a_chat_does_not_reset
     r, _ = book.ask(chat=str(uuid.uuid4()))
     assert (r.status_code, r.json()) == (429, {"detail": "ai_limit"}) and len(Fake.seen) == 1
     assert book.get("/assistant/chats").json() == []
-    assert book.get("/assistant").json() == {
-        "on": True, "key": "server", "questions_used": 1, "monthly_limit": 1, "auto_save": False}
+    got = book.get("/assistant").json()
+    assert [(m["model"], m["own_key"]) for m in got.pop("models")] == [("m1", False)]
+    assert got.pop("default")["model"] == "m1"
+    assert got == {"on": True, "key": "server", "questions_used": 1, "monthly_limit": 1, "auto_save": False}
 
 
 def test_without_a_server_key_each_user_uses_their_own_without_a_limit(client, database, fake):
@@ -245,6 +248,28 @@ def test_without_a_server_key_each_user_uses_their_own_without_a_limit(client, d
                json={"provider_id": book.provider, "key": "sk-own", "confirmed": True})
     assert book.ask()[1][-1]["type"] == "done" and Fake.seen[0][0] == "Bearer sk-own"
     assert book.get("/assistant").json()["questions_used"] == 0
+
+
+def test_a_chat_keeps_its_model_and_says_when_it_has_to_use_another(book):
+    admin = auth(book.user)
+    book.client.put(f"/v1/admin/ai/providers/{book.provider}/models", headers=admin, json={"models": ["m1", "m2"]})
+    assert book.client.put("/v1/ai/key", headers=admin, json={
+        "provider_id": book.provider, "key": "sk-own", "confirmed": True}).status_code == 204
+    ask = book.client.post(f"{book.path}/assistant/chats/{book.chat}/messages", headers=admin,
+                           json={"content": "Hi", "provider_id": book.provider, "model": "m2", "own_key": True})
+    assert ask.status_code == 200 and Fake.seen[-1][0] == "Bearer sk-own" and Fake.seen[-1][1]["model"] == "m2"
+    assert book.get("/assistant").json()["questions_used"] == 0
+    _, events = book.ask()                                               # nothing asked for: the chat's own
+    assert Fake.seen[-1][1]["model"] == "m2" and not [e for e in events if e["type"] == "model"]
+    book.client.put(f"/v1/admin/ai/providers/{book.provider}/models", headers=admin, json={"models": ["m1"]})
+    _, events = book.ask()
+    assert events[0] == {"type": "model", "provider_id": book.provider, "model": "m1", "own_key": False,
+                         "fell_back": True}
+    assert Fake.seen[-1][1]["model"] == "m1" and Fake.seen[-1][0] == f"Bearer {KEY}"
+    kept = book.get(f"/assistant/chats/{book.chat}").json()
+    assert (kept["model"], kept["own_key"]) == ("m1", False)
+    _, events = book.ask()
+    assert not [e for e in events if e["type"] == "model"]
 
 
 def test_a_chat_is_its_authors_alone(book, database):
