@@ -61,7 +61,7 @@ TITLE = ("Write a title of 3 to 6 words for this chat, in the language of the qu
          " without amounts or quotes. Reply with the title only.")
 TITLE_SECONDS = 30
 TITLE_CHARS = 60
-AMOUNT = re.compile(r"\d[.,]\d{3}|\d{5,}|[$₫€£¥]\s*\d|\d\s*(?:[$₫đ€£¥]|(?:k|tr|triệu|nghìn|vnd|usd)\b)", re.IGNORECASE)
+AMOUNT = re.compile(r"\d[.,]\d{3}|\d{5,}|[$₫€£¥]\s*\d|\d\s*(?:[$₫€£¥]|(?:k|đ|tr|triệu|nghìn|ngàn|tỷ|vnd|usd)\b)", re.IGNORECASE)
 
 
 def _system(today: date, currency: str) -> str:

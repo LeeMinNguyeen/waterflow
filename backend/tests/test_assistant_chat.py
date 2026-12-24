@@ -530,12 +530,14 @@ def test_a_renamed_chat_keeps_its_title(book, fake):
     turn = assistant_chat.Turn(uuid.UUID(str(book.user)), uuid.UUID(book.id), uuid.UUID(book.chat),
                                fake, "m", None)
     assistant_chat.name_chat(turn, "How much?", "How much?", "ok")
+    assert len(Fake.titles) == 2
     assert book.get(f"/assistant/chats/{book.chat}").json()["title"] == "Mine"
 
 
 @pytest.mark.parametrize("reply, title", [
     ("**Food spending in November**.", "Food spending in November"),
-    ("Spending in 2026", "Spending in 2026"),
+    ("Spending in 2026", "Spending in 2026"), ("Chi tiêu tháng 11 đến nay", "Chi tiêu tháng 11 đến nay"),
+    ("Ăn trưa 50đ", None), ("Thuê nhà 2 tỷ", None),
     ("Spent 1,250,000 VND on food", None), ("Coffee for 50k", None), ("Rent 5 triệu", None),
     ("See http://example.invalid now", None), ("<b>Food</b>", None), ("", None),
     ("one two three four five six seven eight nine ten eleven twelve thirteen", None),
