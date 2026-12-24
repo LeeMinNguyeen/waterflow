@@ -333,13 +333,13 @@ def test_a_member_removed_while_books_change_is_not_held_up(database):
     code = uuid.uuid4().hex
     connection = approve(user, client, [shared, own], code)
     assert exchange(client, code, "a" + code, "f" + code)
-    left = threading.Event()
+    left, result = threading.Event(), []
 
     def change():
         try:
-            call(user, "select mcp_set_books(:i, :b)", i=connection, b=[shared, own, added])
-        except DBAPIError:
-            pass
+            result.append(call(user, "select mcp_set_books(:i, :b)", i=connection, b=[shared, own, added]))
+        except DBAPIError as e:
+            result.append(str(e))
 
     def leave():
         owner_sql(database, "delete from book_members where book_id = :b and user_id = :u", b=shared, u=user)
@@ -354,6 +354,7 @@ def test_a_member_removed_while_books_change_is_not_held_up(database):
         assert left.wait(5)
     changing.join(10)
     leaving.join(10)
+    assert result[0] is True or "mcp_books_invalid" in result[0]
     assert owner_sql(database, "select 1 from mcp_connection_books where connection_id = :i and book_id = :b",
                      i=connection, b=shared) == []
 
