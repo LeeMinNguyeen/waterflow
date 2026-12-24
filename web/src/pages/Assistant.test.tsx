@@ -70,6 +70,10 @@ describe('Assistant', () => {
     expect(screen.getByText('Here it is.')).toBeInTheDocument()
     expect(screen.getByTestId('where')).toHaveTextContent('chat=c9')
     expect(api.writes().map((c) => c.body)).toEqual([{ content: 'Why was March so high?' }])
+    const listed = () => api.calls.filter((c) => c.method === 'GET' && c.path === `${base}/chats`).length
+    const before = listed()
+    // Read again for the name the server gives it.
+    await waitFor(() => expect(listed()).toBeGreaterThan(before), { timeout: 4000 })
   })
 
   it('shows a draft and saves it only on Save', async () => {

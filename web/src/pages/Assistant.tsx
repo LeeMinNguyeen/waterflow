@@ -139,6 +139,8 @@ export function Assistant({ book }: { book: Book }) {
     if (accepted) await qc.fetchQuery({ ...chatQuery(id), staleTime: 0 }).catch(setError)
     setLive(null)
     await (saved ? changed() : refresh())
+    // The server names a new chat after its answer.
+    if (accepted && !chatId) for (const after of [3000, 12000]) window.setTimeout(refresh, after)
   }
 
   async function act(fn: () => Promise<unknown>) {

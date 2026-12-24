@@ -7,6 +7,7 @@ With the user's permission a draft that only creates records is saved at once. I
 once the chat has read anything they may have typed: what a tool returns could be written to steer the model."""
 import json
 import logging
+import re
 import time
 import uuid
 from dataclasses import dataclass
@@ -56,6 +57,11 @@ on it, unless its result says "saved": true, so don't say it was done. You can't
 - If you can't do something, say so and what you can do instead.
 - Don't write links or images."""
 REMINDER = "Reply in the language of the user's last message."
+TITLE = ("Write a title of 3 to 6 words for this chat, in the language of the question. Plain text on one line,"
+         " without amounts or quotes. Reply with the title only.")
+TITLE_SECONDS = 30
+TITLE_CHARS = 60
+AMOUNT = re.compile(r"\d[.,]\d{3}|\d{5,}|[$₫€£¥]\s*\d|\d\s*(?:[$₫€£¥]|(?:k|đ|tr|triệu|nghìn|ngàn|tỷ|vnd|usd)\b)", re.IGNORECASE)
 
 
 def _system(today: date, currency: str) -> str:
@@ -211,9 +217,46 @@ def _converse(turn: Turn, question_id: UUID, message_id: UUID, said: list, used:
         raise ProviderError("ai_model_failed")
 
 
-def answer(turn: Turn, question_id: UUID, message_id: UUID, emit) -> None:
+def _title(reply: str) -> str | None:
+    """The model's title as plain text, or None when it isn't usable."""
+    lines = _clean(reply).strip().splitlines()
+    line = "".join(c for c in lines[0] if c.isprintable()) if lines else ""
+    words = line.strip(" #*_`\"'“”‘’.:").split()
+    title = " ".join(words)
+    if not 0 < len(words) <= 12 or "<" in title or "://" in title or AMOUNT.search(title):
+        return None
+    while len(title) > TITLE_CHARS and " " in title:
+        title = title.rsplit(" ", 1)[0]
+    return title[:TITLE_CHARS]
+
+
+def name_chat(turn: Turn, typed: str, question: str, reply: str) -> None:
+    """Replaces the title made from the first question, unless the user renamed the chat meanwhile. Never raises."""
+    try:
+        with user_session(turn.user_id) as db:
+            if not db.execute(text("select 1 from ai_chats where id = :c and book_ai_on(book_id)"),
+                              {"c": turn.chat_id}).first():
+                return
+        payload = {"model": turn.model, "messages": [
+            {"role": "system", "content": TITLE},
+            {"role": "user", "content": f"Question: {question[:500]}\nAnswer: {reply[:500]}"}]}
+        said = ""
+        for chunk in stream_chat(turn.base_url, turn.key, payload, seconds=TITLE_SECONDS):
+            for choice in chunk.get("choices") or []:
+                said += (choice.get("delta") or {}).get("content") or ""
+            if len(said) > 500:
+                break
+        if title := _title(said):
+            with user_session(turn.user_id) as db:
+                db.execute(text("update ai_chats set title = :t where id = :c and title = :was"),
+                           {"t": title, "c": turn.chat_id, "was": typed})
+    except Exception:
+        log.info("a chat wasn't named", exc_info=True)
+
+
+def answer(turn: Turn, question_id: UUID, message_id: UUID, emit) -> str | None:
     """Runs the turn and stores the answer, or what there was of it with the problem's code. Never raises for the
-    provider: the last event says how it ended."""
+    provider: the last event says how it ended. The answer's text, None after a problem."""
     said, used, tokens, error = [], [], {"in": None, "out": None}, None
     try:
         _converse(turn, question_id, message_id, said, used, tokens, emit)
@@ -236,3 +279,4 @@ def answer(turn: Turn, question_id: UUID, message_id: UUID, emit) -> None:
         log.info("an answer couldn't be kept: its chat or book is gone", exc_info=True)
         error = error or "not_found"
     emit({"type": "error", "code": error} if error else {"type": "done", "message_id": str(message_id)})
+    return None if error else "".join(said)
