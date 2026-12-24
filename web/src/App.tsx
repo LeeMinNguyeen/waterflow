@@ -23,6 +23,7 @@ import { Dashboard } from './pages/Dashboard'
 import { Transactions } from './pages/Transactions'
 
 const Assistant = lazy(() => loadOrReload(async () => ({ default: (await import('./pages/Assistant')).Assistant })))
+const Connect = lazyScreen(async () => (await import('./pages/Connect')).Connect)
 const Admin = lazyScreen(async () => (await import('./pages/Admin')).Admin)
 const BookSettings = lazy(() => loadOrReload(async () => ({ default: (await import('./pages/BookSettings')).BookSettings })))
 const Join = lazyScreen(async () => (await import('./pages/Join')).Join)
@@ -128,10 +129,16 @@ function PublicOnly({ page }: { page: 'sign-in' | 'join' | 'reset' }) {
   )
 }
 
+// An AI app sends the user here with its request in the address, which signing in has to keep.
+function ConnectGate() {
+  return useSession() ? <RequireAccount /> : <PublicOnly page="sign-in" />
+}
+
 const routes = [
   { path: '/sign-in', element: <PublicOnly page="sign-in" /> },
   { path: '/join', element: <PublicOnly page="join" /> },
   { path: '/reset', element: <PublicOnly page="reset" /> },
+  { element: <ConnectGate />, children: [{ path: '/connect', element: <Suspense fallback={<Loading />}><Connect /></Suspense> }] },
   {
     element: <RequireAccount />,
     children: [

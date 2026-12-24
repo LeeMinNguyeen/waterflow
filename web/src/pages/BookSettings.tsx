@@ -19,6 +19,7 @@ import { useErrorText } from '../components/errors'
 import { TimezonePicker } from '../components/TimezonePicker'
 import { send, type Book } from '../lib/api'
 import { keys } from '../lib/queries'
+import { BookAiApps } from '../components/McpSwitches'
 import { DialogFooter } from '../components/DialogFooter'
 
 // Settings and delete: owners only.
@@ -99,6 +100,7 @@ export function BookSettings({ book }: { book: Book }) {
       <BookMembers book={book} />
       <Divider />
       <CalendarLink book={book} />
+      {owner && <BookAiApps bookId={book.id} />}
       {owner && (
         <>
           <Divider />
