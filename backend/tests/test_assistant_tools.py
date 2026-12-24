@@ -253,3 +253,16 @@ def test_listing_an_account_with_many_rows_stays_quick(client, database):
     started = time.monotonic()
     got = run(u, bid, "transactions", account="Cash")
     assert got["matching"] == 20_000 and time.monotonic() - started < 5
+
+
+def test_an_optional_argument_may_be_null():
+    from app.domain import assistant_drafts, assistant_tools
+    for tools in (assistant_tools, assistant_drafts):
+        for name, (kind, *_) in tools.TOOLS.items():
+            schema = assistant_tools.compact(kind.model_json_schema(by_alias=True))
+            optional = set(schema.get("properties", {})) - set(schema.get("required", []))
+            for field in optional:
+                assert "null" in schema["properties"][field]["type"], (name, field)
+                assert None in schema["properties"][field].get("enum", [None]), (name, field)
+    given = assistant_tools.Transactions.model_validate_json('{"category": null, "limit": null, "type": null}')
+    assert (given.category, given.limit, given.type) == (None, 50, None)

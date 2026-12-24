@@ -231,9 +231,14 @@ def vietnamese(text):
     return marked > 0.04 * max(1, sum(c.isalpha() for c in text))
 
 
+def plain(text):
+    """A model's special spaces and hyphens as ordinary ones."""
+    return re.sub("[\u2010-\u2015]", "-", unicodedata.normalize("NFKC", text))
+
+
 def digits(text):
     """Numbers without their thousands and decimal separators; a space counts only before a group of three."""
-    return re.sub(r"(?<=\d)(?:[.,]|[ \u00a0\u202f](?=\d{3}(?!\d)))(?=\d)", "", text)
+    return re.sub(r"(?<=\d)(?:[.,]| (?=\d{3}(?!\d)))(?=\d)", "", plain(text))
 
 
 def number(text, amount):
@@ -242,6 +247,7 @@ def number(text, amount):
 
 def says_month(text, months_ago):
     on = date.fromisoformat(day(months_ago, 1))
+    text = plain(text)
     return bool(re.search(rf"{on:%B}|tháng\s*0?{on.month}\b|{on:%Y-%m}|\b0?{on.month}/{on.year}", text, re.I))
 
 

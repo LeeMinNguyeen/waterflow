@@ -51,6 +51,8 @@ def test_a_questions_file_marks_answers():
     assert bench.marked({"has": ["17895000"]}, {"text": "117,895,000", "drafts": []}) == "no 17895000"
     assert bench.marked({"has": ["17895000"]}, {"text": "In 2026 17 895 000", "drafts": []}) is None
     assert bench.marked({"edit": False, "draft": {"amount": "120000"}}, said) == "no right draft"
+    spaced = {"text": "Mua\u202fsắm: 1\u202f500 on 2026\u201109\u201101", "drafts": []}
+    assert bench.marked({"has": ["mua sắm", "1500", "2026-09-01"]}, spaced) is None
 
 
 def test_the_model_client_goes_through_the_https_proxy(monkeypatch):
@@ -101,6 +103,11 @@ def test_every_tool_works_with_the_login(client, login, monkeypatch):
     from app.domain import assistant_drafts, assistant_tools
     user = signed_up(client)
     book, _ = new_book_with_accounts(client, user)
+    # A card and a loan reach tables that plain accounts don't.
+    for name, kind, details in (("Card", "credit_card", {"statement_day": 25}), ("Loan", "loan", {"installment": 1_000})):
+        client.post(f"/v1/books/{book}/accounts", headers=auth(user),
+                    json={"id": str(uuid4()), "name": name, "kind": kind, "opening_balance": -100_000,
+                          "opened_on": "2026-10-01", "payment_due_day": 10, **details}).raise_for_status()
     monkeypatch.setattr(core_db, "SessionLocal", sessionmaker(login))
     month = {"from": "2026-10-01", "to": "2026-10-31"}
     calls = [(name, {}) for name in assistant_tools.TOOLS if name not in ("totals", "spending")]

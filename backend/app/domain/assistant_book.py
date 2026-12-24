@@ -59,10 +59,11 @@ class Arguments(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def blank_is_left_out(cls, given):
-        """Small models send "" for what they mean to leave out. In an edit's new_ field it clears, so it stays."""
+        """Models send "" or null for what they mean to leave out. "" in an edit's new_ field clears, so it stays."""
         if not isinstance(given, dict):
             return given
-        return {k: v for k, v in given.items() if v != "" or cls.blank_clears and k.startswith("new_")}
+        return {k: v for k, v in given.items()
+                if v is not None and (v != "" or cls.blank_clears and k.startswith("new_"))}
 
 
 class Book:
