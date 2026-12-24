@@ -359,15 +359,14 @@ def test_a_member_removed_while_books_change_is_not_held_up(database):
                      i=connection, b=shared) == []
 
 
-def test_a_full_queue_of_apps_drops_the_oldest_after_ten_minutes(database):
+def test_a_full_queue_of_apps_drops_the_oldest_and_takes_the_new_one(database):
     owner_sql(database, "delete from mcp_clients")
-    owner_sql(database, "insert into mcp_clients (name, redirect_uris)"
-                        " select 'x', array['https://a.example/cb'] from generate_series(1, 500)")
-    with pytest.raises(DBAPIError, match="rate_limited"):
-        register()
-    owner_sql(database, "update mcp_clients set created_at = now() - interval '11 minutes'")
+    owner_sql(database, "insert into mcp_clients (name, redirect_uris, created_at)"
+                        " select g::text, array['https://a.example/cb'], now() - make_interval(secs => g)"
+                        " from generate_series(1, 5000) g")
     register()
-    assert owner_sql(database, "select count(*) from mcp_clients") == [(451,)]
+    assert owner_sql(database, "select count(*), max(name::int) filter (where name <> 'Claude')"
+                               " from mcp_clients where name ~ '^[0-9]+$'") == [(4950, 4950)]
     owner_sql(database, "delete from mcp_clients")
 
 

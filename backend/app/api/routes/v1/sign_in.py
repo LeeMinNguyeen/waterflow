@@ -48,11 +48,18 @@ def _device(request: Request) -> str | None:
     return si.device_label(request.headers.get("user-agent"))
 
 
-def _start_session(user_id: uuid.UUID, device: str | None) -> Token:
+def _start_session(user_id: uuid.UUID, device: str | None, password_hash: str | None = None) -> Token:
+    """With `password_hash`, only while it is still the account's: 401 invalid_credentials otherwise."""
     token, digest = si.new_token()
+    values = {"h": digest, "u": user_id, "d": device}
     with user_session(user_id) as s:
-        s.execute(text("insert into sessions (token_sha256, user_id, device) values (:h, :u, :d)"),
-                  {"h": digest, "u": user_id, "d": device})
+        if password_hash is None:
+            s.execute(text("insert into sessions (token_sha256, user_id, device) values (:h, :u, :d)"), values)
+        # The lock makes a password change under way finish first, or wait and then end this session.
+        elif not s.execute(text("insert into sessions (token_sha256, user_id, device) select :h, user_id, :d"
+                                " from local_credentials where user_id = :u and password_hash = :p for share"),
+                           values | {"p": password_hash}).rowcount:
+            raise HTTPException(401, "invalid_credentials")
     return Token(token=token)
 
 
@@ -163,7 +170,7 @@ def sign_in(body: SignIn, request: Request, db: Session = Depends(get_public_db)
     row = db.execute(text("select * from sign_in_lookup(:u)"), {"u": body.username}).mappings().first()
     if not si.password_matches(row["password_hash"] if row else None, body.password):
         raise HTTPException(401, "invalid_credentials")
-    device_token = None
+    remember = False
     if row["totp_secret"] and not _remembered(row["user_id"], body.device_token):
         if not body.code:
             raise HTTPException(401, "code_required")
@@ -172,9 +179,9 @@ def sign_in(body: SignIn, request: Request, db: Session = Depends(get_public_db)
         db.commit()
         if not ok:
             raise HTTPException(401, "invalid_code")
-        if body.remember_device:
-            device_token = _remember(row["user_id"])
-    return SignedIn(token=_start_session(row["user_id"], _device(request)).token, device_token=device_token)
+        remember = body.remember_device
+    token = _start_session(row["user_id"], _device(request), row["password_hash"]).token
+    return SignedIn(token=token, device_token=_remember(row["user_id"]) if remember else None)
 
 
 @router.post("/auth/sign-out", status_code=204)
@@ -258,11 +265,13 @@ class Reset(BaseModel):
 def reset_password(body: Reset, request: Request, db: Session = Depends(get_public_db)) -> Token:
     """use_password_reset also turns two-factor off and ends every session."""
     _limit((si.per_ip, f"reset:{_client_ip(request)}"))
+    new_hash = si.hash_password(body.new_password)
+    # One transaction: the old password must never work once two-factor is off.
     user_id = db.execute(text("select use_password_reset(:h)"), {"h": si.token_hash(body.token)}).scalar()
+    db.execute(text("select set_config('app.user_id', :u, true)"), {"u": str(user_id)})
+    db.execute(text("update local_credentials set password_hash = :h, updated_at = now() where user_id = :u"),
+               {"h": new_hash, "u": user_id})
     db.commit()
-    with user_session(user_id) as s:
-        s.execute(text("update local_credentials set password_hash = :h, updated_at = now() where user_id = :u"),
-                  {"h": si.hash_password(body.new_password), "u": user_id})
     return _start_session(user_id, _device(request))
 
 

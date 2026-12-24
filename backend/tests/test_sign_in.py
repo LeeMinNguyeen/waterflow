@@ -1457,3 +1457,44 @@ def test_restore_at_setup_with_the_setup_code(fresh_server, restore_dir, a_backu
     assert setup.status_code == 201
     again = upload(client, "/v1/setup/restore", content=a_backup.read_bytes(), setup_code=code)
     assert again.json() == {"detail": "setup_invalid"}
+
+
+NEW_PASSWORD = "a brand new long password"
+
+
+def test_a_sign_in_during_a_password_reset_gets_no_session(client, admin, monkeypatch):
+    from app.core import sign_in as si
+    name, token = sign_up(client)
+    uid = me(client, token).json()["id"]
+    link = client.post(f"/v1/admin/users/{uid}/reset", headers=bearer(admin[1])).json()
+    real, during = si.hash_password, []
+
+    def hashing(password):
+        monkeypatch.setattr(si, "hash_password", real)
+        during.append(sign_in(client, name))
+        return real(password)
+
+    monkeypatch.setattr(si, "hash_password", hashing)
+    new = client.post("/v1/auth/reset", json={"token": link["token"], "new_password": NEW_PASSWORD})
+    assert new.status_code == 200
+    for r in during:                                # signed in before the reset, so the reset ends it
+        assert r.status_code == 200 and me(client, r.json()["token"]).status_code == 401
+    assert sign_in(client, name).status_code == 401
+
+
+def test_a_sign_in_that_a_password_change_overtakes_gets_no_session(client, monkeypatch):
+    from app.core import sign_in as si
+    name, token = sign_up(client)
+    real, changed = si.password_matches, []
+
+    def checked(stored, password):
+        ok = real(stored, password)
+        monkeypatch.setattr(si, "password_matches", real)
+        changed.append(client.post("/v1/auth/password", headers=bearer(token),
+                                   json={"current_password": PASSWORD, "new_password": NEW_PASSWORD}).status_code)
+        return ok
+
+    monkeypatch.setattr(si, "password_matches", checked)
+    r = sign_in(client, name)
+    assert changed == [204] and r.json() == {"detail": "invalid_credentials"}
+    assert sign_in(client, name, NEW_PASSWORD).status_code == 200
