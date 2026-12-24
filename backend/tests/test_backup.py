@@ -475,7 +475,7 @@ def test_a_restore_signs_everyone_out(live, tmp_path):
         f" code_challenge, code_expires_at) select {who}, id, name, redirect_uris[1], 'r', sha256('m'), 'c', now()"
         " from mcp_clients",
         "update instance_settings set mcp_on = true",
-        f"update books set mcp_allowed_at = now() where id in (select book_id from book_members where user_id = {who})")
+        f"update books set mcp_allowed_at = now(), mcp_write_allowed_at = now() where id in (select book_id from book_members where user_id = {who})")
     assert sql(name, "select count(*) from calendar_feeds") == [(1,)]
     signed_in = tmp_path / "with-sessions"
     signed_in.mkdir()
@@ -486,7 +486,8 @@ def test_a_restore_signs_everyone_out(live, tmp_path):
                      " + (select count(*) from password_resets) + (select count(*) from calendar_feeds)"
                      " + (select count(*) from mcp_connections) + (select count(*) from mcp_clients)") == [(0,)]
     assert sql(name, "select mcp_on from instance_settings") == [(False,)]
-    assert sql(name, "select count(*) from books where mcp_allowed_at is not null") == [(0,)]
+    assert sql(name, "select count(*) from books where mcp_allowed_at is not null"
+                     " or mcp_write_allowed_at is not null") == [(0,)]
     assert sql(name, "select code_sha256 = sha256('open'), revoked_at is not null from invites order by 1") == [(False, False), (True, True)]
     assert sql(name, "select signup from instance_settings") == [("invite",)]
 
