@@ -299,3 +299,18 @@ def test_an_account_with_a_balance_saves_twice_over(client):
     save(client, u, bid, steps + steps)
     opening = next(t for t in listed(client, u, bid) if t["entries"][0]["amount"] == -300)
     assert (opening["type"], opening["note"], opening["ai_added_for"]) == ("opening_balance", None, None)
+
+
+def test_an_account_is_found_by_its_type_when_only_one_has_it(client):
+    u = signed_up(client)
+    bid, _ = new_book_with_accounts(client, u)
+    path = f"/v1/books/{bid}/accounts"
+    for name, kind in (("Ví", "savings"), ("Tiền mặt", "other_asset")):
+        client.post(path, headers=auth(u), json={"id": str(uuid.uuid4()), "name": name, "kind": kind, "currency": "VND"})
+    _, moved = draft(u, bid, "draft_transfer", amount="5", from_account="Bank", to_account="savings")
+    assert moved[0]["shows"]["to_account"] == "Ví"
+    client.post(path, headers=auth(u), json={"id": str(uuid.uuid4()), "name": "Két", "kind": "savings", "currency": "VND"})
+    answer, steps = draft(u, bid, "draft_transfer", amount="5", from_account="Bank", to_account="savings")
+    assert steps == [] and "Két" in answer["error"]
+    _, spent = draft(u, bid, "draft_transaction", type="expense", amount="5", account="tiền mặt")
+    assert spent[0]["shows"]["account"] == "Tiền mặt"       # a name wins over a type
