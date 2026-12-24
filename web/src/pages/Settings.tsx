@@ -15,13 +15,14 @@ import { Link as RouterLink, Navigate, useParams } from 'react-router'
 import { BookMembers } from '../components/BookMembers'
 import { CalendarLink } from '../components/CalendarLink'
 import { BookAssistant } from '../components/AssistantSwitch'
-import { BookAiApps, ServerAiApps } from '../components/McpSwitches'
+import { BookAiApps } from '../components/McpSwitches'
 import { RefreshButton } from '../components/RefreshButton'
 import type { Book } from '../lib/api'
 import { useMe } from '../lib/queries'
 import { Backups, Invites, Jobs, Restore, ServerSettings, Updates, Users } from './Admin'
 import { AdminUsage } from './AdminUsage'
 import { AiKeyAndApps } from './AiKeyAndApps'
+import { AiProviders } from './AiProviders'
 import { BookGeneral } from './BookSettings'
 import { Appearance, Devices, PrivacyOnServer, ProfileForm, Security, YourData } from './Profile'
 
@@ -57,7 +58,7 @@ export function Settings({ book }: { book?: Book }) {
       { path: 'server/people', label: t('settings.people'), content: <><Invites /><Users selfId={id} /></> },
       { path: 'server/maintenance', label: t('settings.maintenance'),
         content: <><Jobs timezone={profile.timezone} /><Backups timezone={profile.timezone} /><Restore /></> },
-      { path: 'server/ai', label: t('settings.aiProviders'), content: <ServerAiApps /> },
+      { path: 'server/ai', label: t('settings.aiProviders'), content: <AiProviders /> },
       { path: 'server/usage', label: t('settings.usage'), content: <AdminUsage /> },
     ] }] : []),
   ]
