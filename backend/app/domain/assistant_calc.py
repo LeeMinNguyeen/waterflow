@@ -11,7 +11,7 @@ from app.domain.assistant_tools import Arguments, compact
 MAX_DIGITS = 30
 SIGNS = {"đ": "VND", "₫": "VND", "đồng": "VND"}
 # Commas only between thousands, so a decimal comma is never dropped.
-GIVEN = re.compile(r"(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?) ?([A-Z]{3}|%|đ|₫|đồng)?")
+GIVEN = re.compile(r"(-?(?:[1-9]\d{0,2}(?:,\d{3})+|\d+)(?:\.\d+)?) ?([A-Z]{3}|%|đ|₫|đồng)?")
 
 
 class Refused(Exception):
@@ -40,7 +40,8 @@ def _read(a: Calculation, places: dict[str, int]) -> tuple[list[Decimal], list[s
     for written in a.numbers:
         shown = repr(written[:40])
         given = GIVEN.fullmatch(written.strip())
-        if not given or len(given[1]) > MAX_DIGITS:
+        # A percent has no thousands, so its comma is a decimal one.
+        if not given or len(given[1]) > MAX_DIGITS or given[2] == "%" and "," in given[1]:
             raise Refused(f"{shown} isn't a number: write it as the tool did, such as '1,200.50 USD', or as digits")
         digits, unit = given[1].replace(",", ""), SIGNS.get(given[2], given[2])
         value = Decimal(digits)

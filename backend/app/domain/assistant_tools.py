@@ -374,6 +374,7 @@ def monthly(db: Session, book_id: UUID, money: Money, a: Monthly) -> dict:
     return {"month_with_the_most_spending": {"month": most["month"], "spent": money(most["spent"])}
                                             if most["spent"] > 0 else None,
             "total_spent": money(sum(r["spent"] for r in rows)), "total_income": money(sum(r["income"] for r in rows)),
+            "left_out_of_the_totals_for_lack_of_a_rate": sum(r["not_converted"] for r in rows),
             "months": [{"month": r["month"], "spent": money(r["spent"]), "income": money(r["income"])}
                        | ({"left_out_for_lack_of_a_rate": r["not_converted"]} if r["not_converted"] else {})
                        for r in rows]}
