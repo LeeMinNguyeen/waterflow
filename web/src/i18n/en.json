@@ -222,6 +222,7 @@
     "ai_model_failed": "The AI provider had a problem. Try again.",
     "ai_no_stream": "This provider doesn't send answers piece by piece (streaming), which the Assistant needs.",
     "ai_no_tools": "This model answered but can't use tools, so it can't read your book. Choose another model.",
+    "ai_no_list": "This provider doesn’t give a list of its models. Add them by name.",
     "amount": "The amount isn't in the right format.",
     "unexpected_error": "Something went wrong. Please try again.",
     "has_subcategories": "This category still has sub-categories. Move or delete them first.",

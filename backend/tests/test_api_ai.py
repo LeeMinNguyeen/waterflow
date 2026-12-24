@@ -22,6 +22,14 @@ SIZED = b'data: {"choices": []}\n\n'
 class Fake(BaseHTTPRequestHandler):
     mode = "tools"
     seen: list = []
+    listed = None        # the body of GET /models
+
+    def do_GET(self):
+        Fake.seen.append((self.path, self.headers.get("Authorization"), None))
+        self.send_response(200 if Fake.listed is not None else 404)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write((Fake.listed or "").encode())
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -88,7 +96,7 @@ def fake():
 
 @pytest.fixture(autouse=True)
 def reset(database):
-    Fake.mode, Fake.seen = "tools", []
+    Fake.mode, Fake.seen, Fake.listed = "tools", [], None
     yield
     with database.connect() as c:
         c.execute(text("update ai_server set provider_id = null, key_ciphertext = null, confirmed_at = null,"
@@ -402,3 +410,40 @@ def test_a_provider_the_server_uses_without_a_key_takes_no_own_key(client, admin
     assert (r.status_code, r.json()) == (409, {"detail": "ai_own_keys_off"})
     choice = {"provider_id": p, "model": "m1", "own_key": True}       # the key saved before is not used either
     assert client.put("/v1/ai/choice", headers=auth(u), json=choice).status_code == 404
+
+
+def test_the_model_list_comes_from_the_provider_before_and_after_it_is_saved(client, admin, fake):
+    Fake.listed = json.dumps({"data": [{"id": "b"}, {"id": "a"}, {"id": "a"}, {"id": "x\ny"}, {"id": 5}]})
+
+    def listed(body, user=admin):
+        return client.post("/v1/admin/ai/models", headers=auth(user), json=body)
+
+    assert listed({"base_url": fake, "key": "sk-try"}).json() == {"models": ["a", "b"], "problem": None}
+    assert Fake.seen[-1] == ("/v1/models", "Bearer sk-try", None)
+    p = add(client, admin, fake)
+    client.put(f"/v1/admin/ai/providers/{p}/key", headers=auth(admin), json={"key": "sk-saved", "confirmed": True})
+    assert listed({"provider_id": p, "base_url": "http://127.0.0.1:1/v1"}).json()["models"] == ["a", "b"]
+    assert Fake.seen[-1][1] == "Bearer sk-saved"               # the saved address, never the one sent along
+    for bad in (None, "not json", '{"data": []}', "{}"):
+        Fake.listed = bad
+        assert listed({"provider_id": p}).json() == {"models": [], "problem": "ai_no_list"}, bad
+    assert listed({"base_url": "http://169.254.169.254/v1"}).json() == {"detail": "ai_address_invalid"}
+    assert listed({}).status_code == 422
+    other, seen = signed_up(client), len(Fake.seen)
+    for url in ("/v1/admin/ai/models", "/v1/admin/ai/models/test"):
+        r = client.post(url, headers=auth(other), json={"provider_id": p, "model": "a"})
+        assert (r.status_code, r.json()) == (403, {"detail": "admin_only"}), url
+    assert len(Fake.seen) == seen
+
+
+def test_a_model_is_tested_before_its_provider_is_saved_and_several_are_added_at_once(client, admin, fake):
+    r = client.post("/v1/admin/ai/models/test", headers=auth(admin), json={"base_url": fake, "model": "a"})
+    assert r.json() == {"ok": True, "problem": None} and Fake.seen[-1][2]["model"] == "a"
+    Fake.mode = "words"
+    r = client.post("/v1/admin/ai/models/test", headers=auth(admin), json={"base_url": fake, "model": "a"})
+    assert r.json() == {"ok": False, "problem": "ai_no_tools"}
+    r = client.post("/v1/admin/ai/providers", headers=auth(admin),
+                    json={"name": "two", "base_url": fake, "models": ["b", "a"]})
+    assert (r.status_code, r.json()["models"], r.json()["model"]) == (201, ["a", "b"], "b")
+    r = client.post("/v1/admin/ai/providers", headers=auth(admin), json={"name": "none", "base_url": fake})
+    assert r.status_code == 422

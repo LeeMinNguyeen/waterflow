@@ -222,6 +222,7 @@
     "ai_model_failed": "Nhà cung cấp AI gặp sự cố. Hãy thử lại.",
     "ai_no_stream": "Nhà cung cấp này không gửi câu trả lời theo từng phần (streaming), điều mà Trợ lý cần.",
     "ai_no_tools": "Mô hình này có trả lời nhưng không dùng được công cụ, nên không đọc được sổ của bạn. Hãy chọn mô hình khác.",
+    "ai_no_list": "Nhà cung cấp này không đưa danh sách mô hình. Hãy thêm theo tên.",
     "amount": "Số tiền chưa đúng định dạng.",
     "unexpected_error": "Đã có lỗi. Hãy thử lại.",
     "has_subcategories": "Danh mục này còn danh mục con. Hãy chuyển hoặc xóa chúng trước.",

@@ -10,6 +10,7 @@ import socket
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from urllib.parse import urlsplit
 
 CONNECT_TIMEOUT = 15
@@ -98,14 +99,15 @@ def _problem(status: int, body: bytes) -> str:
     return "ai_busy" if status == 429 else "ai_model_failed"
 
 
-def stream_chat(base_url: str, key: str | None, payload: dict, seconds: float = 300) -> Iterator[dict]:
-    """The chunks of one streamed chat completion, within `seconds`: a local model can take minutes to load before
-    its first byte. ProviderError with a code for the user."""
+@contextmanager
+def _connection(base_url: str, key: str | None, seconds: float):
+    """Yields a function that sends one request under the address and returns the response. The whole exchange is cut
+    after `seconds`; every failure is a ProviderError."""
     parts = urlsplit(base_url)
     encrypted = parts.scheme == "https"
     kind = http.client.HTTPSConnection if encrypted else http.client.HTTPConnection
     expired, timer = threading.Event(), None
-    headers = {"Content-Type": "application/json", "Accept": "text/event-stream", "User-Agent": "Waterflow"}
+    headers = {"Content-Type": "application/json", "User-Agent": "Waterflow"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
     conn, connected = None, False
@@ -124,8 +126,33 @@ def stream_chat(base_url: str, key: str | None, payload: dict, seconds: float = 
         timer = threading.Timer(seconds - (time.monotonic() - started), _cut, (sock, expired))
         timer.daemon = True
         timer.start()
-        conn.request("POST", f"{parts.path}/chat/completions", json.dumps(payload | {"stream": True}), headers)
-        response = conn.getresponse()
+
+        def send(method: str, path: str, body: str | None = None):
+            conn.request(method, f"{parts.path}{path}", body, headers)
+            return conn.getresponse()
+
+        yield send
+    except (ProviderError, OSError, http.client.HTTPException, ValueError, RecursionError) as error:
+        # A shut socket reads as an ended or broken answer, whatever the deadline interrupted.
+        if expired.is_set() or (connected and isinstance(error, TimeoutError)):
+            raise ProviderError("ai_too_slow") from None
+        if isinstance(error, ProviderError):
+            raise
+        if isinstance(error, (OSError, http.client.HTTPException)):
+            raise ProviderError("ai_unreachable") from None
+        raise ProviderError("ai_model_failed") from None
+    finally:
+        if timer:
+            timer.cancel()
+        if conn:
+            conn.close()
+
+
+def stream_chat(base_url: str, key: str | None, payload: dict, seconds: float = 300) -> Iterator[dict]:
+    """The chunks of one streamed chat completion, within `seconds`: a local model can take minutes to load before
+    its first byte. ProviderError with a code for the user."""
+    with _connection(base_url, key, seconds) as send:
+        response = send("POST", "/chat/completions", json.dumps(payload | {"stream": True}))
         if response.status != 200:
             body = b""
             while response.status == 429 and len(body) < 65536 and not response.isclosed():
@@ -147,20 +174,27 @@ def stream_chat(base_url: str, key: str | None, payload: dict, seconds: float = 
                 raise ProviderError("ai_model_failed")
             yield chunk
         raise ProviderError("ai_model_failed")          # ended without [DONE]: the answer may be cut short
-    except (ProviderError, OSError, http.client.HTTPException, ValueError, RecursionError) as error:
-        # A shut socket reads as an ended or broken answer, whatever the deadline interrupted.
-        if expired.is_set() or (connected and isinstance(error, TimeoutError)):
-            raise ProviderError("ai_too_slow") from None
-        if isinstance(error, ProviderError):
-            raise
-        if isinstance(error, (OSError, http.client.HTTPException)):
-            raise ProviderError("ai_unreachable") from None
-        raise ProviderError("ai_model_failed") from None
-    finally:
-        if timer:
-            timer.cancel()
-        if conn:
-            conn.close()
+
+
+def list_models(base_url: str, key: str | None, seconds: float = 20) -> list[str]:
+    """The names the provider offers. ProviderError, ai_no_list when it has no list to read."""
+    with _connection(base_url, key, seconds) as send:
+        response = send("GET", "/models")
+        if response.status != 200:
+            raise ProviderError("ai_no_list" if response.status == 404 else _problem(response.status, b""))
+        body = bytearray()
+        while data := response.read1(65536):
+            body += data
+            if len(body) > MAX_ANSWER:
+                raise ProviderError("ai_no_list")
+    try:
+        names = [m["id"] for m in json.loads(body.decode())["data"]]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        raise ProviderError("ai_no_list") from None
+    names = sorted({n for n in names if isinstance(n, str) and 0 < len(n) <= 200 and n.isprintable()})[:2000]
+    if not names:
+        raise ProviderError("ai_no_list")
+    return names
 
 
 def check(base_url: str, model: str, key: str | None) -> str | None:
