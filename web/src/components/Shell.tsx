@@ -221,8 +221,10 @@ function PhoneFrame({ book, pages, canAdd, onAdd, children }: {
   if (pathname.endsWith('/assistant')) {
     return (
       <Box component="main" sx={fill}>
-        <UpdatingNotice />
-        <BookInvites />
+        <Box sx={{ px: 2, pt: 2, '&:empty': { display: 'none' } }}>
+          <UpdatingNotice />
+          <BookInvites />
+        </Box>
         {children}
       </Box>
     )

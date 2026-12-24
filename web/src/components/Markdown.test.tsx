@@ -32,4 +32,14 @@ describe('Markdown', () => {
     expect(page).not.toHaveTextContent('javascript:')
     expect(page).toHaveTextContent('<img src=')
   })
+
+  it('leaves arithmetic, amounts and list numbers as written', () => {
+    const page = show('5*100,000 + 2*50,000 and 2*3*4, 2**10 = 4**5\n\n```150,000``` was it\n\n[2024](-1,500,000 ₫)\n\n1. Food\n   - coffee\n2. Rent\n\n| a \\| b | c |\n|---|---|')
+    expect(page).toHaveTextContent('5*100,000 + 2*50,000 and 2*3*4, 2**10 = 4**5')
+    expect(page).toHaveTextContent('150,000')
+    expect(page).toHaveTextContent('[2024](-1,500,000 ₫)')
+    expect([...page.querySelectorAll('li')].map((li) => li.getAttribute('value'))).toEqual(['1', null, '2'])
+    expect(page.querySelector('th')).toHaveTextContent('a | b')
+    expect(page.querySelector('em, strong')).toBeNull()
+  })
 })

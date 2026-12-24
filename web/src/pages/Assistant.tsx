@@ -36,6 +36,7 @@ import { currentLanguage } from '../i18n'
 import { useAi } from '../lib/ai'
 import { api, ApiError, send, stream, type AssistantChat, type AssistantMessage, type AssistantStatus, type AssistantTool, type Book } from '../lib/api'
 import { readLabel } from '../lib/assistantTools'
+import { useHideAmounts } from '../lib/hideAmounts'
 import { useInvalidateBook } from '../lib/queries'
 import { newId } from '../lib/uuid'
 
@@ -52,6 +53,7 @@ function dayLabel(at: string, language: string) {
 
 export function Assistant({ book }: { book: Book }) {
   const { t } = useTranslation()
+  const { hidden, toggle: toggleAmounts } = useHideAmounts()
   const errorText = useErrorText()
   const qc = useQueryClient()
   const invalidateBook = useInvalidateBook()
@@ -333,6 +335,7 @@ export function Assistant({ book }: { book: Book }) {
       <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
         {!wide && item(t('assistant.chats'), () => setList(true))}
         {!wide && item(t('assistant.newChat'), () => open(null))}
+        {!wide && item(t(hidden ? 'common.showAmounts' : 'common.hideAmounts'), toggleAmounts)}
         {!wide && showSwitch && (
           <MenuItem role="menuitemcheckbox" aria-checked={s.auto_save} onClick={() => void saveSwitch(!s.auto_save)} sx={{ gap: 2, whiteSpace: 'normal', maxWidth: 320 }}>
             <Box>
