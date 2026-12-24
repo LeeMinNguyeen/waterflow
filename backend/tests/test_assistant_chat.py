@@ -163,7 +163,7 @@ def test_a_question_reads_the_book_and_the_answer_is_kept(book):
 
     book.ask("And now?")
     sent = Fake.seen[-1][1]["messages"]
-    assert [m["role"] for m in sent] == ["system", "user", "assistant", "user"]
+    assert [m["role"] for m in sent] == ["system", "user", "assistant", "tool", "assistant", "user"]
 
 
 def test_with_the_switch_off_no_request_leaves(book):
@@ -605,3 +605,28 @@ def test_a_question_that_fails_part_way_is_still_counted(book):
     Fake.script = [say("Some of it") + [{"error": {"message": "broke"}}]]
     assert book.ask()[1][-1]["type"] == "error"
     assert book.get("/assistant").json()["questions_used"] == 1
+
+
+def test_a_later_question_sends_the_earlier_calls_so_the_model_asks_for_a_draft_again(book):
+    Fake.script = [call("accounts"), call("draft_transaction", **SPEND), say("Drafted.")]
+    book.ask("Add a coffee")
+    Fake.script = [call("draft_transaction", **(SPEND | {"payee": "Tra"})), say("Drafted again.")]
+    _, events = book.ask("Add a tea")
+    assert "draft" in [e["type"] for e in events]
+    sent = Fake.seen[-2][1]["messages"]
+    assert [m["role"] for m in sent] == ["system", "user", "assistant", "tool", "tool", "assistant", "user"]
+    calls = sent[2]["tool_calls"]
+    assert [c["function"]["name"] for c in calls] == ["accounts", "draft_transaction"]
+    assert json.loads(calls[1]["function"]["arguments"])["payee"] == SPEND["payee"]
+    assert [m["tool_call_id"] for m in sent[3:5]] == [c["id"] for c in calls]
+    assert "Call the tool again" in sent[3]["content"] and json.loads(sent[4]["content"]) == {"drafted": True}
+    assert sent[5] == {"role": "assistant", "content": "Drafted."}
+
+
+def test_an_earlier_draft_call_that_made_no_draft_is_not_reported_as_one(book):
+    Fake.script = [call("draft_transaction", type="nonsense"), call("draft_transaction", **SPEND), say("Drafted.")]
+    book.ask("Add something")
+    Fake.script = [say("ok")]
+    book.ask("And now?")
+    sent = Fake.seen[-1][1]["messages"]
+    assert [json.loads(m["content"]) for m in sent if m["role"] == "tool"] == [{"drafted": False}, {"drafted": True}]
