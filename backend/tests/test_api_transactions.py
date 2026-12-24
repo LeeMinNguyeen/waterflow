@@ -706,3 +706,11 @@ def test_a_restored_purchase_keeps_its_plan(client):
     back = client.get(f"/v1/books/{bid}/installments", headers=auth(u)).json()
     assert [(p["transaction_id"], p["months"]) for p in back] == [(buy, 3)]
     assert fees() == []
+
+    card = client.get(f"/v1/books/{other}/installments", headers=auth(u)).json()[0]["account_id"]
+    due, = client.get(f"/v1/books/{other}/accounts/{card}/bill", headers=auth(u)).json()["fees"]
+    assert due["transaction_id"] != fee["transaction_id"]
+    r = client.post(f"/v1/books/{other}/transactions", headers=auth(u), json={"id": due["transaction_id"], "type": "expense",
+        "occurred_on": "2026-10-20", "entries": [{"account_id": card, "amount": -due["amount"]}]})
+    assert r.status_code == 201, r.text
+    assert client.get(f"/v1/books/{other}/accounts/{card}/bill", headers=auth(u)).json()["fees"] == []
