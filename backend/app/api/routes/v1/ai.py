@@ -169,21 +169,84 @@ def save_choice(body: Choice, user_id: UUID = Depends(current_user), db: Session
     return Response(status_code=204)
 
 
+class Tested(BaseModel):
+    ok: bool
+    problem: str | None          # a ProviderError code, or ai_no_tools
+
+
+class Target(BaseModel):
+    """A saved provider, or an address about to be added."""
+    provider_id: UUID | None = None
+    base_url: str | None = Field(None, max_length=200)    # ignored with provider_id
+    key: Key | None = None       # left out: the server's saved key for the saved provider
+
+
+class Models(BaseModel):
+    models: list[str]
+    problem: str | None          # why there is no list: a ProviderError code
+
+
+class TestModel(Target):
+    model: Model
+
+
+def _clean(url: str) -> str:
+    try:
+        return ai_provider.clean_address(url)
+    except ValueError:
+        raise HTTPException(422, "ai_address_invalid") from None
+
+
+def _target(db: Session, body: Target) -> tuple[str, str | None]:
+    """The address and key to try, for the admin. Ends the transaction: no database connection is held while the
+    provider answers."""
+    db.execute(text("select require_admin()"))
+    key = body.key.get_secret_value() if body.key else None
+    if body.provider_id:
+        url = _provider(db, body.provider_id).base_url
+        stored = dict(db.execute(text("select * from ai_server_key_list()")).all()).get(body.provider_id)
+        if key is None and stored is not None:
+            key = ai_keys.decrypt(stored, ai_keys.SERVER, url)
+    elif body.base_url:
+        url = _clean(body.base_url)
+    else:
+        raise HTTPException(422, "invalid")
+    db.commit()
+    return url, key
+
+
+@router.post("/admin/ai/models")
+def provider_models(body: Target, db: Session = Depends(get_db)) -> Models:
+    url, key = _target(db, body)
+    try:
+        return Models(models=ai_provider.list_models(url, key), problem=None)
+    except ai_provider.ProviderError as e:
+        return Models(models=[], problem=e.code)
+
+
+@router.post("/admin/ai/models/test")
+def test_model(body: TestModel, db: Session = Depends(get_db)) -> Tested:
+    url, key = _target(db, body)
+    problem = ai_provider.check(url, body.model, key)
+    return Tested(ok=problem is None, problem=problem)
+
+
 class NewProvider(BaseModel):
     name: ProviderName
     base_url: Annotated[str, StringConstraints(max_length=200)]      # up to and including /v1, as the provider gives it
-    model: Model
+    model: Model | None = None
+    models: list[Model] | None = Field(None, min_length=1, max_length=100)    # the allowed models, or `model` alone
 
 
 @router.post("/admin/ai/providers", status_code=201)
 def add_provider(body: NewProvider, db: Session = Depends(get_db)) -> Provider:
     db.execute(text("select require_admin()"))
-    try:
-        url = ai_provider.clean_address(body.base_url)
-    except ValueError:
-        raise HTTPException(422, "ai_address_invalid") from None
+    models = body.models or ([body.model] if body.model else None)
+    if not models:
+        raise HTTPException(422, "invalid")
     new_id = db.execute(text("select admin_add_ai_provider(:n, :u, :m)"),
-                        {"n": body.name, "u": url, "m": body.model}).scalar()
+                        {"n": body.name, "u": _clean(body.base_url), "m": models[0]}).scalar()
+    db.execute(text("select admin_set_ai_models(:p, :m)"), {"p": new_id, "m": models})
     db.commit()
     return _provider(db, new_id)
 
@@ -293,21 +356,11 @@ class Test(BaseModel):
     model: Model | None = None   # left out: the provider's first
 
 
-class Tested(BaseModel):
-    ok: bool
-    problem: str | None          # a ProviderError code, or ai_no_tools
-
-
 @router.post("/admin/ai/providers/{provider_id}/test")
 def test_provider(provider_id: UUID, body: Test, db: Session = Depends(get_db)) -> Tested:
     """Whether the model streams and calls tools: not every model behind a compatible address does."""
     db.execute(text("select require_admin()"))
-    provider = _provider(db, provider_id)
-    key = body.key.get_secret_value() if body.key else None
-    if key is None:
-        stored = dict(db.execute(text("select * from ai_server_key_list()")).all()).get(provider.id)
-        if stored is not None:
-            key = ai_keys.decrypt(stored, ai_keys.SERVER, provider.base_url)
-    db.commit()                  # no database connection is held while the model answers
-    problem = ai_provider.check(provider.base_url, body.model or provider.model, key)
+    model = body.model or _provider(db, provider_id).model
+    url, key = _target(db, Target(provider_id=provider_id, key=body.key))
+    problem = ai_provider.check(url, model, key)
     return Tested(ok=problem is None, problem=problem)
