@@ -127,8 +127,8 @@ def _connection(base_url: str, key: str | None, seconds: float):
         timer.daemon = True
         timer.start()
 
-        def send(method: str, path: str, body: str | None = None):
-            conn.request(method, f"{parts.path}{path}", body, headers)
+        def send(method: str, path: str, body: str | None = None, accept: str = "application/json"):
+            conn.request(method, f"{parts.path}{path}", body, headers | {"Accept": accept})
             return conn.getresponse()
 
         yield send
@@ -152,7 +152,7 @@ def stream_chat(base_url: str, key: str | None, payload: dict, seconds: float = 
     """The chunks of one streamed chat completion, within `seconds`: a local model can take minutes to load before
     its first byte. ProviderError with a code for the user."""
     with _connection(base_url, key, seconds) as send:
-        response = send("POST", "/chat/completions", json.dumps(payload | {"stream": True}))
+        response = send("POST", "/chat/completions", json.dumps(payload | {"stream": True}), "text/event-stream")
         if response.status != 200:
             body = b""
             while response.status == 429 and len(body) < 65536 and not response.isclosed():
@@ -187,13 +187,13 @@ def list_models(base_url: str, key: str | None, seconds: float = 20) -> list[str
             body += data
             if len(body) > MAX_ANSWER:
                 raise ProviderError("ai_no_list")
-    try:
-        names = [m["id"] for m in json.loads(body.decode())["data"]]
-    except (ValueError, KeyError, TypeError, RecursionError):
-        raise ProviderError("ai_no_list") from None
-    names = sorted({n for n in names if isinstance(n, str) and 0 < len(n) <= 200 and n.isprintable()})[:2000]
-    if not names:
-        raise ProviderError("ai_no_list")
+        try:
+            names = [m["id"] for m in json.loads(body.decode())["data"]]
+        except (ValueError, KeyError, TypeError, RecursionError):
+            raise ProviderError("ai_no_list") from None
+        names = sorted({n for n in names if isinstance(n, str) and 0 < len(n) <= 200 and n.isprintable()})[:2000]
+        if not names:
+            raise ProviderError("ai_no_list")
     return names
 
 

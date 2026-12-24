@@ -359,6 +359,7 @@ class Test(BaseModel):
 @router.post("/admin/ai/providers/{provider_id}/test")
 def test_provider(provider_id: UUID, body: Test, db: Session = Depends(get_db)) -> Tested:
     """Whether the model streams and calls tools: not every model behind a compatible address does."""
+    db.execute(text("select require_admin()"))
     model = body.model or _provider(db, provider_id).model
     url, key = _target(db, Target(provider_id=provider_id, key=body.key))
     problem = ai_provider.check(url, model, key)
