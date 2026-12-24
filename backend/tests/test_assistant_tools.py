@@ -6,7 +6,7 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import text
 
-from api_helpers import _account, _book, _expense, add_category, auth, signed_up
+from api_helpers import _account, _book, _expense, add_category, auth, new_book_with_accounts, signed_up
 
 
 def run(user, book, name, **arguments):
@@ -70,6 +70,7 @@ def test_who_owes_whom_is_named_from_the_users_side(client, made):
     got = run(u, bid, "people")
     assert got["people_who_owe_the_user"] == [{"name": "Minh", "amount": "500 VND"}]
     assert got["people_the_user_owes"] == []
+    assert got["owed_to_the_user_in_all"] == ["500 VND"] and got["the_user_owes_in_all"] == []
 
 
 def test_search_reads_category_names_and_an_empty_one_lists_them(client, made):
@@ -88,6 +89,32 @@ def test_compacting_keeps_every_description():
             for name, field in kind.model_json_schema(by_alias=True)["properties"].items():
                 for part in (field, *field.get("anyOf", [])):
                     assert part.get("description", "").rstrip(".") in properties[name].get("description", "")
+
+
+def test_monthly_adds_the_months_up(made):
+    got = run(*made, "monthly", months=2)
+    assert (got["total_spent"], got["total_income"]) == ("76,000 VND", "0 VND")
+
+
+def test_an_installment_plan_says_when_it_ends(client):
+    u = signed_up(client)
+    bid, _ = new_book_with_accounts(client, u)          # a book of its own: the shared one's totals are asserted
+    card = str(uuid.uuid4())
+    client.post(f"/v1/books/{bid}/accounts", headers=auth(u), json={
+        "id": card, "name": "Visa", "kind": "credit_card", "opening_balance": 0, "opened_on": "2026-01-01",
+        "statement_day": 1, "payment_due_day": 15}).raise_for_status()
+    laptop = str(uuid.uuid4())
+    client.post(f"/v1/books/{bid}/transactions", headers=auth(u), json={
+        "id": laptop, "type": "expense", "occurred_on": date.today().isoformat(),
+        "entries": [{"account_id": card, "amount": -600_000}]}).raise_for_status()
+    client.post(f"/v1/books/{bid}/installments", headers=auth(u),
+                json={"id": str(uuid.uuid4()), "transaction_id": laptop, "months": 6}).raise_for_status()
+    [plan] = run(u, bid, "card_installments")["installment_plans"]
+    from app.domain.bills import first_after, next_on_or_after, statement_date
+    first = next_on_or_after(date.today(), 1)
+    assert plan["months_left_to_bill"] == 6
+    assert plan["last_statement_on"] == statement_date(first, 6, 1).isoformat()
+    assert plan["last_payment_due_on"] == first_after(statement_date(first, 6, 1), 15).isoformat()
 
 
 def test_the_period_before():
