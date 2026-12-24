@@ -16,7 +16,7 @@ begin
   if coalesce(cardinality(p_books), 0) = 0 then
     raise exception 'mcp_books_invalid: choose at least one book';
   end if;
-  delete from mcp_connection_books where connection_id = p_connection;
+  -- A kept book's row isn't touched and removals come last: deleting first would deadlock with a revocation.
   for b in select distinct unnest(p_books) loop
     perform 1 from books k join book_members m on m.book_id = k.id
       where k.id = b and m.user_id = u and m.accepted_at is not null and k.mcp_allowed_at is not null
@@ -24,8 +24,10 @@ begin
     if not found then
       raise exception 'mcp_books_invalid: a chosen book can''t be read by AI apps';
     end if;
-    insert into mcp_connection_books (connection_id, user_id, book_id) values (p_connection, u, b);
+    insert into mcp_connection_books (connection_id, user_id, book_id) values (p_connection, u, b)
+      on conflict do nothing;
   end loop;
+  delete from mcp_connection_books where connection_id = p_connection and book_id <> all (p_books);
   return true;
 end $$;
 revoke execute on function mcp_set_books(uuid, uuid[]) from public;

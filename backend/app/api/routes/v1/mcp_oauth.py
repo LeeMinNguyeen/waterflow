@@ -63,7 +63,15 @@ def _return_address(uri: str) -> str | None:
 def _network(request: Request) -> str:
     """The caller's address, or its /64 for IPv6, where one caller has that many."""
     host = request.client.host if request.client else "unknown"
-    return str(ipaddress.ip_network(host + "/64", strict=False)) if ":" in host else host
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return host
+    if ip.version == 4:
+        return host
+    if ip.ipv4_mapped:
+        return str(ip.ipv4_mapped)
+    return str(ipaddress.ip_network((ip, 64), strict=False))
 
 
 def _on(db: Session) -> bool:

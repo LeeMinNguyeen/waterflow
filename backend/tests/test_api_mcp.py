@@ -274,4 +274,5 @@ def test_an_ipv6_caller_is_limited_by_its_network():
     from app.api.routes.v1.mcp_oauth import _network
     of = lambda host: _network(SimpleNamespace(client=SimpleNamespace(host=host)))
     assert of("2001:db8:1:2:aaaa::1") == of("2001:db8:1:2:bbbb::2") != of("2001:db8:1:3::1")
-    assert of("192.0.2.7") == "192.0.2.7"
+    assert of("192.0.2.7") == of("::ffff:192.0.2.7") == "192.0.2.7" != of("::ffff:192.0.2.8")
+    assert of("x:y") == "x:y"
