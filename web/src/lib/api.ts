@@ -180,11 +180,17 @@ export type InstallmentPlan = {
 
 export type AiMarked = { ai_added_for?: string | null; ai_edited_for?: string | null }
 
-export type AiProvider = { id: string; name: string; base_url: string; model: string }
+export type AiProvider = { id: string; name: string; base_url: string; model: string; models: string[]; server_key: { has_key: boolean; usable: boolean } | null }
+export type AiChoice = { provider_id: string; model: string; own_key: boolean }
+export type AiOwnKey = { provider_id: string; usable: boolean }
 export type Ai = {
   providers: AiProvider[]
   server: { provider_id: string; has_key: boolean; usable: boolean; monthly_limit: number } | null
-  own_key: { provider_id: string; usable: boolean } | null
+  own_key: AiOwnKey | null
+  own_keys: AiOwnKey[]
+  own_keys_allowed: boolean
+  default: { provider_id: string; model: string } | null
+  choice: AiChoice | null
   monthly_limit: number
 }
 
