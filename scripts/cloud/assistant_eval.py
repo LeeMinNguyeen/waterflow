@@ -153,7 +153,6 @@ def converse(turn, system: str, history: list, question: str, emit) -> dict:
     messages = [{"role": "system", "content": chat._system(today, currency)}, *history,
                 {"role": "user", "content": question}]
     said, tokens, got = [], {"in": None, "out": None}, {"tools": [], "drafts": []}
-    known = chat._figures(history, question)
     deadline = time.monotonic() + chat.TURN_SECONDS
     for round_ in range(chat.ROUNDS):
         with user_session(turn.user_id) as db:
@@ -175,7 +174,7 @@ def converse(turn, system: str, history: list, question: str, emit) -> dict:
                     got["drafts"] += [s["shows"] for s in steps]
                     result = json.dumps(json.loads(result) | {"saved": False}, ensure_ascii=False)
             else:
-                result = chat._look_up(turn.user_id, turn.book_id, c["name"], c["arguments"], known, places)
+                result = chat._look_up(turn.user_id, turn.book_id, c["name"], c["arguments"], places)
             got["tools"].append(chat._used(c["name"], c["arguments"]) | {"result": json.loads(result)})
             content = json.dumps(json.loads(result) | {"reminder": chat.REMINDER}, ensure_ascii=False)
             messages.append({"role": "tool", "tool_call_id": c["id"], "content": content})

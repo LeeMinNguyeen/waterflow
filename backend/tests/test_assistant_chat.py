@@ -208,13 +208,11 @@ def test_a_failing_provider_keeps_the_question(book, answer, code):
     assert question["content"] == "Still there?" and (kept["content"], kept["error"]) == ("", code)
 
 
-def test_the_calculator_takes_only_figures_the_chat_has(book):
-    Fake.script = [call("calculate", operation="add", numbers=["90,000 VND", "1"]),
-                   call("calculate", operation="multiply", numbers=["90000", "3"]), say("270,000 VND")]
+def test_the_model_can_calculate(book):
+    Fake.script = [call("calculate", operation="multiply", numbers=["90,000 VND", "3"]), say("270,000 VND")]
     book.ask("What is 3 times 90k?")
-    results = [json.loads(m["content"]) for m in Fake.seen[-1][1]["messages"] if m["role"] == "tool"]
-    assert "not in the user's message" in results[0]["error"]
-    assert results[1]["result"] == "270,000"
+    [result] = [json.loads(m["content"]) for m in Fake.seen[-1][1]["messages"] if m["role"] == "tool"]
+    assert result["result"] == "270,000 VND"
     assert "calculate" in [t["function"]["name"] for t in Fake.seen[0][1]["tools"]]
 
 

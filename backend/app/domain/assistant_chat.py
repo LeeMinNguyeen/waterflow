@@ -103,19 +103,11 @@ def _history(db, chat_id: UUID, before: UUID) -> tuple[list[dict], bool]:
     return kept[::-1], read
 
 
-def _figures(history: list, question: str) -> set:
-    """The numbers in what the user typed; the calculator takes no others until a tool has returned them."""
-    typed = [m["content"] for m in history if m["role"] == "user"] + [question]
-    return set().union(*map(assistant_calc.typed_figures, typed))
-
-
-def _look_up(user_id: UUID, book_id: UUID, name: str, arguments: str, known: set, places: dict) -> str:
-    """A read tool's answer, or the calculator's; its figures join `known`."""
+def _look_up(user_id: UUID, book_id: UUID, name: str, arguments: str, places: dict) -> str:
+    """A read tool's answer, or the calculator's."""
     if name == "calculate":
-        return assistant_calc.run(arguments, known, places)
-    result = assistant_tools.run(user_id, book_id, name, arguments)
-    known |= assistant_calc.answer_figures(result)
-    return result
+        return assistant_calc.run(arguments, places)
+    return assistant_tools.run(user_id, book_id, name, arguments)
 
 
 def _may_auto_save(turn: Turn, read: bool) -> bool:
@@ -209,7 +201,6 @@ def _converse(turn: Turn, question_id: UUID, message_id: UUID, said: list, used:
         history, read = _history(db, turn.chat_id, question_id)
         question = db.execute(text("select content from ai_messages where id = :q"), {"q": question_id}).scalar()
         places = dict(db.execute(text("select code, minor_unit from currencies")).all())
-    known = _figures(history, question)
     messages = [{"role": "system", "content": _system(book[1], book[0])}, *history,
                 {"role": "user", "content": question}]
     for round_ in range(ROUNDS):
@@ -230,7 +221,7 @@ def _converse(turn: Turn, question_id: UUID, message_id: UUID, said: list, used:
             if c["name"] in assistant_drafts.TOOLS:
                 result = _draft(turn, message_id, c["name"], c["arguments"], read, emit)
             else:
-                result = _look_up(turn.user_id, turn.book_id, c["name"], c["arguments"], known, places)
+                result = _look_up(turn.user_id, turn.book_id, c["name"], c["arguments"], places)
             used.append(entry)
             read = read or entry["name"] not in OWN_WORDS_ONLY
             content = json.dumps(json.loads(result) | {"reminder": REMINDER}, ensure_ascii=False)
