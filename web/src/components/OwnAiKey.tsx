@@ -69,7 +69,7 @@ function Keys({ ai: { providers, own_keys, own_keys_allowed, monthly_limit } }: 
     let problem: string | null
     try {
       const result = await send<Tested>('POST', '/v1/ai/key/test', { provider_id: p.id })
-      problem = result.problem === 'ai_no_tools' ? t('aiServer.cantRead') : result.problem && t(`errors.${result.problem}`, t('errors.ai_model_failed'))
+      problem = result.problem === 'ai_no_tools' ? t('aiServer.cantRead') : result.problem === 'ai_no_list' ? t('aiKey.noList') : result.problem && t(`errors.${result.problem}`, t('errors.ai_model_failed'))
     } catch (error) {
       problem = errorText(error)
     }
@@ -91,6 +91,8 @@ function Keys({ ai: { providers, own_keys, own_keys_allowed, monthly_limit } }: 
               {!saved ? t(p.server_key ? 'aiKey.serverHas' : 'aiKey.serverLacks')
                 : !saved.usable ? t('aiKey.unreadable')
                 : t('aiKey.savedOn', { date: new Date(saved.saved_at).toLocaleDateString(currentLanguage(), { day: 'numeric', month: 'short' }) })}
+              {saved?.usable && own_keys_allowed && !p.models.length && !saved.models?.length && testing !== p.id
+                && <Typography variant="inherit" component="span" sx={{ display: 'block', color: 'warning.main' }}>{t('aiKey.refreshToPick')}</Typography>}
               {testing === p.id && <Typography variant="inherit" component="span" role="status" sx={{ display: 'block' }}>{t('aiKey.testing')}</Typography>}
               {saved && test !== undefined && <Typography variant="inherit" component="span" role="status" sx={{ display: 'block', color: test ? 'error.main' : 'success.main' }}>
                 {test ?? t('aiKey.works')}

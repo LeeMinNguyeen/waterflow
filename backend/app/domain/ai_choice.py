@@ -37,7 +37,7 @@ def options(db: Session) -> list[Option]:
                              " join ai_providers p on p.id = k.provider_id cross join unnest(k.models) as m (model)"
                              " where not exists (select 1 from ai_models a where a.provider_id = p.id)")).all()
     usable += [Option(r.id, r.name, r.base_url, r.model, True, own[r.id]) for r in listed if r.id in own]
-    return sorted(usable, key=lambda o: (o.provider, o.model, o.own_key))
+    return sorted(usable, key=lambda o: (o.provider.lower(), o.model, o.own_key))
 
 
 def pick(db: Session, usable: list[Option], *wanted: tuple | None) -> tuple[Option | None, bool]:

@@ -204,7 +204,7 @@ def test_own_key(body: OwnTest, user_id: UUID = Depends(current_user), db: Sessi
             try:
                 listed = [m for m in ai_provider.list_models(provider.base_url, key)
                           if not any(word in m.lower() for word in NOT_CHAT)]
-                problem = None
+                problem = None if listed else "ai_no_list"
             except ai_provider.ProviderError as e:
                 problem = e.code
     finally:

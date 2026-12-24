@@ -1128,7 +1128,9 @@
     "newChats": "New chats use",
     "pickInChat": "You can pick another one in any chat.",
     "testing": "Testing…",
-    "refreshFor": "Refresh the models of {{name}}"
+    "refreshFor": "Refresh the models of {{name}}",
+    "refreshToPick": "Press Refresh list to pick from your models.",
+    "noList": "This provider listed no models for your key. The admin can allow some by name."
   },
   "aiServer": {
     "providers": "Providers",

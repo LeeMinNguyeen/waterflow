@@ -1128,7 +1128,9 @@
     "newChats": "Cuộc trò chuyện mới dùng",
     "pickInChat": "Bạn có thể chọn mô hình khác trong từng cuộc trò chuyện.",
     "testing": "Đang kiểm tra…",
-    "refreshFor": "Làm mới danh sách mô hình của {{name}}"
+    "refreshFor": "Làm mới danh sách mô hình của {{name}}",
+    "refreshToPick": "Bấm Tải lại danh sách để chọn mô hình của bạn.",
+    "noList": "Nhà cung cấp không trả về mô hình nào cho khóa của bạn. Quản trị viên có thể cho phép theo tên."
   },
   "aiServer": {
     "providers": "Nhà cung cấp",

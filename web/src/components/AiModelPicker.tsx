@@ -122,7 +122,7 @@ export function AiModelPicker({ target, cacheKey, allowed, defaultModel, sendsKe
         </Stack>
       )}
       <Button variant="contained" sx={primary} loading={busy} disabled={(!ticked.length && !optional) || ticked.length > MOST} onClick={() => onSave(ticked)}>
-        {ticked.length ? saveLabel(ticked.length) : t('aiServer.allowAll')}
+        {ticked.length || !optional ? saveLabel(ticked.length) : t('aiServer.allowAll')}
       </Button>
     </Stack>
   )
