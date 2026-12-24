@@ -20,7 +20,7 @@ from app.api import errors
 from app.api.deps import get_public_db
 from app.api.proxy import Forwarded
 from app.api.routes.v1 import (accounts, admin, ai, assistant, books, budgets, calendar, categories, contacts, dashboard, installments, me,
-                               members, mcp, mcp_oauth, recurring, reference, restore, sign_in, transactions, upcoming)
+                               members, mcp, mcp_changes, mcp_oauth, recurring, reference, restore, sign_in, transactions, upcoming)
 from app.core import updates, users
 from app.core.settings import settings
 
@@ -147,7 +147,7 @@ def instance(db: Session = Depends(get_public_db)) -> Instance:
 
 
 for module in (sign_in, admin, ai, assistant, restore, me, reference, books, members, accounts, contacts, categories, budgets,
-               recurring, transactions, installments, dashboard, upcoming, calendar, mcp_oauth):
+               recurring, transactions, installments, dashboard, upcoming, calendar, mcp_oauth, mcp_changes):
     v1.include_router(module.router)
 # An ASGI endpoint of the MCP library's, so not part of the router or of openapi.json.
 app.router.routes.append(Route("/v1/mcp", mcp.Endpoint()))

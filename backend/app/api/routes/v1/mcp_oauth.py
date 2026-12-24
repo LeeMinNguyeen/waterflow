@@ -20,6 +20,7 @@ from app.api.routes.v1.books import get_book
 from app.core import sign_in as si
 from app.core import updates
 from app.core.auth import Caller, current_caller
+from app.domain import mcp_changes
 from app.domain.assistant_book import HIDDEN
 
 router = APIRouter()
@@ -299,6 +300,7 @@ class Mcp(BaseModel):
     guide_url: str | None   # the project's page on connecting one; None: unset
     books: list[McpBook]
     connections: list[Connection]
+    waiting: int            # changes prepared and not saved yet
 
 
 @router.get("/me/mcp")
@@ -308,7 +310,8 @@ def mine(request: Request, db: Session = Depends(get_db)) -> Mcp:
         " array(select b.book_id from mcp_connection_books b where b.connection_id = c.id) as books,"
         " array(select b.book_id from mcp_connection_books b where b.connection_id = c.id and b.can_write) as write"
         " from mcp_connections c where c.activated_at is not null order by c.created_at, c.id"))
-    return Mcp(on=_on(db), address=resource(request), guide_url=updates.docs_url("how-it-works/ai-apps"), books=_books(db), connections=[
+    waiting = db.execute(text(f"select count(*) from mcp_drafts where saved_at is null and {mcp_changes.KEPT}")).scalar()
+    return Mcp(on=_on(db), waiting=waiting, address=resource(request), guide_url=updates.docs_url("how-it-works/ai-apps"), books=_books(db), connections=[
         Connection(id=r.id, app=r.client_name, sends_to=urlsplit(r.redirect_uri).hostname, created_at=r.created_at,
                    last_used_at=r.last_used_at, books=r.books, write=r.write) for r in rows])
 
