@@ -34,7 +34,7 @@ export function McpBookChecks({ books, chosen, onChange }: { books: McpBook[]; c
               <Typography variant="body2" color={b.allowed ? 'textPrimary' : 'textSecondary'}>{b.name}</Typography>
               <Typography variant="body2" color="textSecondary" sx={{ fontSize: 13 }}>
                 {!b.allowed && b.role === 'owner'
-                  ? <>{t('mcp.offOwn')} <Link href={`/books/${b.id}/settings`} target="_blank">{t('mcp.turnOn')}</Link></>
+                  ? <>{t('mcp.offOwn')} <Link href={`/books/${b.id}/settings/book/ai`} target="_blank">{t('mcp.turnOn')}</Link></>
                   : t(!b.allowed ? 'mcp.notAllowed' : b.shared ? 'mcp.shared' : 'mcp.onlyYou')}
               </Typography>
             </>

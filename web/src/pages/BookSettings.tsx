@@ -10,20 +10,16 @@ import TextField from '@mui/material/TextField'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PageHeader } from '../components/Page'
 import { useNavigate } from 'react-router'
-import { BookMembers } from '../components/BookMembers'
-import { CalendarLink } from '../components/CalendarLink'
 import { CurrencyPicker } from '../components/CurrencyPicker'
 import { useErrorText } from '../components/errors'
 import { TimezonePicker } from '../components/TimezonePicker'
 import { send, type Book } from '../lib/api'
 import { keys } from '../lib/queries'
-import { BookAiApps } from '../components/McpSwitches'
 import { DialogFooter } from '../components/DialogFooter'
 
-// Settings and delete: owners only.
-export function BookSettings({ book }: { book: Book }) {
+// Changing and deleting are for owners; others see it read only.
+export function BookGeneral({ book }: { book: Book }) {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const navigate = useNavigate()
@@ -82,7 +78,6 @@ export function BookSettings({ book }: { book: Book }) {
 
   return (
     <Stack spacing={2} sx={{ maxWidth: 560 }}>
-      <PageHeader title={t('book.settingsTitle')} bookId={book.id} />
       {!owner && <Alert severity="info">{t('book.ownerOnly')}</Alert>}
       <Stack component="form" spacing={2} onSubmit={save}>
         <TextField label={t('book.name')} required value={name} onChange={(e) => setName(e.target.value)} disabled={!owner} />
@@ -96,11 +91,6 @@ export function BookSettings({ book }: { book: Book }) {
           </Button>
         )}
       </Stack>
-      <Divider />
-      <BookMembers book={book} />
-      <Divider />
-      <CalendarLink book={book} />
-      {owner && <BookAiApps bookId={book.id} />}
       {owner && (
         <>
           <Divider />

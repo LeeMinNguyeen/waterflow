@@ -36,8 +36,6 @@
     "create": "Create book",
     "switch": "Switch book",
     "new": "New book",
-    "settings": "Book settings",
-    "settingsTitle": "Book settings",
     "save": "Save",
     "saved": "Saved.",
     "delete": "Delete book",
@@ -264,8 +262,6 @@
     "recurring": "Recurring",
     "categories": "Categories",
     "dashboard": "Overview",
-    "profile": "Profile and security",
-    "admin": "Server admin",
     "more": "More",
     "people": "People",
     "assistant": "Assistant"
@@ -580,7 +576,6 @@
     "recoverySaved": "I've saved them"
   },
   "profile": {
-    "title": "Profile and security",
     "profile": "Profile",
     "username": "Username",
     "displayName": "Display name",
@@ -634,7 +629,7 @@
     "introOpen": "Choose your language. An invite code is optional on this server.",
     "code": "Invite code",
     "codeHint": "Like X7K2-9QPM. Filled in for you when you open the invite link.",
-    "languageHint": "For the app's screens. You can change it later in Profile and security.",
+    "languageHint": "For the app's screens. You can change it later in Settings.",
     "next": "Next",
     "accountIntro": "Choose a username and password.",
     "submit": "Create account",
@@ -652,12 +647,11 @@
   },
   "reset": {
     "title": "Choose a new password",
-    "intro": "This link from the admin works once. Two-step verification is turned off; turn it on again in Profile.",
+    "intro": "This link from the admin works once. Two-step verification is turned off; turn it on again in Settings.",
     "newPassword": "New password",
     "submit": "Set password and sign in"
   },
   "admin": {
-    "title": "Server admin",
     "server": "Server",
     "signup": "New accounts",
     "signupHint": "With invites only, you decide who joins.",
@@ -730,9 +724,7 @@
     "jobStarting_30s": "Starting within 30 seconds…",
     "jobStarting_1h": "Starting within the hour…",
     "backupOff": "No backups: if this machine's disk fails, everything is lost. Updates still take their own backup.",
-    "purgeOff": "Closed accounts won't be deleted after their 30 days, although users are told they will be. Turned back on, it deletes everything that's due. Expired sign-ins still stop working.",
-    "tabServer": "Server",
-    "tabUsage": "Usage"
+    "purgeOff": "Closed accounts won't be deleted after their 30 days, although users are told they will be. Turned back on, it deletes everything that's due. Expired sign-ins still stop working."
   },
   "members": {
     "title": "Members",
@@ -838,7 +830,7 @@
   "usage": {
     "offTitle": "Usage numbers are off",
     "offBody": "When this is on, the server counts which features are used and by how many people, for the last 90 days by default: for example how many people added a transaction this month or turned on two-step sign-in. It never records amounts, balances, payees, notes, names of books, accounts or categories, search text, or which person did what. Nothing leaves this server.",
-    "offNote": "Turn this on to see the numbers here. People see on their Profile whether it is on.",
+    "offNote": "Turn this on to see the numbers here. People see in their Settings whether it is on.",
     "accounts": "People",
     "today": "Active today",
     "days7": "Last 7 days",
@@ -864,7 +856,7 @@
     "deleteTitle": "Delete the numbers collected?",
     "deleteBody": "Every number collected so far is removed. This can't be undone.",
     "deleteConfirm": "Delete",
-    "note": "Counts only: which features are used and by how many people. Never amounts, payees, notes or names. Nothing leaves this server. People see on their Profile that this is on.",
+    "note": "Counts only: which features are used and by how many people. Never amounts, payees, notes or names. Nothing leaves this server. People see in their Settings that this is on.",
     "feature": {
       "transaction_expense": "Add an expense",
       "transaction_income": "Add income",
@@ -978,14 +970,13 @@
     "changeBooks": "Change books",
     "disconnect": "Disconnect",
     "note": "Disconnecting stops the app at once. Its entry stays in the app until you remove it there. An app you don’t use for 90 days is disconnected.",
-    "back": "Profile and security",
     "allowTitle": "Let {{app}} read your books?",
     "allowIntro": "Pick the books it may read. You can change this or disconnect at any time.",
     "books": "Books",
     "onlyYou": "Only you",
     "shared": "Shared: it reads the others’ entries too",
     "offOwn": "AI apps are off for this book.",
-    "turnOn": "Turn them on in Book settings",
+    "turnOn": "Turn them on in the book's settings",
     "notAllowed": "Its owner hasn’t allowed AI apps",
     "goBack": "You’ll go back to <b>{{host}}</b>. Any app can call itself {{app}}, so allow this only if you started it there.",
     "allow": "Allow {{app}} to read",
@@ -994,11 +985,25 @@
     "unreachableAsk": "Ask your server’s admin to give it one. The setup guide shows how.",
     "guide": "Open the setup guide",
     "serverSwitch": "Let people connect AI apps",
-    "serverHint": "Anyone with an account here can let an AI app read a book once its owner allows it in Book settings.",
+    "serverHint": "Anyone with an account here can let an AI app read a book once its owner allows it in the book's settings.",
     "serverNote": "Off until you turn it on. Turning it off stops every connected app.",
     "bookSwitch": "Members may connect AI apps",
     "bookHint": "Each member can let Claude or ChatGPT read this book, with everyone’s names, payees and notes.",
     "bookNote": "Turning this off cuts every app off from this book at once. This is separate from the AI chat inside Waterflow.",
     "bookConfirm": "I understand that a member’s app reads everyone’s entries in this book."
+  },
+  "settings": {
+    "title": "Settings",
+    "you": "You",
+    "server": "Server",
+    "profile": "Profile",
+    "security": "Security",
+    "data": "Your data",
+    "general": "General",
+    "calendar": "Calendar",
+    "ai": "AI",
+    "people": "People",
+    "maintenance": "Maintenance",
+    "usage": "Usage"
   }
 }

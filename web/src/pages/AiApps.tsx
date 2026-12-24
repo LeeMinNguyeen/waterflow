@@ -1,22 +1,19 @@
-import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
 import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
-import Link from '@mui/material/Link'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link as RouterLink, useParams } from 'react-router'
 import { DialogFooter } from '../components/DialogFooter'
 import { useErrorText } from '../components/errors'
 import { McpAbilities, McpBookChecks } from '../components/McpParts'
-import { FormSection, PageHeader } from '../components/Page'
+import { FormSection } from '../components/Page'
 import { currentLanguage } from '../i18n'
 import { ApiError, send, type Mcp, type McpConnection } from '../lib/api'
 import { copyText } from '../lib/clipboard'
@@ -26,15 +23,9 @@ import { useToast } from '../lib/toast'
 export function AiApps() {
   const { t } = useTranslation()
   const errorText = useErrorText()
-  const { bookId } = useParams()
   const mcp = useMcp()
   return (
     <Stack spacing={2} sx={{ maxWidth: 720 }}>
-      <Link component={RouterLink} to={`/books/${bookId}/profile`} variant="body2" color="textSecondary" underline="hover"
-        sx={{ display: 'flex', alignItems: 'center', alignSelf: 'start' }}>
-        <ChevronLeftIcon fontSize="small" />{t('mcp.back')}
-      </Link>
-      <PageHeader title={t('mcp.title')} />
       <Typography variant="body2" color="textSecondary">{t('mcp.intro')}</Typography>
       {mcp.isError && <Alert severity="error">{errorText(mcp.error)}</Alert>}
       {mcp.data && !mcp.data.on && <Alert severity="info">{t('errors.mcp_off')}</Alert>}

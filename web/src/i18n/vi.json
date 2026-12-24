@@ -36,8 +36,6 @@
     "create": "Tạo sổ",
     "switch": "Chọn sổ",
     "new": "Sổ mới",
-    "settings": "Cài đặt sổ",
-    "settingsTitle": "Cài đặt sổ",
     "save": "Lưu",
     "saved": "Đã lưu.",
     "delete": "Xóa sổ",
@@ -264,8 +262,6 @@
     "recurring": "Định kỳ",
     "categories": "Danh mục",
     "dashboard": "Tổng quan",
-    "profile": "Hồ sơ và bảo mật",
-    "admin": "Quản trị máy chủ",
     "more": "Khác",
     "people": "Vay mượn",
     "assistant": "Trợ lý"
@@ -580,7 +576,6 @@
     "recoverySaved": "Tôi đã lưu"
   },
   "profile": {
-    "title": "Hồ sơ và bảo mật",
     "profile": "Hồ sơ",
     "username": "Tên người dùng",
     "displayName": "Tên hiển thị",
@@ -634,7 +629,7 @@
     "introOpen": "Chọn ngôn ngữ. Máy chủ này không bắt buộc mã mời.",
     "code": "Mã mời",
     "codeHint": "Dạng X7K2-9QPM. Tự điền khi bạn mở đường dẫn mời.",
-    "languageHint": "Cho các màn hình của ứng dụng. Bạn có thể đổi sau trong Hồ sơ và bảo mật.",
+    "languageHint": "Cho các màn hình của ứng dụng. Bạn có thể đổi sau trong Cài đặt.",
     "next": "Tiếp tục",
     "accountIntro": "Chọn tên người dùng và mật khẩu.",
     "submit": "Tạo tài khoản",
@@ -657,7 +652,6 @@
     "submit": "Đặt mật khẩu và đăng nhập"
   },
   "admin": {
-    "title": "Quản trị máy chủ",
     "server": "Máy chủ",
     "signup": "Tài khoản mới",
     "signupHint": "Chỉ qua lời mời: bạn quyết định ai được tham gia.",
@@ -730,9 +724,7 @@
     "jobStarting_30s": "Sẽ bắt đầu trong 30 giây…",
     "jobStarting_1h": "Sẽ bắt đầu trong vòng một giờ…",
     "backupOff": "Không có bản sao lưu: nếu ổ đĩa của máy này hỏng, mọi thứ sẽ mất. Khi cập nhật, máy chủ vẫn tự sao lưu trước.",
-    "purgeOff": "Các tài khoản đã đóng sẽ không bị xóa sau 30 ngày, dù người dùng được báo là sẽ bị xóa. Khi bật lại, mọi thứ đến hạn sẽ bị xóa. Các phiên đăng nhập hết hạn vẫn không dùng được.",
-    "tabServer": "Máy chủ",
-    "tabUsage": "Sử dụng"
+    "purgeOff": "Các tài khoản đã đóng sẽ không bị xóa sau 30 ngày, dù người dùng được báo là sẽ bị xóa. Khi bật lại, mọi thứ đến hạn sẽ bị xóa. Các phiên đăng nhập hết hạn vẫn không dùng được."
   },
   "members": {
     "title": "Thành viên",
@@ -978,14 +970,13 @@
     "changeBooks": "Đổi sổ",
     "disconnect": "Ngắt kết nối",
     "note": "Ngắt kết nối sẽ chặn ứng dụng ngay. Mục của nó vẫn còn trong ứng dụng cho tới khi bạn xóa ở đó. Ứng dụng không dùng trong 90 ngày sẽ bị ngắt kết nối.",
-    "back": "Hồ sơ và bảo mật",
     "allowTitle": "Cho {{app}} đọc sổ của bạn?",
     "allowIntro": "Chọn những sổ nó được đọc. Bạn có thể đổi hoặc ngắt kết nối bất cứ lúc nào.",
     "books": "Sổ",
     "onlyYou": "Chỉ mình bạn",
     "shared": "Dùng chung: nó đọc cả giao dịch của người khác",
     "offOwn": "Sổ này đang tắt ứng dụng AI.",
-    "turnOn": "Bật trong Cài đặt sổ",
+    "turnOn": "Bật trong cài đặt của sổ",
     "notAllowed": "Chủ sổ chưa cho phép ứng dụng AI",
     "goBack": "Bạn sẽ quay về <b>{{host}}</b>. Ứng dụng nào cũng có thể tự xưng là {{app}}, nên chỉ cho phép khi chính bạn bắt đầu từ đó.",
     "allow": "Cho {{app}} đọc",
@@ -994,11 +985,25 @@
     "unreachableAsk": "Nhờ quản trị viên máy chủ cấp một địa chỉ như vậy. Hướng dẫn cài đặt chỉ cách làm.",
     "guide": "Mở hướng dẫn cài đặt",
     "serverSwitch": "Cho mọi người kết nối ứng dụng AI",
-    "serverHint": "Ai có tài khoản ở đây đều có thể cho ứng dụng AI đọc một sổ sau khi chủ sổ cho phép trong Cài đặt sổ.",
+    "serverHint": "Ai có tài khoản ở đây đều có thể cho ứng dụng AI đọc một sổ sau khi chủ sổ cho phép trong cài đặt của sổ.",
     "serverNote": "Tắt cho đến khi bạn bật. Tắt đi sẽ dừng mọi ứng dụng đã kết nối.",
     "bookSwitch": "Thành viên được kết nối ứng dụng AI",
     "bookHint": "Mỗi thành viên có thể cho Claude hoặc ChatGPT đọc sổ này, gồm tên, người nhận và ghi chú của mọi người.",
     "bookNote": "Tắt đi sẽ cắt ngay mọi ứng dụng khỏi sổ này. Việc này tách biệt với trò chuyện AI trong Waterflow.",
     "bookConfirm": "Tôi hiểu rằng ứng dụng của một thành viên sẽ đọc giao dịch của mọi người trong sổ này."
+  },
+  "settings": {
+    "title": "Cài đặt",
+    "you": "Bạn",
+    "server": "Máy chủ",
+    "profile": "Hồ sơ",
+    "security": "Bảo mật",
+    "data": "Dữ liệu của bạn",
+    "general": "Chung",
+    "calendar": "Lịch",
+    "ai": "AI",
+    "people": "Người dùng",
+    "maintenance": "Bảo trì",
+    "usage": "Thống kê"
   }
 }
