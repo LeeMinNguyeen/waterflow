@@ -4,22 +4,17 @@ import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { currentLanguage } from '../i18n'
 import { api, send, type AssistantDraft } from '../lib/api'
-import { masked, useHideAmounts } from '../lib/hideAmounts'
+import { FIELDS, useDraftValue } from '../lib/draftFields'
 import { useErrorText } from './errors'
 
 type Shows = Record<string, string | undefined>
-const FIELDS = ['amount', 'amount_received', 'date', 'account', 'to_account', 'category', 'payee', 'note', 'name', 'kind', 'currency', 'balance']
-const AMOUNTS = ['amount', 'amount_received', 'balance']
-
 export function DraftCard({ bookId, chatId, draft, canSave, onChanged }: {
   bookId: string; chatId: string; draft: AssistantDraft; canSave: boolean; onChanged: () => Promise<unknown>
 }) {
   const { t } = useTranslation()
   const errorText = useErrorText()
-  const lang = currentLanguage()
-  const { hidden } = useHideAmounts()
+  const value = useDraftValue()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [kept, setKept] = useState<string | null>(null)
@@ -28,16 +23,6 @@ export function DraftCard({ bookId, chatId, draft, canSave, onChanged }: {
     const edit = 'now' in s && s.now ? s : null
     return { now: (edit ? edit.now : s) as Shows, was: (edit?.was ?? null) as Shows | null, record: draft.records[i] }
   })
-  const value = (field: string, v?: string) => {
-    if (!v) return '—'
-    if (field === 'type') return t(`txn.types.${v}`)
-    if (field === 'kind') return t(`accounts.kinds.${v}`)
-    if (field === 'date') return new Intl.DateTimeFormat(lang === 'vi' ? 'vi-VN' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(v))
-    if (!AMOUNTS.includes(field)) return v
-    // The server writes 1,234.50.
-    const amount = lang === 'vi' ? v.replace(/[.,]/g, (c) => (c === ',' ? '.' : ',')) : v
-    return hidden ? masked(amount) : amount
-  }
   const name = ({ now, was, record }: (typeof steps)[number]) => {
     const s = was ?? now
     const what = record.type === 'transaction' ? `${value('type', s.type)} ${value('amount', s.amount)}`

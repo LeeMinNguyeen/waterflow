@@ -1104,5 +1104,49 @@
     "limitHint": "Counts questions that use the server’s key, from 0 to 100,000. 0 allows none.",
     "testNoKey": "It asked for a key, and none was sent. A test sends the server’s key only to its own provider.",
     "nameTaken": "Another provider has that name."
+  },
+  "waiting": {
+    "title": "Waiting changes",
+    "intro": "Your AI app prepared these. Check each one before you save it.",
+    "empty": "Nothing is waiting. When your AI app prepares a change, it shows here for you to check.",
+    "kept": "A change you don’t save is deleted after 7 days.",
+    "discard": "Discard",
+    "open": "Open it",
+    "savedNew": "Saved, and marked as added by AI for you.",
+    "savedEdit": "Saved, and marked as edited by AI for you.",
+    "stale": "This was changed after your AI app prepared this. Discard it and ask the app again.",
+    "viewOnly": "You can only view this book now, so you can’t save this.",
+    "notFound": "Change not found",
+    "notFoundWhy": "It was saved, discarded, or deleted after 7 days.",
+    "seeAll": "See what’s waiting",
+    "yesterdayAt": "yesterday at {{time}}",
+    "banner_one": "{{count}} change is waiting for you",
+    "banner_other": "{{count}} changes are waiting for you",
+    "bannerHint": "Nothing is saved until you check it.",
+    "newPersonNamed": "{{name}} (new person)",
+    "new": {
+      "expense": "New expense",
+      "income": "New income",
+      "refund": "New refund",
+      "transfer": "New transfer",
+      "opening_balance": "Opening balance",
+      "account": "New account",
+      "contact": "New person"
+    },
+    "edit": {
+      "expense": "Change to an expense",
+      "income": "Change to an income",
+      "refund": "Change to a refund",
+      "transfer": "Change to a transfer",
+      "account": "Change to an account",
+      "contact": "Change to a person"
+    },
+    "lending": {
+      "i_lent": "Money lent",
+      "i_borrowed": "Money borrowed",
+      "they_repaid_me": "Money paid back to you",
+      "i_repaid_them": "Money you pay back"
+    },
+    "from": "From"
   }
 }

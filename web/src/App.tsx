@@ -31,6 +31,7 @@ const Recurring = lazy(() => loadOrReload(async () => ({ default: (await import(
 const Reset = lazyScreen(async () => (await import('./pages/Join')).Reset)
 const Setup = lazyScreen(async () => (await import('./pages/Join')).Setup)
 const SignIn = lazyScreen(async () => (await import('./pages/SignIn')).SignIn)
+const Waiting = lazy(() => loadOrReload(async () => ({ default: (await import('./pages/Waiting')).Waiting })))
 
 function Loading() {
   return (
@@ -136,6 +137,22 @@ function NoBookSettings() {
   )
 }
 
+// Changes from every book, inside the first one's frame.
+function WaitingChanges() {
+  const books = useBooks()
+  if (books.isPending) return <Loading />
+  if (!books.data) return <Failed error={books.error} />
+  const first = books.data.find((b) => !b.archived_at) ?? books.data[0]
+  if (!first) return <Navigate to="/" replace />
+  return (
+    <Shell book={first}>
+      <ScreenFailed>
+        <Suspense fallback={<Loading />}><Waiting bookId={first.id} /></Suspense>
+      </ScreenFailed>
+    </Shell>
+  )
+}
+
 // Screens for people not signed in. A server with no admin yet shows only setup.
 function PublicOnly({ page }: { page: 'sign-in' | 'join' | 'reset' }) {
   const signedIn = useSession()
@@ -151,8 +168,8 @@ function PublicOnly({ page }: { page: 'sign-in' | 'join' | 'reset' }) {
   )
 }
 
-// An AI app sends the user here with its request in the address, which signing in has to keep.
-function ConnectGate() {
+// For addresses an AI app sends the user to, which signing in has to keep.
+function SignInHere() {
   return useSession() ? <RequireAccount /> : <PublicOnly page="sign-in" />
 }
 
@@ -160,7 +177,13 @@ const routes = [
   { path: '/sign-in', element: <PublicOnly page="sign-in" /> },
   { path: '/join', element: <PublicOnly page="join" /> },
   { path: '/reset', element: <PublicOnly page="reset" /> },
-  { element: <ConnectGate />, children: [{ path: '/connect', element: <Suspense fallback={<Loading />}><Connect /></Suspense> }] },
+  {
+    element: <SignInHere />,
+    children: [
+      { path: '/connect', element: <Suspense fallback={<Loading />}><Connect /></Suspense> },
+      { path: '/waiting/:changeId?', element: <WaitingChanges /> },
+    ],
+  },
   {
     element: <RequireAccount />,
     children: [

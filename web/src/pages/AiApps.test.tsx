@@ -9,7 +9,7 @@ import { AiApps } from './AiApps'
 const books = [{ id: 'a', name: 'Personal', role: 'owner', allowed: true, changes: true, shared: false },
   { id: 'b', name: 'Household', role: 'owner', allowed: true, changes: false, shared: true }]
 const connection = { id: 'k', app: 'Claude', sends_to: 'claude.ai', created_at: '2026-01-01T00:00:00Z', last_used_at: '2026-01-02T00:00:00Z', books: ['a', 'b'], write: [] }
-const mcp = (over: object = {}) => ({ on: true, address: 'https://money.example.com/v1/mcp', guide_url: 'https://site.example/docs/ai-apps/', books, connections: [], ...over })
+const mcp = (over: object = {}) => ({ on: true, address: 'https://money.example.com/v1/mcp', guide_url: 'https://site.example/docs/ai-apps/', books, connections: [], waiting: 0, ...over })
 
 describe('AI apps', () => {
   it('tells how to connect', async () => {
@@ -60,6 +60,12 @@ describe('AI apps', () => {
     await userEvent.click(screen.getByRole('radio', { name: /Read only/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(api.writes()[0].body).toEqual({ books: ['a', 'b'], write: [] }))
+  })
+
+  it('says how many changes wait and links to them', async () => {
+    fakeApi({ 'GET /v1/me/mcp': mcp({ connections: [connection], waiting: 3 }) })
+    await renderApp(<AiApps />)
+    expect(await screen.findByRole('link', { name: /3 changes are waiting for you/ })).toHaveAttribute('href', '/waiting')
   })
 
   it('drops a book that was turned off from what it saves', async () => {
