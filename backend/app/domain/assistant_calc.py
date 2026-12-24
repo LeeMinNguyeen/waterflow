@@ -23,15 +23,17 @@ SIGNS = {"đ": "VND", "₫": "VND", "đồng": "VND"}
 TOOL_FIGURE = re.compile(r"(-?\d{1,3}(?:,\d{3})*(?:\.\d+)?) ([A-Z]{3})")
 # An argument of the model's: commas only between thousands, so a decimal comma is never dropped.
 GIVEN = re.compile(r"(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?) ?([A-Z]{3}|%|đ|₫)?")
-SCALE = {"k": 3, "nghìn": 3, "ngàn": 3, "thousand": 3, "tr": 6, "triệu": 6, "million": 6, "m": 6, "tỷ": 9, "tỉ": 9,
-         "billion": 9}
+SCALE = {w: power for power, words in {3: "k nghìn ngàn nghin ngan thousand thousands",
+                                       6: "tr triệu trieu million millions m", 9: "tỷ tỉ ty billion billions"}.items()
+         for w in words.split()}
 CURRENCY = r"(?:đồng|đ|₫|vnd|usd|eur|gbp|jpy)"
 # A number as a person types one. It is atomic, so a match never stops inside it.
-NUMBER = r"(?>(\d+(?:[.,{gap}]\d{{3}})*(?:[.,]\d+)?))"
+NUMBER = r"(?>(\d+(?:[.,{gap}]\d{{3}}(?!\d))*(?:[.,]\d+)?))"
+REST = r"(\d{1,3})(?![.,]?\d)(?:\s*(k|nghìn|ngàn|nghin|ngan)(?![^\W\d]))?"      # "1tr50k": 50 thousand more
 TAIL = (r"(?:\s*(" + "|".join(sorted(SCALE, key=len, reverse=True)) + r")(?=" + CURRENCY + r"?(?![^\W\d])|\d)"
-        r"(?:(\d{1,3})(?!\d)|\s+(rưỡi))?)?(?:\s*(" + CURRENCY + r")(?![^\W\d]))?")
+        r"(?:" + REST + r"|(\s+)(?:" + REST + r"|(rưỡi|ruoi)))?)?(?:\s*(" + CURRENCY + r")(?![^\W\d]))?")
 # Twice: "3 500k" is 3,500,000 to one reader and three of 500,000 to another.
-TYPED = [re.compile(NUMBER.format(gap=gap) + TAIL) for gap in (" \u00a0\u202f", "\u00a0\u202f")]
+TYPED = [re.compile(r"((?<![\w.,])-)?" + NUMBER.format(gap=gap) + TAIL) for gap in (" \u00a0\u202f", "\u00a0\u202f")]
 
 
 class Refused(Exception):
@@ -60,19 +62,31 @@ def typed_figures(message: str) -> set[tuple[Decimal, str | None]]:
     found = set()
     message = unicodedata.normalize("NFC", message).lower()
     for pattern in TYPED:
-        for number, word, rest, half, sign in pattern.findall(message):
+        for minus, number, word, glued, gk, gap, spaced, sk, half, sign in pattern.findall(message):
             digits = re.sub("\\s", "", number)
             readings = [re.sub("[.,]", "", digits)] if re.fullmatch(r"\d+(?:([.,])\d{3})(?:\1\d{3})*", digits) else []
             whole, mark, part = digits.rpartition("," if digits.rfind(",") > digits.rfind(".") else ".")
             readings.append(f"{re.sub('[.,]', '', whole)}.{part}" if mark else digits)
+            if word == "m" and glued:                       # "5m2" is an area
+                word = glued = ""
+            power = SCALE.get(word, 0)
+            rest, thousands = (glued, gk) if glued else (spaced, sk)
+            more = [Decimal(0)]
+            if rest and (thousands or power > 3 or not gap):
+                extra = Decimal(rest).scaleb(3) if thousands else Decimal(rest).scaleb(power - len(rest))
+                # A number after a space may belong to the next thing said, so both are kept.
+                more = [extra, Decimal(0)] if gap else [extra]
+            elif half:
+                more = [Decimal("0.5").scaleb(power)]
             unit = SIGNS.get(sign, sign.upper()) or None
             for reading in readings:
-                value = Decimal(reading)
-                if rest:                                 # "1tr5" is 1.5 million
-                    value += Decimal(rest).scaleb(-len(rest))
-                elif half:
-                    value += Decimal("0.5")
-                found.add((value.scaleb(SCALE.get(word, 0)), unit))
+                for extra in more:
+                    value = Decimal(reading).scaleb(power) + extra
+                    found.add((value, unit))
+                    if minus:
+                        found.add((-value, unit))
+            if rest and gap:
+                found.add((Decimal(rest).scaleb(3 if thousands else 0), unit))
     return found
 
 
@@ -126,6 +140,7 @@ def _read(a: Calculation, known: set, places: dict[str, int]) -> tuple[list[Deci
             raise Refused(f"write {shown} again without thousands separators")
         if factor and unit is None and not decimals and 0 < value <= MAX_COUNT:
             grounded = grounded or bool(have)
+            counted = counted or have == {COUNT}
         elif unit:
             if unit not in have and None not in have:
                 raise Refused(_unknown(shown))
@@ -146,7 +161,7 @@ def _read(a: Calculation, known: set, places: dict[str, int]) -> tuple[list[Deci
         raise Refused("none of these is a figure from the user or a tool: there is nothing to work out")
     if counted and any(units) and a.operation in ("add", "subtract", "difference", "percent"):
         raise Refused("a count and an amount of money can't be added or compared")
-    return values, units
+    return values, units, counted
 
 
 def _unknown(shown: str) -> str:
@@ -161,7 +176,7 @@ def _rounded(value: Decimal, decimals: int) -> Decimal:
 
 def _calculate(a: Calculation, known: set, places: dict[str, int]) -> tuple[dict, Decimal, str | None]:
     """The answer, and the figure and unit a later step may use."""
-    values, units = _read(a, known, places)
+    values, units, counted = _read(a, known, places)
     currencies = {u for u in units if u}
     if len(currencies) > 1:
         raise Refused(f"these are in {' and '.join(sorted(currencies))}: calculate each currency on its own")
@@ -172,7 +187,7 @@ def _calculate(a: Calculation, known: set, places: dict[str, int]) -> tuple[dict
     def money(value: Decimal, unit: str | None) -> tuple[str, Decimal, str | None]:
         if unit is None:
             value = _rounded(value, 4)
-            return f"{value.normalize():,f}", value, None
+            return f"{value.normalize():,f}", value, COUNT if counted else None
         value = _rounded(value, places[unit])
         return f"{value:,.{places[unit]}f} {unit}", value, unit
 

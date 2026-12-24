@@ -25,13 +25,22 @@ def typed(message):
     ("1tr5", {(1_500_000, None)}), ("2tr300", {(2_300_000, None)}), ("1 tỉ", {(10**9, None)}),
     ("2 triệu rưỡi", {(2_500_000, None)}), ("1 million", {(10**6, None)}), ("3 meals", {(3, None)}),
     (unicodedata.normalize("NFD", "2 triệu"), {(2_000_000, None)}),
-    ("1.500", {(1500, None), (D("1.5"), None)}), ("12.5 usd", {(D("12.5"), "USD")})])
+    ("1.500", {(1500, None), (D("1.5"), None)}), ("12.5 usd", {(D("12.5"), "USD")}),
+    ("1tr50k", {(1_050_000, None)}), ("20 trieu", {(20 * 10**6, None)}), ("1.5 millions", {(1_500_000, None)}),
+    ("5 nghin", {(5000, None)}), ("5m2", {(5, None)}), ("2k5", {(2500, None)}), ("-500k", {(500_000, None), (-500_000, None)})])
 def test_figures_as_typed(message, figures):
     assert typed(message) == {(D(v), u) for v, u in figures}
 
 
 def test_a_spaced_number_is_read_both_ways():
     assert {(D(3_500_000), None), (D(500_000), None)} <= typed("mua 3 500k")
+
+
+@pytest.mark.parametrize("message, meant", [("2 triệu 500, chi 1tr", 2_500_000), ("2 triệu 5", 2_500_000),
+                                            ("1 tỷ 2", 1_200_000_000), ("1 triệu 50 nghìn", 1_050_000),
+                                            ("iphone 15 100000đ", 100_000)])
+def test_a_remainder_after_a_space_is_understood(message, meant):
+    assert D(meant) in {v for v, _ in typed(message)}
 
 
 def test_figures_returned():
@@ -94,6 +103,12 @@ def test_refusals_say_what_is_wrong():
     assert calculate("multiply", "1.125", "2", known={(D("1.125"), None)}) == {"result": "2.25"}
     assert "error" in json.loads(calc.run('{"operation": "power", "numbers": ["1", "1"]}', set(), PLACES))
     assert "error" in json.loads(calc.run("not json", set(), PLACES))
+
+
+def test_a_result_made_from_a_count_stays_a_count():
+    known = {(D(26), "count"), (D(100), "VND")}
+    assert calculate("multiply", "26", "1", known=known) == {"result": "26"}
+    assert "not in the user's message" in calculate("add", "26 VND", "100 VND", known=known)["error"]
 
 
 def test_a_result_can_be_used_again():
