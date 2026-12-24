@@ -374,15 +374,16 @@ def deleted(book_id: UUID, db: Session = Depends(get_db)) -> list[Deleted]:
     """Deleted in the last 30 days and not brought back, the latest deleted first."""
     get_book(db, book_id)
     rows = db.execute(text("with " + PEOPLE + """
-select distinct on (h.transaction_id) h.transaction_id as id, h.changed_at as deleted_at,
+select h.transaction_id as id, h.changed_at as deleted_at,
        (select p.name from people p where p.user_id = h.changed_by) as deleted_by, s.snapshot
-  from transaction_history h
+  from (select distinct on (transaction_id) * from transaction_history
+         where book_id = :b and action = 'deleted' order by transaction_id, version desc, id desc) h
   join lateral (select x.snapshot from transaction_history x
-                 where x.book_id = h.book_id and x.transaction_id = h.transaction_id and x.action <> 'deleted' and x.version <= h.version
-                 order by x.version desc, x.id desc limit 1) s on true
- where h.book_id = :b and h.action = 'deleted' and h.changed_at > now() - interval '30 days'
-   and not exists (select 1 from transactions t where t.id = h.transaction_id)
- order by h.transaction_id, h.version desc, h.id desc"""), {"b": book_id}).mappings().all()
+                 where x.book_id = h.book_id and x.transaction_id = h.transaction_id and x.action <> 'deleted' and x.version = h.version
+                   and (x.snapshot->>'created_at')::timestamptz = (h.snapshot->>'created_at')::timestamptz
+                 order by x.id desc limit 1) s on true
+ where h.changed_at > now() - interval '30 days'
+   and not exists (select 1 from transactions t where t.id = h.transaction_id)"""), {"b": book_id}).mappings().all()
     out = [Deleted(id=r["id"], deleted_at=r["deleted_at"], deleted_by=r["deleted_by"], type=r["snapshot"]["type"],
                    occurred_on=r["snapshot"]["occurred_on"], occurred_time=r["snapshot"].get("occurred_time"),
                    category_id=r["snapshot"].get("category_id"), payee=r["snapshot"].get("payee"),
