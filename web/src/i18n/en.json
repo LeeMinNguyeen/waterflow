@@ -1043,5 +1043,32 @@
     "unreadable": "This key can’t be read any more. Enter it again to keep using the Assistant.",
     "enterAgain": "Enter the key again",
     "serverUnreadable": "The server’s key can’t be read any more, so the Assistant has stopped. An admin needs to save it again."
+  },
+  "aiServer": {
+    "providers": "Providers",
+    "none": "Add a provider so people here can use the Assistant. It needs an OpenAI-compatible address.",
+    "add": "Add provider",
+    "edit": "Edit",
+    "test": "Test",
+    "answered": "It answered just now.",
+    "name": "Name",
+    "address": "Address",
+    "model": "Model",
+    "addressFixed": "You can’t change the address later. To use another one, add a new provider.",
+    "cantChange": "Can’t be changed.",
+    "delete": "Delete provider",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteText": "This also deletes every key saved for it, the server’s key and people’s own keys. The Assistant stops for anyone using them.",
+    "serverKey": "Server’s key",
+    "addFirst": "Add a provider first.",
+    "serverHint": "Everyone here can use the Assistant with this key.",
+    "setKey": "Set the server’s key",
+    "keySaved": "Key saved",
+    "noKey": "Used without a key",
+    "unreadable": "This key can’t be read any more, so the Assistant has stopped. Enter it again.",
+    "confirm": "I understand, and I’m saving this key for everyone on this server.",
+    "limit": "Monthly limit",
+    "limitLabel": "Questions per person each month",
+    "limitHint": "Counts questions that use the server’s key, from 0 to 100,000. 0 allows none."
   }
 }
