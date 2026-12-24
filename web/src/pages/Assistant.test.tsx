@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useNavigate } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Book } from '../lib/api'
 import { currencies, fakeApi } from '../test/fakeApi'
@@ -46,6 +47,11 @@ async function box() {
   return found
 }
 
+function Back() {
+  const navigate = useNavigate()
+  return <button onClick={() => navigate(-1)}>history back</button>
+}
+
 describe('Assistant', () => {
   it('always says AI can make mistakes, in both languages', async () => {
     fakeApi(routes())
@@ -81,10 +87,10 @@ describe('Assistant', () => {
       [`POST ${base}/chats/c1/messages`]: () => sse({ type: 'done', message_id: 'm2' }),
     }))
     const user = userEvent.setup()
-    await renderApp(<Assistant book={book} />, { history: ['/?chat=c1', '/'] })
+    await renderApp(<><Assistant book={book} /><Back /></>, { history: ['/?chat=c1', '/'] })
     await user.click(await screen.findByRole('button', { name: 'Model: m1' }))
     await user.click(screen.getByRole('menuitemradio', { name: 'g1' }))
-    await user.click(screen.getByRole('button', { name: /March spending/ }))
+    await user.click(screen.getByRole('button', { name: 'history back' }))
     await user.type(await box(), 'Hi')
     await user.click(screen.getByRole('button', { name: 'Send' }))
     await waitFor(() => expect(api.writes()[0].body).toEqual({ content: 'Hi' }))
