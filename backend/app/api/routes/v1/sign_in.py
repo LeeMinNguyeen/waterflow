@@ -337,6 +337,10 @@ def two_factor_enable(body: Enable, caller: Caller = Depends(current_caller),
     if not db.execute(text("update local_credentials set totp_secret = :s, updated_at = now()"
                            " where user_id = :u and totp_secret is null"), {"s": body.secret, "u": caller.id}).rowcount:
         raise HTTPException(409, "two_factor_on")
+    # A reset ends this session. Asked after the update has waited for one under way: a condition inside the update
+    # would still see the session.
+    if not db.execute(text("select 1 from sessions where token_sha256 = :h"), {"h": caller.token_sha256}).first():
+        raise HTTPException(401, "not_signed_in")
     if not db.execute(text("select use_totp_step(:u, :s)"), {"u": caller.id, "s": step}).scalar():
         raise HTTPException(422, "invalid_code")
     codes = _new_recovery_codes(db, caller.id)

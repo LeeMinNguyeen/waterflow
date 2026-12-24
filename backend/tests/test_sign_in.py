@@ -1542,3 +1542,24 @@ def test_a_password_change_that_a_reset_overtakes_changes_nothing(client, admin,
                     json={"current_password": PASSWORD, "new_password": "yet another long password"})
     assert reset == [200] and r.json() == {"detail": "invalid_credentials"}
     assert sign_in(client, name, NEW_PASSWORD).status_code == 200
+
+
+def test_two_steps_are_not_turned_on_after_a_reset_that_overtakes_it(client, admin, monkeypatch):
+    from app.core import sign_in as si
+    name, token = sign_up(client)
+    uid = me(client, token).json()["id"]
+    link = client.post(f"/v1/admin/users/{uid}/reset", headers=bearer(admin[1])).json()
+    secret = client.post("/v1/auth/two-factor/setup", headers=bearer(token)).json()["secret"]
+    code = pyotp.TOTP(secret).now()
+    real, reset = si.totp_step, []
+
+    def checked(*args):
+        monkeypatch.setattr(si, "totp_step", real)
+        reset.append(client.post("/v1/auth/reset",
+                                 json={"token": link["token"], "new_password": NEW_PASSWORD}).status_code)
+        return real(*args)
+
+    monkeypatch.setattr(si, "totp_step", checked)
+    r = client.post("/v1/auth/two-factor/enable", headers=bearer(token), json={"secret": secret, "code": code})
+    assert reset == [200] and r.status_code == 401
+    assert sign_in(client, name, NEW_PASSWORD).status_code == 200
