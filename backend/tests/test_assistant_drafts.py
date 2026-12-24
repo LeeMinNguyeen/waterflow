@@ -313,4 +313,4 @@ def test_an_account_is_found_by_its_type_when_only_one_has_it(client):
     answer, steps = draft(u, bid, "draft_transfer", amount="5", from_account="Bank", to_account="savings")
     assert steps == [] and "Két" in answer["error"]
     _, spent = draft(u, bid, "draft_transaction", type="expense", amount="5", account="tiền mặt")
-    assert spent[0]["shows"]["account"] == "Tiền mặt"       # a name wins over a type
+    assert spent[0]["shows"]["account"] == "Tiền mặt"     
