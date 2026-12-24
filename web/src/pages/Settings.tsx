@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next'
 import { Link as RouterLink, Navigate, useParams } from 'react-router'
 import { BookMembers } from '../components/BookMembers'
 import { CalendarLink } from '../components/CalendarLink'
+import { BookAssistant } from '../components/AssistantSwitch'
 import { BookAiApps, ServerAiApps } from '../components/McpSwitches'
 import { RefreshButton } from '../components/RefreshButton'
 import type { Book } from '../lib/api'
@@ -51,7 +52,7 @@ export function Settings({ book }: { book?: Book }) {
       { path: 'book/general', label: t('settings.general'), content: <BookGeneral book={book} /> },
       { path: 'book/members', label: t('members.title'), content: <BookMembers book={book} /> },
       { path: 'book/calendar', label: t('settings.calendar'), content: <CalendarLink book={book} /> },
-      ...(book.role === 'owner' ? [{ path: 'book/ai', label: t('settings.ai'), content: <BookAiApps bookId={book.id} />, hidden: !aiApps }] : []),
+      ...(book.role === 'owner' ? [{ path: 'book/ai', label: t('settings.ai'), content: <><BookAssistant bookId={book.id} /><BookAiApps bookId={book.id} /></> }] : []),
     ] }] : []),
     ...(profile.is_admin ? [{ title: t('settings.server'), items: [
       { path: 'server/general', label: t('settings.general'), content: <><ServerSettings /><Updates /></> },
