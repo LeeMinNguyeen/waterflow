@@ -42,7 +42,8 @@
     "deleteTitle": "Xóa sổ này?",
     "deleteBody": "Mọi tài khoản, danh mục và giao dịch trong \"{{name}}\" sẽ bị xóa vĩnh viễn. Không thể hoàn tác.",
     "deleteConfirmLabel": "Nhập tên sổ để xác nhận",
-    "ownerOnly": "Chỉ chủ sổ mới đổi được cài đặt."
+    "ownerOnly": "Chỉ chủ sổ mới đổi được cài đặt.",
+    "deleteHint": "Xóa sổ và mọi thứ trong đó, với tất cả thành viên."
   },
   "accounts": {
     "title": "Tài khoản",
@@ -156,16 +157,18 @@
     "link": "Liên kết lịch",
     "open": "Mở trong ứng dụng lịch",
     "help": "Google Calendar: Lịch khác, Từ URL. iPhone: mở liên kết ở trên, hoặc Cài đặt, Lịch, Tài khoản, Thêm lịch đã đăng ký.",
-    "warning": "Ai có liên kết này đều xem được các hóa đơn này. Liên kết chỉ hiện lúc này: hãy sao chép.",
-    "made": "Tạo lúc {{when}}",
-    "lastRead": "Lần cuối lịch đọc: {{when}}",
-    "notRead": "Chưa được đọc",
+    "warning": "Ai có liên kết này đều xem được các khoản này.",
     "showAmounts": "Hiện số tiền",
     "amountsOff": "Tắt: chỉ có tên và ngày",
     "replaceTitle": "Đổi liên kết?",
     "replaceBody": "Liên kết cũ sẽ ngừng hoạt động. Các lịch đang dùng nó cần liên kết mới.",
     "offTitle": "Tắt liên kết lịch?",
-    "offBody": "Liên kết sẽ ngừng hoạt động. Các lịch đang dùng nó sẽ không cập nhật nữa."
+    "offBody": "Liên kết sẽ ngừng hoạt động. Các lịch đang dùng nó sẽ không cập nhật nữa.",
+    "once": "Hãy chép liên kết ngay. Liên kết chỉ hiện một lần này.",
+    "on": "Đang bật. Tạo lúc {{when}}, lịch đọc lần cuối lúc {{read}}.",
+    "onUnread": "Đang bật. Tạo lúc {{when}}, chưa được đọc.",
+    "lost": "Liên kết chỉ hiện một lần. Nếu mất, hãy thay liên kết để lấy cái mới.",
+    "amountsOn": "Ai có liên kết đều thấy số tiền."
   },
   "common": {
     "hideAmounts": "Ẩn số tiền",
@@ -588,7 +591,6 @@
     "timezone": "Múi giờ",
     "save": "Lưu",
     "saved": "Đã lưu.",
-    "security": "Bảo mật",
     "devices": "Thiết bị đang đăng nhập",
     "devicesHint": "Những nơi tài khoản này đang đăng nhập. Đăng xuất thiết bị bạn không dùng nữa, hoặc mọi thiết bị khác cùng lúc.",
     "signOutOthers": "Đăng xuất các thiết bị khác",
@@ -598,7 +600,6 @@
     "deviceTimes": "Đăng nhập {{signedIn}} · dùng gần nhất {{lastUsed}}",
     "signOutDevice": "Đăng xuất",
     "signedOutDevice": "Đã đăng xuất {{device}}.",
-    "yourData": "Dữ liệu của bạn",
     "exportHint": "Tải về toàn bộ dữ liệu của bạn dưới dạng các tệp CSV đọc được, trong một tệp ZIP.",
     "export": "Tải dữ liệu của tôi",
     "deleteTitle": "Xóa tài khoản",
@@ -652,7 +653,6 @@
     "submit": "Đặt mật khẩu và đăng nhập"
   },
   "admin": {
-    "server": "Máy chủ",
     "signup": "Tài khoản mới",
     "signupHint": "Chỉ qua lời mời: bạn quyết định ai được tham gia.",
     "signupInvite": "Chỉ qua lời mời",
@@ -666,7 +666,6 @@
     "days_other": "{{count}} ngày",
     "createInvite": "Tạo lời mời",
     "created": "Ngày tạo",
-    "status": "Trạng thái",
     "revoke": "Thu hồi",
     "inviteUsed": "{{name}} đã dùng",
     "inviteRevoked": "Đã thu hồi",
@@ -700,17 +699,13 @@
     "reload": "Tải lại",
     "jobs": "Việc chạy hằng ngày",
     "jobsHint": "Mỗi việc chạy mỗi ngày một lần vào giờ đã đặt, theo múi giờ của bạn ({{timezone}}). Việc bị lỡ khi máy chủ tắt sẽ chạy khi máy chủ bật lại.",
-    "job": "Việc",
-    "jobTime": "Giờ chạy",
     "jobTimeOf": "Giờ chạy: {{job}}",
-    "jobLast": "Lần chạy gần nhất",
     "jobNames": {
       "purge": "Xóa tài khoản đã đóng và phiên đăng nhập cũ",
       "backup": "Sao lưu cơ sở dữ liệu",
       "rates": "Cập nhật tỷ giá",
       "recurring": "Thêm giao dịch định kỳ"
     },
-    "jobOn": "Bật",
     "jobOff": "Tắt: tỷ giá giữ nguyên",
     "jobNever": "Chưa chạy",
     "jobRunning": "Đang chạy từ {{when}}",
@@ -724,7 +719,8 @@
     "jobStarting_30s": "Sẽ bắt đầu trong 30 giây…",
     "jobStarting_1h": "Sẽ bắt đầu trong vòng một giờ…",
     "backupOff": "Không có bản sao lưu: nếu ổ đĩa của máy này hỏng, mọi thứ sẽ mất. Khi cập nhật, máy chủ vẫn tự sao lưu trước.",
-    "purgeOff": "Các tài khoản đã đóng sẽ không bị xóa sau 30 ngày, dù người dùng được báo là sẽ bị xóa. Khi bật lại, mọi thứ đến hạn sẽ bị xóa. Các phiên đăng nhập hết hạn vẫn không dùng được."
+    "purgeOff": "Các tài khoản đã đóng sẽ không bị xóa sau 30 ngày, dù người dùng được báo là sẽ bị xóa. Khi bật lại, mọi thứ đến hạn sẽ bị xóa. Các phiên đăng nhập hết hạn vẫn không dùng được.",
+    "jobsRowHint": "Công tắc bật hoặc tắt một việc. Chọn phần còn lại của dòng để đổi giờ chạy."
   },
   "members": {
     "title": "Thành viên",
@@ -751,7 +747,9 @@
     "leaveBody": "Bạn sẽ không còn thấy \"{{book}}\". Chủ sổ có thể mời bạn lại.",
     "invitedYou": "{{who}} đã mời bạn vào sổ \"{{book}}\" với vai trò {{role}}.",
     "accept": "Đồng ý",
-    "decline": "Từ chối"
+    "decline": "Từ chối",
+    "inviteTitle": "Mời người khác",
+    "leaveHint": "Bạn không còn thấy sổ này. Những người khác vẫn giữ sổ."
   },
   "idle": {
     "title": "Bạn còn ở đây không?",
@@ -779,7 +777,9 @@
     },
     "instead": "Khôi phục từ bản sao lưu",
     "setupIntro": "Đưa máy chủ trở lại từ một bản sao lưu: mã thiết lập trong nhật ký máy chủ và tệp sao lưu.",
-    "back": "Thiết lập máy chủ mới"
+    "back": "Thiết lập máy chủ mới",
+    "short": "Thay toàn bộ dữ liệu trên máy chủ này bằng bản sao lưu bạn chọn.",
+    "open": "Khôi phục bản sao lưu…"
   },
   "plan": {
     "switch": "Trả góp",
@@ -821,8 +821,6 @@
     "title": "Bản sao lưu",
     "intro": "Được tạo mỗi đêm và trước mỗi lần cập nhật, giữ khoảng 6 ngày. Tệp tải về là một tệp duy nhất, tự khôi phục được trên máy chủ này hoặc máy chủ khác. Tệp chứa dữ liệu của mọi người trên máy chủ, kể cả mã băm mật khẩu: hãy cất giữ cẩn thận.",
     "none": "Chưa có bản sao lưu nào.",
-    "taken": "Thời điểm",
-    "size": "Kích thước",
     "download": "Tải về",
     "askTitle": "Tải bản sao lưu",
     "askHint": "Nhập lại mật khẩu: tệp chứa dữ liệu của mọi người trên máy chủ này."

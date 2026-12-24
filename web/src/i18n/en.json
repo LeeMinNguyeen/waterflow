@@ -42,7 +42,8 @@
     "deleteTitle": "Delete this book?",
     "deleteBody": "Every account, category and transaction in \"{{name}}\" will be deleted for good. This can't be undone.",
     "deleteConfirmLabel": "Type the book's name to confirm",
-    "ownerOnly": "Only an owner can change the settings."
+    "ownerOnly": "Only an owner can change the settings.",
+    "deleteHint": "Removes the book and everything in it, for all members."
   },
   "accounts": {
     "title": "Accounts",
@@ -156,16 +157,18 @@
     "link": "Calendar link",
     "open": "Open in calendar app",
     "help": "Google Calendar: Other calendars, From URL. iPhone: open the link above, or Settings, Calendar, Accounts, Add subscribed calendar.",
-    "warning": "Anyone with this link can see these bills. It's shown only now: copy it.",
-    "made": "Made on {{when}}",
-    "lastRead": "Last read by a calendar: {{when}}",
-    "notRead": "Not read yet",
+    "warning": "Anyone with this link can see these bills.",
     "showAmounts": "Show amounts",
     "amountsOff": "Off: names and dates only",
     "replaceTitle": "Replace the link?",
     "replaceBody": "The old link stops working. Calendars using it will need the new one.",
     "offTitle": "Turn off the calendar link?",
-    "offBody": "The link stops working. Calendars using it will stop updating."
+    "offBody": "The link stops working. Calendars using it will stop updating.",
+    "once": "Copy this link now. It's shown only this once.",
+    "on": "On. Made on {{when}}, last read {{read}}.",
+    "onUnread": "On. Made on {{when}}, not read yet.",
+    "lost": "The link was shown once. If you lost it, replace it to get a new one.",
+    "amountsOn": "Anyone with the link can see them."
   },
   "common": {
     "hideAmounts": "Hide amounts",
@@ -588,7 +591,6 @@
     "timezone": "Time zone",
     "save": "Save",
     "saved": "Saved.",
-    "security": "Security",
     "devices": "Signed-in devices",
     "devicesHint": "Where this account is signed in. Sign out a device you no longer use, or every other one at once.",
     "signOutOthers": "Sign out other devices",
@@ -598,7 +600,6 @@
     "deviceTimes": "Signed in {{signedIn}} · last used {{lastUsed}}",
     "signOutDevice": "Sign out",
     "signedOutDevice": "{{device}} is signed out.",
-    "yourData": "Your data",
     "exportHint": "Download all your data as readable CSV files in one ZIP file.",
     "export": "Download my data",
     "deleteTitle": "Delete account",
@@ -652,7 +653,6 @@
     "submit": "Set password and sign in"
   },
   "admin": {
-    "server": "Server",
     "signup": "New accounts",
     "signupHint": "With invites only, you decide who joins.",
     "signupInvite": "By invite only",
@@ -666,7 +666,6 @@
     "days_other": "{{count}} days",
     "createInvite": "Create invite",
     "created": "Created",
-    "status": "Status",
     "revoke": "Revoke",
     "inviteUsed": "Used by {{name}}",
     "inviteRevoked": "Revoked",
@@ -700,17 +699,13 @@
     "reload": "Reload",
     "jobs": "Daily jobs",
     "jobsHint": "Each runs once a day at its time, in your timezone ({{timezone}}). One missed while the server was off runs when it starts again.",
-    "job": "Job",
-    "jobTime": "Time",
     "jobTimeOf": "Time of {{job}}",
-    "jobLast": "Last run",
     "jobNames": {
       "purge": "Delete closed accounts and old sign-ins",
       "backup": "Back up the database",
       "rates": "Update exchange rates",
       "recurring": "Add recurring transactions"
     },
-    "jobOn": "On",
     "jobOff": "Off: rates stay as they are",
     "jobNever": "Not run yet",
     "jobRunning": "Running since {{when}}",
@@ -724,7 +719,8 @@
     "jobStarting_30s": "Starting within 30 seconds…",
     "jobStarting_1h": "Starting within the hour…",
     "backupOff": "No backups: if this machine's disk fails, everything is lost. Updates still take their own backup.",
-    "purgeOff": "Closed accounts won't be deleted after their 30 days, although users are told they will be. Turned back on, it deletes everything that's due. Expired sign-ins still stop working."
+    "purgeOff": "Closed accounts won't be deleted after their 30 days, although users are told they will be. Turned back on, it deletes everything that's due. Expired sign-ins still stop working.",
+    "jobsRowHint": "The switch turns a job on or off. Select the rest of the row to change its time."
   },
   "members": {
     "title": "Members",
@@ -751,7 +747,9 @@
     "leaveBody": "You'll no longer see \"{{book}}\". An owner can invite you again.",
     "invitedYou": "{{who}} invited you to the book \"{{book}}\" as {{role}}.",
     "accept": "Accept",
-    "decline": "Decline"
+    "decline": "Decline",
+    "inviteTitle": "Invite someone",
+    "leaveHint": "You stop seeing this book. The others keep it."
   },
   "idle": {
     "title": "Still there?",
@@ -779,7 +777,9 @@
     },
     "instead": "Restore a backup instead",
     "setupIntro": "Bring a server back from a backup: the setup code from the server's log, and the backup file.",
-    "back": "Set up a new server instead"
+    "back": "Set up a new server instead",
+    "short": "Replaces everything on this server with the backup you choose.",
+    "open": "Restore a backup…"
   },
   "plan": {
     "switch": "Pay in installments",
@@ -821,8 +821,6 @@
     "title": "Backups",
     "intro": "Taken every night and before every update, kept about 6 days. A download is one file that restores on its own, on this server or another. It holds everyone's data on this server, password hashes included: keep it somewhere safe.",
     "none": "No backups yet.",
-    "taken": "Taken",
-    "size": "Size",
     "download": "Download",
     "askTitle": "Download a backup",
     "askHint": "Enter your password again: the file holds everyone's data on this server."

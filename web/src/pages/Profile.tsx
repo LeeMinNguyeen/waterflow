@@ -1,12 +1,10 @@
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
-import Chip from '@mui/material/Chip'
 import Dialog from '@mui/material/Dialog'
 import DialogContent from '@mui/material/DialogContent'
 import DialogContentText from '@mui/material/DialogContentText'
 import DialogTitle from '@mui/material/DialogTitle'
-import Divider from '@mui/material/Divider'
 import List from '@mui/material/List'
 import ListItem from '@mui/material/ListItem'
 import ListItemText from '@mui/material/ListItemText'
@@ -33,6 +31,7 @@ import { rememberedDevice } from '../auth/rememberedDevice'
 import { DialogFooter } from '../components/DialogFooter'
 import { copyText } from '../lib/clipboard'
 import { useToast } from '../lib/toast'
+import { quiet } from '../components/quiet'
 
 // For this browser only, so it applies at once rather than on Save.
 export function Appearance() {
@@ -79,7 +78,7 @@ export function ProfileForm({ profile }: { profile: ProfileT }) {
   }
 
   return (
-    <FormSection title={t('profile.profile')}>
+    <FormSection>
       <Stack component="form" spacing={2} onSubmit={save}>
         <TextField label={t('profile.username')} required value={username} onChange={(e) => setUsername(e.target.value.toLowerCase())}
           helperText={t('welcome.usernameHint')} slotProps={{ htmlInput: { pattern: '[a-z0-9][a-z0-9_.]{2,29}', autoCapitalize: 'none' } }} />
@@ -110,15 +109,17 @@ export function Security() {
   const [error, setError] = useState<unknown>(null)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [changing, setChanging] = useState(false)
+  const [passwordError, setPasswordError] = useState<unknown>(null)
 
-  async function run(fn: () => Promise<unknown>) {
+  async function run(fn: () => Promise<unknown>, fail = setError) {
     setBusy(true)
-    setError(null)
+    fail(null)
     setNotice('')
     try {
       await fn()
     } catch (err) {
-      setError(err)
+      fail(err)
     } finally {
       setBusy(false)
     }
@@ -156,8 +157,9 @@ export function Security() {
       const { password } = newAccountBody(form)
       await send('POST', '/v1/auth/password', { current_password: String(new FormData(form).get('current')), new_password: password })
       form.reset()
+      setChanging(false)
       setNotice(t('profile.passwordChanged'))
-    })
+    }, setPasswordError)
   }
 
   const codeField = (
@@ -167,15 +169,24 @@ export function Security() {
   const on = twoFactor.data?.enabled ?? false
 
   return (
-    <FormSection title={t('profile.security')}>
-      <Typography variant="subtitle1">{t('profile.password')}</Typography>
-      <Stack component="form" spacing={2} onSubmit={changePassword}>
-        <TextField name="current" label={t('profile.currentPassword')} type="password" required autoComplete="current-password" />
-        <PasswordFields label={t('reset.newPassword')} />
-        <Button type="submit" variant="outlined" loading={busy} sx={{ alignSelf: 'start' }}>{t('profile.changePassword')}</Button>
-      </Stack>
-      <Divider />
-      <Typography variant="subtitle1">{t('mfa.title')}</Typography>
+    <>
+      <FormSection title={t('profile.password')}>
+        {changing ? (
+          <Stack component="form" spacing={2} onSubmit={changePassword}>
+            <TextField name="current" label={t('profile.currentPassword')} type="password" required autoFocus autoComplete="current-password" />
+            <PasswordFields label={t('reset.newPassword')} />
+            <Stack direction="row" spacing={2}>
+              <Button type="submit" variant="outlined" loading={busy}>{t('profile.changePassword')}</Button>
+              <Button disabled={busy} onClick={() => { setChanging(false); setPasswordError(null) }}>{t('common.cancel')}</Button>
+            </Stack>
+          </Stack>
+        ) : (
+          <Button variant="outlined" sx={{ alignSelf: 'start' }} onClick={() => { setNotice(''); setChanging(true) }}>{t('profile.changePassword')}</Button>
+        )}
+        {notice && <Alert severity="success">{notice}</Alert>}
+        {passwordError ? <Alert severity="error">{errorText(passwordError)}</Alert> : null}
+      </FormSection>
+      <FormSection title={t('mfa.title')}>
       <Typography color="textSecondary">
         {on ? t('mfa.enabled') : t('mfa.disabled')}
         {on && ' ' + t('mfa.codesLeft', { count: twoFactor.data?.recovery_codes_left ?? 0 })}
@@ -202,7 +213,6 @@ export function Security() {
           <Button type="submit" variant="outlined" loading={busy} disabled={code.length !== 6} sx={{ alignSelf: 'start' }}>{t('mfa.verify')}</Button>
         </Stack>
       )}
-      {notice && <Alert severity="success">{notice}</Alert>}
       {error ? <Alert severity="error">{errorText(error)}</Alert> : null}
 
       <Dialog open={!!confirm} onClose={() => setConfirm(null)} fullWidth maxWidth="xs">
@@ -240,7 +250,8 @@ export function Security() {
           <Button variant="contained" onClick={() => setRecovery(null)}>{t('mfa.recoverySaved')}</Button>
         </DialogFooter>
       </Dialog>
-    </FormSection>
+      </FormSection>
+    </>
   )
 }
 
@@ -289,14 +300,15 @@ export function Devices({ profile }: { profile: ProfileT }) {
         <List disablePadding>
           {sessions.data.map((s) => (
             <ListItem key={s.id} disableGutters divider secondaryAction={!s.current && (
-              <Button size="small" color="error" loading={busy === s.id}
+              <Button size="small" sx={{ color: 'primary.main' }} loading={busy === s.id}
                 onClick={() => run(s.id, () => send('DELETE', `/v1/auth/sessions/${s.id}`), t('profile.signedOutDevice', { device: name(s) }))}>
                 {t('profile.signOutDevice')}
               </Button>
             )}>
               <ListItemText
-                primary={<>{name(s)}{s.current && <Chip size="small" color="primary" label={t('profile.thisDevice')} sx={{ ml: 1 }} />}</>}
-                secondary={t('profile.deviceTimes', { signedIn: when.format(new Date(s.created_at)), lastUsed: when.format(new Date(s.last_used_at)) })}
+                primary={name(s)}
+                secondary={s.current ? t('profile.thisDevice')
+                  : t('profile.deviceTimes', { signedIn: when.format(new Date(s.created_at)), lastUsed: when.format(new Date(s.last_used_at)) })}
                 sx={{ pr: s.current ? 0 : 10 }} />
             </ListItem>
           ))}
@@ -334,15 +346,16 @@ export function YourData({ profile }: { profile: ProfileT }) {
   const instance = useInstance()
   const [typed, setTyped] = useState('')
   const [error, setError] = useState<unknown>(null)
+  const [exportError, setExportError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
 
-  async function run(fn: () => Promise<unknown>) {
+  async function run(fn: () => Promise<unknown>, fail = setError) {
     setBusy(true)
-    setError(null)
+    fail(null)
     try {
       await fn()
     } catch (err) {
-      setError(err)
+      fail(err)
     } finally {
       setBusy(false)
     }
@@ -354,17 +367,20 @@ export function YourData({ profile }: { profile: ProfileT }) {
   })
 
   return (
-    <FormSection title={t('profile.yourData')}>
-      <Typography color="textSecondary">{t('profile.exportHint')}</Typography>
-      <Button variant="outlined" loading={busy && !confirm} onClick={() => run(() => download('/v1/me/export'))} sx={{ alignSelf: 'start' }}>
-        {t('profile.export')}
-      </Button>
-      <Divider />
-      <Typography variant="subtitle1">{t('profile.deleteTitle')}</Typography>
-      <Typography color="textSecondary">{t('profile.deleteHint')}</Typography>
-      {instance.data?.account_purge === 'off' && <Alert severity="warning">{t('profile.purgeOff')}</Alert>}
-      <Button color="error" variant="outlined" onClick={() => { setTyped(''); setConfirm(true) }} sx={{ alignSelf: 'start' }}>{t('profile.delete')}</Button>
-      {error ? <Alert severity="error">{errorText(error)}</Alert> : null}
+    <>
+      <FormSection title={t('profile.export')}>
+        <Typography color="textSecondary">{t('profile.exportHint')}</Typography>
+        <Button variant="outlined" loading={busy && !confirm} onClick={() => run(() => download('/v1/me/export'), setExportError)} sx={{ alignSelf: 'start' }}>
+          {t('profile.export')}
+        </Button>
+        {exportError ? <Alert severity="error">{errorText(exportError)}</Alert> : null}
+      </FormSection>
+      <FormSection title={t('profile.deleteTitle')}>
+        <Typography color="textSecondary">{t('profile.deleteHint')}</Typography>
+        {instance.data?.account_purge === 'off' && <Alert severity="warning">{t('profile.purgeOff')}</Alert>}
+        <Button color="error" sx={quiet} onClick={() => { setTyped(''); setConfirm(true) }}>{t('profile.delete')}</Button>
+        {error ? <Alert severity="error">{errorText(error)}</Alert> : null}
+      </FormSection>
       <Dialog open={confirm} onClose={() => setConfirm(false)} fullWidth maxWidth="xs">
         <DialogTitle>{t('profile.deleteTitle')}</DialogTitle>
         <DialogContent>
@@ -381,6 +397,6 @@ export function YourData({ profile }: { profile: ProfileT }) {
           </Button>
         </DialogFooter>
       </Dialog>
-    </FormSection>
+    </>
   )
 }
