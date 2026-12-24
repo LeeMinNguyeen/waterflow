@@ -41,7 +41,7 @@ describe('an AI app asking to read', () => {
     const { api } = server()
     api.routes['GET /v1/oauth/authorize'] = { app: 'Claude', sends_to: 'claude.ai', books: [book('a', 'Personal', { allowed: false })] }
     await renderApp(<Connect />, { route })
-    expect(await screen.findByRole('link', { name: 'Turn them on in Book settings' })).toHaveAttribute('href', '/books/a/settings')
+    expect(await screen.findByRole('link', { name: "Turn them on in the book's settings" })).toHaveAttribute('href', '/books/a/settings/book/ai')
     expect(screen.getByRole('checkbox', { name: /Personal/ })).toBeDisabled()
   })
 

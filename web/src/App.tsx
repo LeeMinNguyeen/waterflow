@@ -2,7 +2,7 @@ import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import CircularProgress from '@mui/material/CircularProgress'
 import { lazy, Suspense, useEffect, type ReactNode } from 'react'
-import { createBrowserRouter, Navigate, Outlet, RouterProvider, useParams } from 'react-router'
+import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation, useParams } from 'react-router'
 import { useSession } from './auth/useSession'
 import { Crashed } from './components/Crashed'
 import { useErrorText } from './components/errors'
@@ -19,16 +19,14 @@ import { Accounts } from './pages/Accounts'
 import { People } from './pages/People'
 import { Categories } from './pages/Categories'
 import { CreateBook } from './pages/CreateBook'
+import { NoBookFrame } from './components/NoBookFrame'
 import { Dashboard } from './pages/Dashboard'
 import { Transactions } from './pages/Transactions'
 
 const Assistant = lazy(() => loadOrReload(async () => ({ default: (await import('./pages/Assistant')).Assistant })))
 const Connect = lazyScreen(async () => (await import('./pages/Connect')).Connect)
-const AiApps = lazyScreen(async () => (await import('./pages/AiApps')).AiApps)
-const Admin = lazyScreen(async () => (await import('./pages/Admin')).Admin)
-const BookSettings = lazy(() => loadOrReload(async () => ({ default: (await import('./pages/BookSettings')).BookSettings })))
+const Settings = lazy(() => loadOrReload(async () => ({ default: (await import('./pages/Settings')).Settings })))
 const Join = lazyScreen(async () => (await import('./pages/Join')).Join)
-const Profile = lazyScreen(async () => (await import('./pages/Profile')).Profile)
 const Recurring = lazy(() => loadOrReload(async () => ({ default: (await import('./pages/Recurring')).Recurring })))
 const Reset = lazyScreen(async () => (await import('./pages/Join')).Reset)
 const Setup = lazyScreen(async () => (await import('./pages/Join')).Setup)
@@ -84,11 +82,12 @@ function Home() {
   return <Navigate to={first ? `/books/${first.id}` : '/books/new'} replace />
 }
 
-type Page = 'dashboard' | 'transactions' | 'recurring' | 'accounts' | 'people' | 'categories' | 'assistant' | 'settings' | 'profile' | 'ai-apps' | 'admin'
+type Page = 'dashboard' | 'transactions' | 'recurring' | 'accounts' | 'people' | 'categories' | 'assistant' | 'settings'
 
 function InBook({ page }: { page: Page }) {
   const { bookId } = useParams()
   const books = useBooks()
+  const { pathname } = useLocation()
   if (books.isPending) return <Loading />
   if (!books.data) return <Failed error={books.error} />
   const book = books.data.find((b) => b.id === bookId)
@@ -101,18 +100,39 @@ function InBook({ page }: { page: Page }) {
     people: <People book={book} />,
     categories: <Categories book={book} />,
     assistant: <Assistant key={book.id} book={book} />,
-    settings: <BookSettings key={book.id} book={book} />,
-    profile: <Profile />,
-    'ai-apps': <AiApps />,
-    admin: <Admin />,
+    settings: <Settings key={book.id} book={book} />,
   }
   const content = pages[page]
   return (
     <Shell book={book}>
-      <ScreenFailed key={`${book.id}:${page}`}>
+      <ScreenFailed key={`${book.id}:${page === 'settings' ? pathname : page}`}>
         <Suspense fallback={<Loading />}>{content}</Suspense>
       </ScreenFailed>
     </Shell>
+  )
+}
+
+// Where a settings page was before they shared one menu.
+function OldPage({ to }: { to: string }) {
+  const { bookId } = useParams()
+  const usage = new URLSearchParams(useLocation().search).get('tab') === 'usage'
+  return <Navigate to={`/books/${bookId}/settings/${usage ? 'server/usage' : to}`} replace />
+}
+
+// The user's and the server's settings for someone with no book; with one, the same page inside it.
+function NoBookSettings() {
+  const books = useBooks()
+  const { pathname } = useLocation()
+  if (books.isPending) return <Loading />
+  if (!books.data) return <Failed error={books.error} />
+  const first = books.data.find((b) => !b.archived_at) ?? books.data[0]
+  if (first) return <Navigate to={`/books/${first.id}${pathname}`} replace />
+  return (
+    <NoBookFrame>
+      <ScreenFailed key={pathname}>
+        <Suspense fallback={<Loading />}><Settings /></Suspense>
+      </ScreenFailed>
+    </NoBookFrame>
   )
 }
 
@@ -153,10 +173,11 @@ const routes = [
       { path: '/books/:bookId/people', element: <InBook page="people" /> },
       { path: '/books/:bookId/categories', element: <InBook page="categories" /> },
       { path: '/books/:bookId/assistant', element: <InBook page="assistant" /> },
-      { path: '/books/:bookId/profile', element: <InBook page="profile" /> },
-      { path: '/books/:bookId/ai-apps', element: <InBook page="ai-apps" /> },
-      { path: '/books/:bookId/settings', element: <InBook page="settings" /> },
-      { path: '/books/:bookId/admin', element: <InBook page="admin" /> },
+      { path: '/books/:bookId/settings/:group?/:page?', element: <InBook page="settings" /> },
+      { path: '/settings/:group?/:page?', element: <NoBookSettings /> },
+      { path: '/books/:bookId/profile', element: <OldPage to="you/profile" /> },
+      { path: '/books/:bookId/ai-apps', element: <OldPage to="you/ai-apps" /> },
+      { path: '/books/:bookId/admin', element: <OldPage to="server/general" /> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },

@@ -15,13 +15,13 @@ const me = (language: 'en' | 'vi') => ({
 })
 
 // The whole app at an address, as a fresh page load: the language, the session and the router start from this browser's storage.
-async function open(path: string, account: 'en' | 'vi', { signedIn = false } = {}) {
+async function open(path: string, account: 'en' | 'vi', { signedIn = false, books = [] as unknown[] } = {}) {
   const api = fakeApi({
     'GET /v1/instance': { name: 'Nhà', signup: 'invite', setup_needed: false },
     'GET /v1/currencies': currencies,
     'POST /v1/auth/sign-in': { token: 'new-token', device_token: null },
     'GET /v1/me': me(account),
-    'GET /v1/books': [],
+    'GET /v1/books': books,
   })
   if (signedIn) localStorage.setItem('waterflow.session', 'token')
   else localStorage.removeItem('waterflow.session')
@@ -93,5 +93,30 @@ describe('the sign-in language and the account language (waterflow#134)', () => 
     localStorage.removeItem('waterflow.session')
     act(() => { window.dispatchEvent(new StorageEvent('storage', { key: 'waterflow.session', newValue: null })) })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Đăng nhập' })).toBeInTheDocument())
+  })
+})
+
+describe('the settings pages', () => {
+  afterEach(() => localStorage.clear())
+  const book = { id: 'b1', name: 'Household', base_currency: 'VND', timezone: 'Asia/Ho_Chi_Minh', role: 'owner', version: 1, archived_at: null }
+
+  it.each([
+    ['/books/b1/profile', '/books/b1/settings/you/profile'],
+    ['/books/b1/ai-apps', '/books/b1/settings/you/ai-apps'],
+    ['/books/b1/admin', '/books/b1/settings/server/general'],
+    ['/books/b1/admin?tab=usage', '/books/b1/settings/server/usage'],
+    ['/settings/you/security', '/books/b1/settings/you/security'],
+  ])('sends %s to %s', async (from, to) => {
+    await open(from, 'en', { signedIn: true, books: [book] })
+    await waitFor(() => expect(window.location.pathname).toBe(to))
+  })
+
+  it('are reachable with no book', async () => {
+    await open('/', 'en', { signedIn: true })
+    await userEvent.click(await screen.findByRole('link', { name: 'Settings' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Security' }))
+    expect(window.location.pathname).toBe('/settings/you/security')
+    expect(await screen.findByRole('button', { name: 'Change password' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Create a book' })).toHaveAttribute('href', '/books/new')
   })
 })

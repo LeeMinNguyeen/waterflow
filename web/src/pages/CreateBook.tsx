@@ -1,5 +1,8 @@
+import LogoutIcon from '@mui/icons-material/Logout'
+import SettingsIcon from '@mui/icons-material/SettingsOutlined'
 import Alert from '@mui/material/Alert'
 import Button from '@mui/material/Button'
+import Divider from '@mui/material/Divider'
 import Checkbox from '@mui/material/Checkbox'
 import FormControlLabel from '@mui/material/FormControlLabel'
 import Stack from '@mui/material/Stack'
@@ -8,7 +11,7 @@ import Typography from '@mui/material/Typography'
 import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLocation, useNavigate } from 'react-router'
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router'
 import { BookInvites } from '../components/BookInvites'
 import { Centered } from '../components/Centered'
 import { CurrencyPicker } from '../components/CurrencyPicker'
@@ -90,9 +93,15 @@ export function CreateBook() {
             {t('common.cancel')}
           </Button>
         ) : (
-          <Button size="large" onClick={() => signOut()}>
-            {t('auth.signOut')}
-          </Button>
+          <>
+            <Divider />
+            <Button component={RouterLink} to="/settings" color="inherit" startIcon={<SettingsIcon />} sx={{ justifyContent: 'flex-start' }}>
+              {t('settings.title')}
+            </Button>
+            <Button color="inherit" startIcon={<LogoutIcon />} onClick={() => signOut()} sx={{ justifyContent: 'flex-start' }}>
+              {t('auth.signOut')}
+            </Button>
+          </>
         )}
       </Stack>
     </Centered>

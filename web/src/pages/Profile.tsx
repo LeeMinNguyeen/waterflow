@@ -18,15 +18,13 @@ import { useColorScheme } from '@mui/material/styles'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link as RouterLink, useParams } from 'react-router'
-import { useMcp } from '../lib/mcp'
-import { FormSection, PageHeader } from '../components/Page'
+import { FormSection } from '../components/Page'
 import { useErrorText } from '../components/errors'
 import { LanguagePicker } from '../components/LanguagePicker'
 import { TimezonePicker } from '../components/TimezonePicker'
 import { applyAccountLanguage, currentLanguage, type Language } from '../i18n'
 import { api, download, send, type DeviceSession, type Me, type Profile as ProfileT } from '../lib/api'
-import { keys, useInstance, useMe } from '../lib/queries'
+import { keys, useInstance } from '../lib/queries'
 
 const IDLE_CHOICES = [0, 5, 10, 15, 30, 60] // minutes; 0: never (30 days unused)
 import { newAccountBody } from '../auth/forms'
@@ -36,38 +34,8 @@ import { DialogFooter } from '../components/DialogFooter'
 import { copyText } from '../lib/clipboard'
 import { useToast } from '../lib/toast'
 
-export function Profile() {
-  const { t } = useTranslation()
-  const me = useMe()
-  if (!me.data) return null
-  return (
-    <Stack spacing={2} sx={{ maxWidth: 720 }}>
-      <PageHeader title={t('profile.title')} />
-      <ProfileForm profile={me.data.profile} />
-      <Appearance />
-      <Security />
-      <Devices profile={me.data.profile} />
-      <AiAppsLink />
-      <PrivacyOnServer />
-      <YourData profile={me.data.profile} />
-    </Stack>
-  )
-}
-
-function AiAppsLink() {
-  const { t } = useTranslation()
-  const { bookId } = useParams()
-  if (!useMcp().data?.on) return null
-  return (
-    <FormSection title={t('mcp.title')}>
-      <Typography variant="body2" color="textSecondary">{t('mcp.intro')}</Typography>
-      <Button component={RouterLink} to={`/books/${bookId}/ai-apps`} variant="outlined" sx={{ alignSelf: 'start' }}>{t('mcp.title')}</Button>
-    </FormSection>
-  )
-}
-
 // For this browser only, so it applies at once rather than on Save.
-function Appearance() {
+export function Appearance() {
   const { t } = useTranslation()
   const { mode, setMode } = useColorScheme()
   return (
@@ -82,7 +50,7 @@ function Appearance() {
   )
 }
 
-function ProfileForm({ profile }: { profile: ProfileT }) {
+export function ProfileForm({ profile }: { profile: ProfileT }) {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const qc = useQueryClient()
@@ -129,7 +97,7 @@ function ProfileForm({ profile }: { profile: ProfileT }) {
 type TwoFactorState = { enabled: boolean; recovery_codes_left: number }
 type Enrolment = { secret: string; uri: string; qr: string }
 
-function Security() {
+export function Security() {
   const { t } = useTranslation()
   const toast = useToast()
   const errorText = useErrorText()
@@ -277,7 +245,7 @@ function Security() {
 }
 
 // Signed-in devices, and the user's own sign-out after inactivity for every device, saved as soon as it's picked.
-function Devices({ profile }: { profile: ProfileT }) {
+export function Devices({ profile }: { profile: ProfileT }) {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const qc = useQueryClient()
@@ -347,7 +315,7 @@ function Devices({ profile }: { profile: ProfileT }) {
   )
 }
 
-function PrivacyOnServer() {
+export function PrivacyOnServer() {
   const { t } = useTranslation()
   const instance = useInstance()
   if (!instance.data) return null
@@ -358,7 +326,7 @@ function PrivacyOnServer() {
   )
 }
 
-function YourData({ profile }: { profile: ProfileT }) {
+export function YourData({ profile }: { profile: ProfileT }) {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const qc = useQueryClient()
