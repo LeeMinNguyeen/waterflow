@@ -30,6 +30,12 @@ def _same(name: str) -> str:
     return unicodedata.normalize("NFC", name).casefold()
 
 
+def _bare(name: str) -> str:
+    """Also without accents, so "an ngoai" is "Ăn ngoài"."""
+    letters = unicodedata.normalize("NFD", _same(name).replace("đ", "d"))
+    return "".join(c for c in letters if not unicodedata.combining(c))
+
+
 Words = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100), AfterValidator(_plain)]
 Longer = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500), AfterValidator(_plain)]
 Amount = Annotated[str, Field(pattern=r"^[0-9]{1,16}(\.[0-9]{1,4})?$",
@@ -55,7 +61,6 @@ class Arguments(BaseModel):
 class Book:
     def __init__(self, db: Session, book_id: UUID):
         self.db, self.id = db, book_id
-        self.notes: list[str] = []
         row = db.execute(text("select base_currency, (now() at time zone timezone)::date from books where id = :b"),
                          {"b": book_id}).first()
         self.currency, self.today = row
@@ -87,11 +92,32 @@ class Book:
         usual = [r for r in rows if r.kind in ("cash", "checking", "savings", "credit_card")] if paid_with else []
         return _one(rows, name, "account", usual)
 
-    def category(self, name: str, kind: str):
-        rows = self.rows("select c.id, case when p.id is null then c.name else p.name || ' > ' || c.name end as name,"
+    def categories(self, kind: str) -> list:
+        return self.rows("select c.id, case when p.id is null then c.name else p.name || ' > ' || c.name end as name,"
                          " c.name as short from categories c left join categories p on p.id = c.parent_id"
                          " where c.book_id = :b and c.kind = :k and c.archived_at is null order by 2", k=kind)
-        return _one(rows, name, f"{kind} category")
+
+    def category(self, name: str, kind: str):
+        return _one(self.categories(kind), name, f"{kind} category")
+
+    def category_like(self, name: str, kind: str):
+        """The one category a new one of this name would double, or None."""
+        rows = self.categories(kind)
+        for same in (_same, _bare):
+            found = [r for r in rows if same(name) in (same(r.name), same(r.short))]
+            if found:
+                if len(found) > 1:
+                    raise Refused(f"several categories match {name!r}; say which: {', '.join(r.name for r in found)}")
+                return found[0]
+        return None
+
+    def new_category_id(self, name: str, kind: str, parent_id: UUID | None) -> str:
+        """The same for every draft of one new category, so saving them all makes it once."""
+        key = f"category:{self.id}:{kind}:{parent_id}:{_same(name)}"
+        made, n = uuid.uuid5(PEOPLE, key), 0
+        while self.rows("select 1 from categories where book_id = :b and id = :i", i=made):
+            made, n = uuid.uuid5(PEOPLE, f"{key}\x00{n}"), n + 1
+        return str(made)
 
     def person(self, name: str):
         rows = self.rows("select c.id, c.name, a.currency from contacts c join accounts a on a.id = c.id"

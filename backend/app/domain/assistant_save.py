@@ -9,12 +9,13 @@ from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.api.routes.v1 import accounts, contacts, transactions
+from app.api.routes.v1 import accounts, categories, contacts, transactions
 from app.core.db import request_session
 
 CREATE = {"transaction": (transactions.CreateTxn, transactions.create),
           "account": (accounts.CreateAccount, accounts.create_account),
-          "contact": (contacts.CreateContact, contacts.create_contact)}
+          "contact": (contacts.CreateContact, contacts.create_contact),
+          "category": (categories.CreateCategory, categories.create_category)}
 UPDATE = {"transaction": (transactions.UpdateTxn, transactions.update),
           "account": (accounts.UpdateAccount, accounts.update_account),
           "contact": (contacts.UpdateContact, contacts.update_contact)}

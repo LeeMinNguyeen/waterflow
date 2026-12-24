@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { currentLanguage } from '../i18n'
 import type { McpChange } from './api'
@@ -26,12 +27,16 @@ export function useDraftValue() {
 export type Shows = Record<string, string | undefined>
 
 // What a waiting change is about. A loan's new person and a new account's opening balance are told by the other step.
+export function newCategory(t: TFunction, { name, under }: Shows) {
+  return t(under ? 'assistant.newCategoryUnder' : 'assistant.newCategory', { name, under })
+}
+
 export function readChange(change: McpChange) {
   const steps = change.steps.map((s, i) => {
     const edit = 'now' in s && s.now ? s : null
     return { now: (edit ? edit.now : s) as Shows, was: (edit?.was ?? null) as Shows | null, record: change.records[i] }
   })
-  const main = steps.find((s) => s.now.lending) ?? steps[0]
+  const main = steps.find((s) => s.now.lending) ?? steps.find((s) => s.record.type !== 'category') ?? steps[0]
   const { was, record } = main
   // The day a new account's balance is dated, which only its own step has.
   const opened = record.type === 'account' && !was ? steps[1]?.now.date : undefined
@@ -39,5 +44,6 @@ export function readChange(change: McpChange) {
   const person = steps.find((s) => s !== main && s.record.type === 'contact')?.now.name
   const title = now.lending ? `waiting.lending.${now.lending}`
     : `waiting.${was ? 'edit' : 'new'}.${record.type === 'transaction' ? (was ?? now).type : record.type}`
-  return { now, was, record, person, title }
+  const category = steps.find((s) => s.record.type === 'category')?.now
+  return { now, was, record, person, category, title }
 }

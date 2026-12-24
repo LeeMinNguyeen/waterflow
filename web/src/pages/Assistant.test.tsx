@@ -84,6 +84,18 @@ describe('Assistant', () => {
     await waitFor(() => expect(api.writes().map((c) => c.path)).toEqual([`${base}/chats/c1/drafts/d1/save`]))
   })
 
+  it('shows a new category on the card of its record', async () => {
+    const two = draft({
+      steps: [{ name: 'Pets', under: 'Personal', kind: 'expense' }, { ...lunch, category: 'Personal > Pets' }],
+      records: [{ type: 'category', id: 'k1', gone: false }, { type: 'transaction', id: 't1', gone: false }],
+    })
+    fakeApi(routes({ [`GET ${base}/chats/c1`]: reply([two]) }))
+    await renderApp(<Assistant book={book} />, { route: '/?chat=c1' })
+    const card = await screen.findByRole('group', { name: 'Expense 45,000 VND' })
+    expect(within(card).getByText('New category: Pets, under Personal')).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'Save' })).toBeInTheDocument()
+  })
+
   it("writes a draft's amounts and dates the reader's way", async () => {
     fakeApi(routes({ [`GET ${base}/chats/c1`]: reply([draft({ steps: [{ ...lunch, amount: '1,234,000.50 USD' }] })]) }))
     await renderApp(<Assistant book={book} />, { route: '/?chat=c1', lang: 'vi' })

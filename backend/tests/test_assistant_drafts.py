@@ -5,7 +5,7 @@ import pytest
 from api_helpers import auth, new_book_with_accounts, signed_up
 from sqlalchemy import text
 
-PATHS = {"transaction": "transactions", "account": "accounts", "contact": "contacts"}
+PATHS = {"transaction": "transactions", "account": "accounts", "contact": "contacts", "category": "categories"}
 
 
 @pytest.fixture(scope="module")
@@ -85,9 +85,38 @@ def test_a_wrong_request_drafts_nothing(book, tool, arguments, says):
     assert steps == [] and says in answer["error"]
 
 
-def test_an_unknown_category_drafts_without_one_and_says_so(book):
+def test_an_unknown_category_is_refused_with_the_list_and_how_to_make_one(book):
     answer, steps = draft(*book, "draft_transaction", type="income", amount="5", account="Cash", category="Food")
-    assert "category" not in steps[0]["body"] and "say which" not in answer["note"][0]
+    assert steps == [] and "Salary" in answer["error"] and "new_category" in answer["error"]
+
+
+def test_a_new_category_is_drafted_with_its_record_and_saved_once(client, book):
+    u, bid = book
+    vet = {"type": "expense", "amount": "5", "account": "Cash", "new_category": "Thú cưng",
+           "new_category_under": "food", "payee": "Vet"}
+    answer, steps = draft(u, bid, "draft_transaction", **vet)
+    assert [s["create"] for s in steps] == ["category", "transaction"]
+    assert steps[0]["shows"] == {"name": "Thú cưng", "under": "Food", "kind": "expense"}
+    assert steps[1]["shows"]["category"] == "Food > Thú cưng"
+    assert steps[1]["body"]["category_id"] == steps[0]["body"]["id"]
+    _, twin = draft(u, bid, "draft_transaction", **(vet | {"payee": "Vet again"}))
+    assert twin[0]["body"]["id"] == steps[0]["body"]["id"]
+    save(client, u, bid, steps + twin)
+    names = [c["name"] for c in client.get(f"/v1/books/{bid}/categories", headers=auth(u)).json()]
+    assert names.count("Thú cưng") == 1
+
+    for same in ("THÚ CƯNG", "thu cung"):
+        _, again = draft(u, bid, "draft_transaction", **(vet | {"new_category": same, "new_category_under": None}))
+        assert [s["create"] for s in again] == ["transaction"] and again[0]["body"]["category_id"] == steps[0]["body"]["id"]
+
+
+@pytest.mark.parametrize("arguments, says", [
+    ({"new_category": "Pets", "new_category_under": "Nowhere"}, "there is no expense category"),
+    ({"new_category": "Pets", "category": "Food"}, "not both"),
+])
+def test_a_new_category_that_makes_no_sense_is_refused(book, arguments, says):
+    answer, steps = draft(*book, "draft_transaction", type="expense", amount="5", account="Cash", **arguments)
+    assert steps == [] and says in answer["error"]
 
 
 def test_a_blank_new_value_still_clears_in_an_edit():

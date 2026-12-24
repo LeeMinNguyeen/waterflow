@@ -34,7 +34,11 @@ class Transaction(Arguments):
     type: Literal["expense", "income", "refund"]
     amount: Amount
     account: Words = Field(description="The account it was paid from (income: paid into), named as the user wrote it")
-    category: Words | None = Field(None, description="Leave out unless the user named a category or a tool showed it")
+    category: Words | None = Field(None, description="The category that fits what was bought; if there is none so"
+                                                    " called you get the list. Leave out if the user didn't say what")
+    new_category: Words | None = Field(None, description="Only when no category in the list fits: a short name for a"
+                                                        " new one, in the user's language")
+    new_category_under: Words | None = Field(None, description="With new_category: the existing category it goes under")
     payee: Longer | None = Field(None, description="Who was paid, or who paid")
     note: Longer | None = None
     date: Day | None = Field(None, description="YYYY-MM-DD. Leave out for today")
@@ -73,23 +77,40 @@ class Person(Arguments):
     currency: CurrencyCode | None = None
 
 
+def _category(book: Book, a: Transaction) -> tuple[list[dict], str | None, str | None]:
+    """The step that creates the category if it is a new one, then the category's id and name."""
+    kind = "income" if a.type == "income" else "expense"
+    if a.category and a.new_category:
+        raise Refused("give category or new_category, not both")
+    if a.category:
+        try:
+            found = book.category(a.category, kind)
+        except Refused as e:
+            raise Refused(f"{e}. Call draft_transaction again with the one that fits, or with new_category"
+                          " if none does") from None
+        return [], str(found.id), found.name
+    if not a.new_category:
+        return [], None, None
+    if found := book.category_like(a.new_category, kind):
+        return [], str(found.id), found.name
+    under = a.new_category_under and book.category(a.new_category_under, kind)
+    made = book.new_category_id(a.new_category, kind, under and under.id)
+    body = {"id": made, "name": a.new_category, "kind": kind, "parent_id": under and str(under.id)}
+    shows = {"name": a.new_category, "under": under and under.name, "kind": kind}
+    return [draft("category", body, shows)], made, f"{under.name} > {a.new_category}" if under else a.new_category
+
+
 def transaction(book: Book, a: Transaction) -> list[dict]:
     account = book.account(a.account, paid_with=True)
     amount = book.minor(a.amount, account.currency)
-    category = None
-    if a.category:
-        try:
-            category = book.category(a.category, "income" if a.type == "income" else "expense")
-        except Refused:
-            book.notes.append(f"Drafted without a category, as none is called {a.category!r}. Don't draft it again."
-                              " Tell the user, who can pick one on the record once it is saved.")
+    steps, category_id, category_name = _category(book, a)
     on = (a.date or book.today).isoformat()
     note = a.note
-    body = {"id": str(uuid.uuid4()), "type": a.type, "occurred_on": on, "category_id": category and str(category.id),
+    body = {"id": str(uuid.uuid4()), "type": a.type, "occurred_on": on, "category_id": category_id,
             "payee": a.payee, "note": note,
             "entries": [entry(account.id, -amount if a.type == "expense" else amount)]}
-    return [draft("transaction", body, {"type": a.type, "date": on, "amount": book.money(amount, account.currency),
-                                         "account": account.name, "category": category and category.name, "payee": a.payee,
+    return [*steps, draft("transaction", body, {"type": a.type, "date": on, "amount": book.money(amount, account.currency),
+                                         "account": account.name, "category": category_name, "payee": a.payee,
                                          "note": note})]
 
 
@@ -222,5 +243,4 @@ def run(user_id: UUID, book_id: UUID, name: str, arguments: str) -> tuple[str, l
         log.exception("the %s tool failed", name)
         return refused("the query failed")
     drafted = [d["shows"] | {"new" if "create" in d else "edit": d.get("create") or d["update"]} for d in steps]
-    return json.dumps({"saved": False, "drafted": drafted} | ({"note": book.notes} if book.notes else {}),
-                      ensure_ascii=False), steps
+    return json.dumps({"saved": False, "drafted": drafted}, ensure_ascii=False), steps
