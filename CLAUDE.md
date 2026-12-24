@@ -107,6 +107,9 @@ another, never stacked.
 2. UI design, drawn and approved by the project owner before a screen is coded.
 3. Implementation.
 
+Every new feature is also assessed for whether the AI (the Assistant and MCP) should be able to use it. When it needs a
+tool for that, file an issue for the tool.
+
 ## How code is written
 
 Efficiency comes before readability: less code, fewer steps and faster code, with fewer comments and helpers that

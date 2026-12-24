@@ -22,6 +22,7 @@ from app.api.routes.v1.books import get_book
 from app.core.db import user_session
 from app.domain import assistant_edits
 from app.domain.assistant_book import Amount, Arguments, Book, Day, Longer, Refused, Words, draft, entry
+from app.domain.assistant_tools import compact
 
 log = logging.getLogger(__name__)
 
@@ -32,9 +33,8 @@ LIABILITIES = ("credit_card", "loan", "other_liability")
 class Transaction(Arguments):
     type: Literal["expense", "income", "refund"]
     amount: Amount
-    account: Words = Field(description="The name of the account it was paid from; for income, paid into")
-    category: Words | None = Field(None, description="'Parent > Child', or a name alone. Only one the user named or a"
-                                              " tool showed, else leave out")
+    account: Words = Field(description="The account it was paid from (income: paid into), named as the user wrote it")
+    category: Words | None = Field(None, description="Leave out unless the user named a category or a tool showed it")
     payee: Longer | None = Field(None, description="Who was paid, or who paid")
     note: Longer | None = None
     date: Day | None = Field(None, description="YYYY-MM-DD. Leave out for today")
@@ -74,9 +74,15 @@ class Person(Arguments):
 
 
 def transaction(book: Book, a: Transaction) -> list[dict]:
-    account = book.account(a.account)
+    account = book.account(a.account, paid_with=True)
     amount = book.minor(a.amount, account.currency)
-    category = a.category and book.category(a.category, "income" if a.type == "income" else "expense")
+    category = None
+    if a.category:
+        try:
+            category = book.category(a.category, "income" if a.type == "income" else "expense")
+        except Refused:
+            book.notes.append(f"Drafted without a category, as none is called {a.category!r}. Don't draft it again."
+                              " Tell the user, who can pick one on the record once it is saved.")
     on = (a.date or book.today).isoformat()
     note = a.note
     body = {"id": str(uuid.uuid4()), "type": a.type, "occurred_on": on, "category_id": category and str(category.id),
@@ -182,8 +188,7 @@ def definitions() -> list[dict]:
     """The tools as an OpenAI-compatible request names them."""
     out = []
     for name, (arguments, _, description) in TOOLS.items():
-        schema = arguments.model_json_schema()
-        schema.pop("title", None)
+        schema = compact(arguments.model_json_schema())
         out.append({"type": "function", "function": {"name": name, "description": description, "parameters": schema}})
     return out
 
@@ -207,7 +212,8 @@ def run(user_id: UUID, book_id: UUID, name: str, arguments: str) -> tuple[str, l
             db.execute(text(f"set local statement_timeout = '{TIME_LIMIT}'"))
             if get_book(db, book_id).role == "viewer":
                 return refused("this user can only read this book")
-            steps = tool(Book(db, book_id), given)
+            book = Book(db, book_id)
+            steps = tool(book, given)
     except HTTPException:
         return refused("this book can't be read")
     except Refused as e:
@@ -215,6 +221,6 @@ def run(user_id: UUID, book_id: UUID, name: str, arguments: str) -> tuple[str, l
     except DBAPIError:
         log.exception("the %s tool failed", name)
         return refused("the query failed")
-    return json.dumps({"saved": False, "drafted": [d["shows"] | {"new" if "create" in d else "edit": d.get("create") or d["update"]}
-                                                for d in steps]},
+    drafted = [d["shows"] | {"new" if "create" in d else "edit": d.get("create") or d["update"]} for d in steps]
+    return json.dumps({"saved": False, "drafted": drafted} | ({"note": book.notes} if book.notes else {}),
                       ensure_ascii=False), steps

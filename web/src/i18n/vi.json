@@ -958,7 +958,9 @@
       "accounts": "Tài khoản",
       "budgets": "Ngân sách",
       "upcoming": "Sắp tới",
-      "people": "Mọi người"
+      "people": "Mọi người",
+      "loans": "Khoản vay và thẻ",
+      "card_installments": "Trả góp thẻ"
     },
     "kept": "{{name}} còn giao dịch khác nên được giữ lại.",
     "offTitle": "Trợ lý đang tắt trong {{book}}",

@@ -54,6 +54,42 @@ def test_an_empty_period_before_is_not_compared(client, made):
     assert got["period_before"]["records"].startswith("none") and "change_in_spending" not in got
 
 
+def test_a_blank_argument_is_left_out(client, made):
+    u, bid = made
+    blank = run(u, bid, "transactions", account="", search="", category="", **{"from": "", "to": ""})
+    assert blank["matching"] == run(u, bid, "transactions")["matching"] > 0
+
+
+def test_who_owes_whom_is_named_from_the_users_side(client, made):
+    u, bid = made
+    person, bank = str(uuid.uuid4()), client.get(f"/v1/books/{bid}/accounts", headers=auth(u)).json()[0]["id"]
+    client.post(f"/v1/books/{bid}/contacts", headers=auth(u), json={"id": person, "name": "Minh"})
+    client.post(f"/v1/books/{bid}/transactions", headers=auth(u), json={
+        "id": str(uuid.uuid4()), "type": "transfer", "occurred_on": date.today().isoformat(),
+        "entries": [{"account_id": bank, "amount": -500}, {"account_id": person, "amount": 500}]})
+    got = run(u, bid, "people")
+    assert got["people_who_owe_the_user"] == [{"name": "Minh", "amount": "500 VND"}]
+    assert got["people_the_user_owes"] == []
+
+
+def test_search_reads_category_names_and_an_empty_one_lists_them(client, made):
+    u, bid = made
+    assert run(u, bid, "transactions", search="cafe")["matching"] == 1
+    nothing = run(u, bid, "transactions", search="bonus")
+    assert nothing["matching"] == 0 and nothing["not_proof_there_is_none"]["the_words_may_differ_try_a_category"]
+
+
+def test_compacting_keeps_every_description():
+    from app.domain import assistant_drafts, assistant_tools
+    for tools, sent in ((assistant_tools.TOOLS, assistant_tools.definitions()),
+                        (assistant_drafts.TOOLS, assistant_drafts.definitions())):
+        for (kind, _, _), definition in zip(tools.values(), sent):
+            properties = definition["function"]["parameters"]["properties"]
+            for name, field in kind.model_json_schema(by_alias=True)["properties"].items():
+                for part in (field, *field.get("anyOf", [])):
+                    assert part.get("description", "").rstrip(".") in properties[name].get("description", "")
+
+
 def test_the_period_before():
     from app.domain.assistant_tools import _previous
     assert _previous(date(2026, 3, 1), date(2026, 3, 31)) == (date(2026, 2, 1), date(2026, 2, 28))
@@ -64,7 +100,7 @@ def test_the_period_before():
 def test_spending_and_transactions_are_added_up_by_the_database(made):
     u, bid = made
     by_category = run(u, bid, "spending", by="category", **month())
-    assert by_category["total_spent"] == "75,000 VND"
+    assert by_category["total_spent_in_all_groups"] == "75,000 VND"
     assert [(g["category"], g["spent"]) for g in by_category["groups"]] == [("Food > Cafe", "45,000 VND"), ("Food", "30,000 VND")]
     [payee] = run(u, bid, "spending", by="payee", **month())["groups"]
     assert (payee["spent"], payee["transactions"]) == ("75,000 VND", 2)

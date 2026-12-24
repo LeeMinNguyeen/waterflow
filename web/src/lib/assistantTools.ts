@@ -10,7 +10,7 @@ function period(from: unknown, to: unknown, lang: string) {
   return month ? format.format(a) : format.formatRange(a, b)
 }
 
-const READS = ['totals', 'monthly', 'spending', 'transactions', 'accounts', 'budgets', 'upcoming', 'people']
+const READS = ['totals', 'monthly', 'spending', 'transactions', 'accounts', 'budgets', 'upcoming', 'people', 'loans', 'card_installments']
 
 /** What an answer read, as one line a tool; null for a tool that only prepares a draft. */
 export function readLabel({ name, arguments: args }: AssistantTool, t: TFunction, lang: string): string | null {
