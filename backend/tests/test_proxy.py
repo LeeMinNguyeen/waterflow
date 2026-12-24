@@ -32,9 +32,7 @@ def test_anyone_else_is_who_they_connect_as():
     assert seen("8.8.8.8", "1.2.3.4") == ("8.8.8.8", "https")
 
 
-def test_cloud_run_is_unchanged_and_shows_a_probe(monkeypatch, capsys):
+def test_cloud_run_gives_the_last_entry_whatever_it_connects_from(monkeypatch):
     monkeypatch.setenv("K_SERVICE", "waterflow")
-    assert seen("169.254.1.1", "1.2.3.4, 198.51.100.7")[0] == "1.2.3.4"
-    assert capsys.readouterr().out == ""
-    seen("169.254.1.1", "203.0.113.178, 198.51.100.7")
-    assert "198.51.100.7" in capsys.readouterr().out
+    for peer in ("169.254.1.1", "8.8.8.8"):
+        assert seen(peer, "1.2.3.4, 198.51.100.7")[0] == "198.51.100.7"
