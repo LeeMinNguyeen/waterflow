@@ -571,3 +571,29 @@ def test_a_renamed_chat_keeps_its_title(book, fake):
 def test_a_models_title_is_cleaned_or_dropped(reply, title):
     from app.domain.assistant_chat import _title
     assert _title(reply) == title
+
+
+def test_a_question_the_provider_fails_before_answering_is_not_counted_ten_times_a_day(book, database):
+    book.client.patch("/v1/admin/ai/server", headers=auth(book.user), json={"monthly_limit": 100})
+    used = lambda: book.get("/assistant").json()["questions_used"]
+    Fake.script = [503] * 11
+    for n in range(10):
+        assert book.ask()[1][-1]["type"] == "error" and used() == 0, n
+    assert book.ask()[1][-1]["type"] == "error" and used() == 1          # the eleventh counts
+    with database.connect() as c:
+        c.execute(text("update ai_usage set failed_on = failed_on - 1 where user_id = :u"), {"u": book.user})
+    Fake.script = [503]
+    assert book.ask()[1][-1]["type"] == "error" and used() == 1          # a new day
+    book.client.put("/v1/ai/key", headers=auth(book.user),
+                    json={"provider_id": book.provider, "key": "sk-own", "confirmed": True})
+    book.client.put("/v1/ai/choice", headers=auth(book.user),
+                    json={"provider_id": book.provider, "model": "m1", "own_key": True})
+    Fake.script = [503]
+    assert book.ask(chat=str(uuid.uuid4()))[1][-1]["type"] == "error" and Fake.seen[-1][0] == "Bearer sk-own"
+    assert used() == 1                                                   # an own key gives nothing back
+
+
+def test_a_question_that_fails_part_way_is_still_counted(book):
+    Fake.script = [say("Some of it") + [{"error": {"message": "broke"}}]]
+    assert book.ask()[1][-1]["type"] == "error"
+    assert book.get("/assistant").json()["questions_used"] == 1
