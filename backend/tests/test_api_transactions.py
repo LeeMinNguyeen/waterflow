@@ -670,3 +670,39 @@ def test_a_restore_is_refused_when_an_older_deletion_is_numbered_higher(client, 
         c.execute(text("update transaction_history set version = 1 where transaction_id = :t and version = :v"
                        " and action = 'deleted'"), {"t": tid, "v": again})
     assert client.post(f"{base}/{tid}/restore", headers=auth(u)).status_code == 404
+
+
+def test_a_restored_purchase_keeps_its_plan(client):
+    u = signed_up(client)
+
+    def card_purchase():
+        bid, _ = new_book_with_accounts(client, u)
+        card, buy = str(uuid.uuid4()), str(uuid.uuid4())
+        client.post(f"/v1/books/{bid}/accounts", headers=auth(u), json={"id": card, "name": "Visa", "kind": "credit_card",
+                                                                       "opened_on": "2026-08-01", "statement_day": 20,
+                                                                       "payment_due_day": 5})
+        client.post(f"/v1/books/{bid}/transactions", headers=auth(u), json={
+            "id": buy, "type": "expense", "occurred_on": "2026-10-01", "entries": [{"account_id": card, "amount": -3_000_000}]})
+        return bid, buy
+
+    def plan(bid, pid, buy):
+        r = client.post(f"/v1/books/{bid}/installments", headers=auth(u), json={"id": pid, "transaction_id": buy, "months": 3,
+                                                                              "converted_on": "2026-10-01", "fee": 90_000})
+        assert r.status_code == 201, r.text
+
+    (bid, buy), (other, theirs), pid = card_purchase(), card_purchase(), str(uuid.uuid4())
+    def fees():
+        card = client.get(f"/v1/books/{bid}/installments", headers=auth(u)).json()[0]["account_id"]
+        return client.get(f"/v1/books/{bid}/accounts/{card}/bill", headers=auth(u)).json()["fees"]
+
+    plan(bid, pid, buy)
+    fee = fees()[0]
+    card = client.get(f"/v1/books/{bid}/installments", headers=auth(u)).json()[0]["account_id"]
+    assert client.post(f"/v1/books/{bid}/transactions", headers=auth(u), json={"id": fee["transaction_id"], "type": "expense",
+        "occurred_on": "2026-10-20", "entries": [{"account_id": card, "amount": -fee["amount"]}]}).status_code == 201
+    client.delete(f"/v1/books/{bid}/transactions/{buy}?version=1", headers=auth(u))
+    plan(other, pid, theirs)
+    assert client.post(f"/v1/books/{bid}/transactions/{buy}/restore", headers=auth(u)).status_code == 200
+    back = client.get(f"/v1/books/{bid}/installments", headers=auth(u)).json()
+    assert [(p["transaction_id"], p["months"]) for p in back] == [(buy, 3)]
+    assert fees() == []
