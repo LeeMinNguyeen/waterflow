@@ -54,7 +54,7 @@ class Period(Arguments):
 
 
 class Spending(Period):
-    by: Literal["category", "payee"] = Field(description="What each group is")
+    by: Literal["category", "payee"] = Field(description="'category', or 'payee' when asked about shops or people paid")
 
 
 class Transactions(Arguments):
@@ -411,8 +411,10 @@ def card_installments(db: Session, book_id: UUID, money: Money, a: Nothing) -> d
 def people(db: Session, book_id: UUID, money: Money, a: Nothing) -> dict:
     rows = _rows(db, "select name, currency, owed_to_you, you_owe from contact_balances"
                      " where book_id = :b and (owed_to_you <> 0 or you_owe <> 0) order by name, currency", b=book_id)
-    return {"people": [{"name": r["name"], "owes_you": money(r["owed_to_you"], r["currency"]),
-                        "you_owe": money(r["you_owe"], r["currency"])} for r in rows]}
+    def owing(side: str) -> list[dict]:
+        return [{"name": r["name"], "amount": money(r[side], r["currency"])} for r in rows if r[side]]
+
+    return {"people_who_owe_the_user": owing("owed_to_you"), "people_the_user_owes": owing("you_owe")}
 
 
 TOOLS = {
@@ -435,7 +437,7 @@ TOOLS = {
                  "The balance now of each open account, and net worth. For 'how much money is in' an account or in all."),
     "budgets": (Nothing, budgets, "The budgets of the current period: limit, spent and remaining."),
     "upcoming": (Upcoming, upcoming, "Payments due from today on, and the repeating ones. For 'what do I have to pay'."),
-    "people": (Nothing, people, "Who owes the user money (owes_you) and whom the user owes (you_owe), now."),
+    "people": (Nothing, people, "Who owes the user money, and whom the user owes, now."),
     "loans": (Nothing, loans, "Loans, money lent and credit cards now: balance owed, yearly interest rate, monthly"
                               " installment and payment days."),
     "card_installments": (Nothing, card_installments,

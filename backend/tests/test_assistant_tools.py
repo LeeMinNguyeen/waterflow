@@ -67,8 +67,9 @@ def test_who_owes_whom_is_named_from_the_users_side(client, made):
     client.post(f"/v1/books/{bid}/transactions", headers=auth(u), json={
         "id": str(uuid.uuid4()), "type": "transfer", "occurred_on": date.today().isoformat(),
         "entries": [{"account_id": bank, "amount": -500}, {"account_id": person, "amount": 500}]})
-    [minh] = run(u, bid, "people")["people"]
-    assert (minh["owes_you"], minh["you_owe"]) == ("500 VND", "0 VND")
+    got = run(u, bid, "people")
+    assert got["people_who_owe_the_user"] == [{"name": "Minh", "amount": "500 VND"}]
+    assert got["people_the_user_owes"] == []
 
 
 def test_search_reads_category_names_and_an_empty_one_lists_them(client, made):
