@@ -120,6 +120,15 @@ describe("a credit card's bill (waterflow#37)", () => {
       entries: [{ account_id: 'bank', amount: -2_011_432 }, { account_id: 'card', amount: 2_011_432 }] })
   })
 
+  it('dates an installment fee on the statement that asks for it, and the payment today', async () => {
+    const api = server(card, { ...cardBill, fee: 10_000, fees: [{ plan_id: 'p1', transaction_id: 'f1', payee: 'Laptop', amount: 10_000 }] })
+    await panel(card)
+    await userEvent.click(await screen.findByRole('button', { name: 'Pay' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm payment' }))
+    await waitFor(() => expect(posts(api)).toHaveLength(2))
+    expect(posts(api).map((p) => p.occurred_on)).toEqual([cardBill.period_end, todayIn(book.timezone)])
+  })
+
   it('takes part of it, too', async () => {
     const api = server(card, cardBill)
     await panel(card)
