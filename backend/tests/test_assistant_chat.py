@@ -433,6 +433,10 @@ def test_auto_save_is_off_until_allowed_and_never_covers_edits(book):
     _, events = book.ask()
     assert next(e for e in events if e["type"] == "draft")["saved"] is False
 
+    Fake.script = [call("draft_transaction", **(SPEND | {"category": "Pets", "payee": "Vet"})), say("ok")]
+    _, events = book.ask()
+    assert next(e for e in events if e["type"] == "draft")["saved"] is False
+
     book.put("/assistant/auto-save", {"on": False})
     assert drafted(book, payee="Tra")["saved"] is False
 

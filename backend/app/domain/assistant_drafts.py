@@ -80,8 +80,9 @@ def transaction(book: Book, a: Transaction) -> list[dict]:
     if a.category:
         try:
             category = book.category(a.category, "income" if a.type == "income" else "expense")
-        except Refused as e:
-            book.notes.append(f"drafted without a category, tell the user: {e}")
+        except Refused:
+            book.notes.append(f"Drafted without a category, as none is called {a.category!r}. Don't draft it again."
+                              " Tell the user, who can pick one on the record once it is saved.")
     on = (a.date or book.today).isoformat()
     note = a.note
     body = {"id": str(uuid.uuid4()), "type": a.type, "occurred_on": on, "category_id": category and str(category.id),

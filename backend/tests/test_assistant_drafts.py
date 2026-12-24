@@ -87,7 +87,7 @@ def test_a_wrong_request_drafts_nothing(book, tool, arguments, says):
 
 def test_an_unknown_category_drafts_without_one_and_says_so(book):
     answer, steps = draft(*book, "draft_transaction", type="income", amount="5", account="Cash", category="Food")
-    assert "category" not in steps[0]["body"] and "income category" in answer["note"][0]
+    assert "category" not in steps[0]["body"] and "say which" not in answer["note"][0]
 
 
 def test_a_blank_new_value_still_clears_in_an_edit():

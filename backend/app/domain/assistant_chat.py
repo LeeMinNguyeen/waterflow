@@ -111,8 +111,8 @@ def _draft(turn: Turn, message_id: UUID, name: str, arguments: str, read: bool, 
         db.execute(text("insert into ai_drafts (id, chat_id, message_id, steps) values (:i, :c, :m, cast(:s as jsonb))"),
                    {"i": draft_id, "c": turn.chat_id, "m": message_id, "s": json.dumps(steps, ensure_ascii=False)})
     saved = False
-    # New records only, and no account: it could be closed afterwards, not deleted.
-    if all(s.get("create") not in (None, "account") for s in steps) and _may_auto_save(turn, read):
+    # New records only, and no account: it could be closed afterwards, not deleted. A note means the user has to look.
+    if "note" not in json.loads(result) and all(s.get("create") not in (None, "account") for s in steps) and _may_auto_save(turn, read):
         try:
             assistant_save.save(turn.user_id, turn.book_id, turn.chat_id, draft_id, auto=True)
             saved = True

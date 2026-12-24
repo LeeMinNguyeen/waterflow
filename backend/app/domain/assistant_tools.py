@@ -439,8 +439,8 @@ TOOLS = {
     "loans": (Nothing, loans, "Loans, money lent and credit cards now: balance owed, yearly interest rate, monthly"
                               " installment and payment days."),
     "card_installments": (Nothing, card_installments,
-                          "Purchases on a credit card being paid off monthly: the amount each month, what is left and"
-                          " when it was bought. For 'when will it be paid off'."),
+                          "Purchases on a credit card being paid off monthly: the amount each month, what is left, the"
+                          " number of months and when it was bought."),
 }
 
 
