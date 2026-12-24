@@ -13,9 +13,14 @@ KEPT = "created_at > now() - interval '7 days'"
 TOOLS = assistant_drafts.TOOLS
 
 
-def _content(steps: list[dict]) -> list:
-    """What makes two drafts the same change: a new record's id doesn't, an edited one's and its version do."""
-    return [(s["shows"], s["currencies"], (s["id"], s["body"]) if "update" in s else None) for s in steps]
+def _content(steps: list[dict]) -> str:
+    """What makes two drafts the same change: all of it but the ids made for new records."""
+    content = json.dumps([[s["shows"], s["currencies"], s.get("id"),
+                           s["body"] if "update" in s else {k: v for k, v in s["body"].items() if k != "id"}]
+                          for s in steps], sort_keys=True)
+    for i, step in enumerate(s for s in steps if "create" in s):
+        content = content.replace(step["body"]["id"], f"new {i}")
+    return content
 
 
 def prepare(user_id: UUID, connection_id: UUID, book_id: UUID, name: str, arguments: str) -> tuple[dict, UUID | None]:

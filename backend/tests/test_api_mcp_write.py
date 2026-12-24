@@ -188,3 +188,22 @@ def test_a_member_made_a_viewer_saves_nothing(client, database):
     r = client.post(f"/v1/me/mcp/changes/{change['id']}/save", headers=auth(member))
     assert r.status_code == 404
     assert client.get(f"/v1/books/{book}/contacts", headers=auth(owner)).json() == []
+
+
+def test_the_same_request_for_a_recreated_account_is_a_new_change(client):
+    user, book, token = writing(client)
+    first, _ = call(client, token, "draft_transaction", **LUNCH)
+    [wallet] = [a for a in client.get(f"/v1/books/{book}/accounts", headers=auth(user)).json() if a["name"] == "Wallet"]
+    assert client.patch(f"/v1/books/{book}/accounts/{wallet['id']}", headers=auth(user),
+                        json={"version": wallet["version"], "name": "Old wallet"}).status_code == 200
+    _account(client, user, book, name="Wallet")
+    second, _ = call(client, token, "draft_transaction", **LUNCH)
+    assert second["review_at"] != first["review_at"]
+
+
+def test_a_repeated_request_for_a_new_person_and_loan_adds_nothing(client):
+    user, _, token = writing(client)
+    loan = {"what": "i_lent", "person": "Minh", "amount": "20000", "account": "Wallet"}
+    first, _ = call(client, token, "draft_lending", **loan)
+    again, _ = call(client, token, "draft_lending", **loan)
+    assert again["review_at"] == first["review_at"] and len(waiting(client, user)) == 1
