@@ -36,7 +36,7 @@ def test_monthly_bills(client, database):
 
     from sqlalchemy.orm import Session
 
-    from app.domain.bills import bill_for, fee_transaction_id, interest_transaction_id
+    from app.domain.bills import bill_for, fee_transaction_id, interest_transaction_id, recorded_id
     u = signed_up(client)
     bid, accts = new_book_with_accounts(client, u)
     base = f"/v1/books/{bid}"
@@ -79,18 +79,27 @@ def test_monthly_bills(client, database):
     b = bill(phone, d(2026, 10, 20))
     assert (b.kind, b.due_on, b.amount, b.fee, b.interest, b.paid, b.remaining) == ("loan", d(2026, 11, 15), 1_240_000,
                                                                                    240_000, 0, 0, 1_240_000)
-    assert b.fee_transaction_id == fee_transaction_id(uuid.UUID(phone))
+    assert b.fee_transaction_id == recorded_id(fee_transaction_id(uuid.UUID(phone)), uuid.UUID(bid))
     txn("expense", "2026-10-20", (phone, -240_000), txn_id=b.fee_transaction_id)                # what Pay records
     txn("transfer", "2026-10-20", (accts["Bank"], -1_240_000), (phone, 1_240_000))
     b = bill(phone, d(2026, 10, 20))
     assert (b.amount, b.fee, b.remaining, b.owed_now) == (1_000_000, 0, 0, 11_000_000)     # the fee once; down by 1,000,000
     assert bill(phone, d(2026, 11, 16)).remaining == 1_000_000          # the next month's, without the fee
 
+    # A fee under the bare derived id still counts; deleted, that id is the one offered, so restoring stays refused.
+    tv = account("loan", -12_000_000, "2026-10-01", installment=1_000_000, payment_due_day=15, installment_fee=240_000)
+    bare = fee_transaction_id(uuid.UUID(tv))
+    txn("expense", "2026-10-20", (tv, -240_000), txn_id=bare)
+    assert bill(tv, d(2026, 10, 20)).fee == 0
+    assert client.delete(f"{base}/transactions/{bare}?version=1", headers=auth(u)).status_code == 204
+    b = bill(tv, d(2026, 10, 20))
+    assert (b.fee, b.fee_transaction_id) == (240_000, bare)
+
     # 12 % a year: the month's interest is the part of the installment recorded as an expense.
     car = account("loan", -10_000_000, "2026-10-01", installment=500_000, payment_due_day=15, interest_rate_bp=1_200)
     b = bill(car, d(2026, 10, 20))
     assert (b.amount, b.interest, b.fee, b.remaining) == (500_000, 100_000, 0, 500_000)
-    assert b.interest_transaction_id == interest_transaction_id(uuid.UUID(car), d(2026, 11, 15))
+    assert b.interest_transaction_id == recorded_id(interest_transaction_id(uuid.UUID(car), d(2026, 11, 15)), uuid.UUID(bid))
     txn("expense", "2026-10-20", (car, -100_000), txn_id=b.interest_transaction_id)
     txn("transfer", "2026-10-20", (accts["Bank"], -200_000), (car, 200_000))                  # paid in two parts
     b = bill(car, d(2026, 10, 20))
@@ -433,3 +442,49 @@ def test_monthly_interest_rounds_half_up_in_whole_units():
     assert monthly_interest(60_000, 1) == 1                         # 0.5 rounds up
     assert monthly_interest(10_000_000, 1_200) == 100_000
     assert monthly_interest(9_007_199_254_740_993, 1_200) == 90_071_992_547_410   # exact past 2**53
+
+
+def test_the_overview_reads_all_the_bills_at_once(client):
+    from datetime import date, timedelta
+
+    from sqlalchemy import event
+
+    from app.core import db
+
+    u = signed_up(client)
+    bid = _book(client, u)
+    old = (date.today() - timedelta(days=70)).isoformat()
+    cash = _account(client, u, bid)
+    cards = [_account(client, u, bid, "credit_card", opening_balance=-owed, opened_on=old, **days)
+             for owed, days in ((300_000, {"statement_day": 5, "payment_due_day": 20}),
+                                (500_000, {"statement_day": 25, "payment_due_day": 10}),
+                                (700_000, {}))]
+    loan = _account(client, u, bid, "loan", opening_balance=-2_000_000, opened_on=old, installment=500_000,
+                    payment_due_day=15, installment_fee=1_000, interest_rate_bp=1_200)
+    spent = _expense(client, u, bid, cards[0], 120_000, old)
+    r = client.post(f"/v1/books/{bid}/installments", headers=auth(u), json={
+        "id": str(uuid.uuid4()), "transaction_id": spent["id"], "months": 6, "fee": 600, "fee_split": True})
+    assert r.status_code == 201, r.text
+    paid = client.post(f"/v1/books/{bid}/transactions", headers=auth(u), json={
+        "id": str(uuid.uuid4()), "type": "transfer", "occurred_on": date.today().isoformat(),
+        "entries": [{"account_id": cash, "amount": -1_000}, {"account_id": cards[1], "amount": 1_000}]})
+    assert paid.status_code == 201, paid.text
+
+    statements = []
+
+    def count(*args):
+        statements.append(args[2])
+
+    event.listen(db.engine, "before_cursor_execute", count)
+    try:
+        answer = client.get(f"/v1/books/{bid}/dashboard", headers=auth(u))
+    finally:
+        event.remove(db.engine, "before_cursor_execute", count)
+    assert answer.status_code == 200, answer.text
+    assert len(statements) <= 15, statements
+
+    shown = sorted((i["account_id"], i["due_on"], i["amount"]) for i in answer.json()["upcoming"] if i["kind"] != "recurring")
+    until = (date.today() + timedelta(days=14)).isoformat()
+    assert shown == sorted((a, b["due_on"], b["remaining"]) for a in (*cards, loan)
+                           for b in client.get(f"/v1/books/{bid}/accounts/{a}/bills", headers=auth(u)).json()
+                           if not b["statement_open"] and b["remaining"] > 0 and b["due_on"] <= until)

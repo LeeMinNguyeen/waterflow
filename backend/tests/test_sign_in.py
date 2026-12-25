@@ -1,4 +1,5 @@
 """Tests that need a fresh server (setup, the migration runner) build their own database."""
+import asyncio
 import json
 import logging
 import os
@@ -1457,3 +1458,133 @@ def test_restore_at_setup_with_the_setup_code(fresh_server, restore_dir, a_backu
     assert setup.status_code == 201
     again = upload(client, "/v1/setup/restore", content=a_backup.read_bytes(), setup_code=code)
     assert again.json() == {"detail": "setup_invalid"}
+
+
+NEW_PASSWORD = "a brand new long password"
+
+
+def test_a_sign_in_during_a_password_reset_gets_no_session(client, admin, monkeypatch):
+    from app.core import sign_in as si
+    name, token = sign_up(client)
+    uid = me(client, token).json()["id"]
+    link = client.post(f"/v1/admin/users/{uid}/reset", headers=bearer(admin[1])).json()
+    real, during = si.hash_password, []
+
+    def hashing(password):
+        monkeypatch.setattr(si, "hash_password", real)
+        during.append(sign_in(client, name))
+        return real(password)
+
+    monkeypatch.setattr(si, "hash_password", hashing)
+    new = client.post("/v1/auth/reset", json={"token": link["token"], "new_password": NEW_PASSWORD})
+    assert new.status_code == 200
+    for r in during:                                # signed in before the reset, so the reset ends it
+        assert r.status_code == 200 and me(client, r.json()["token"]).status_code == 401
+    assert sign_in(client, name).status_code == 401
+
+
+def test_a_password_change_right_after_a_sign_in_forgets_its_device(client, database, monkeypatch):
+    from app.api.routes.v1 import sign_in as routes
+    name, token = sign_up(client)
+    uid = me(client, token).json()["id"]
+    secret = client.post("/v1/auth/two-factor/setup", headers=bearer(token)).json()["secret"]
+    codes = client.post("/v1/auth/two-factor/enable", headers=bearer(token),
+                        json={"secret": secret, "code": totp(secret)}).json()["recovery_codes"]
+    real = routes._start_session
+
+    def started(*args):
+        out = real(*args)
+        assert client.post("/v1/auth/password", headers=bearer(token),
+                           json={"current_password": PASSWORD, "new_password": NEW_PASSWORD}).status_code == 204
+        return out
+
+    monkeypatch.setattr(routes, "_start_session", started)
+    r = client.post("/v1/auth/sign-in",
+                    json={"username": name, "password": PASSWORD, "code": codes[0], "remember_device": True})
+    assert r.status_code == 200 and r.json()["device_token"]
+    with database.connect() as c:
+        assert c.execute(text("select count(*) from remembered_devices where user_id = :u"), {"u": uid}).scalar() == 0
+
+
+def test_a_sign_in_that_a_password_change_overtakes_gets_no_session(client, monkeypatch):
+    from app.core import sign_in as si
+    name, token = sign_up(client)
+    real, changed = si.password_matches, []
+
+    def checked(stored, password):
+        ok = real(stored, password)
+        monkeypatch.setattr(si, "password_matches", real)
+        changed.append(client.post("/v1/auth/password", headers=bearer(token),
+                                   json={"current_password": PASSWORD, "new_password": NEW_PASSWORD}).status_code)
+        return ok
+
+    monkeypatch.setattr(si, "password_matches", checked)
+    r = sign_in(client, name)
+    assert changed == [204] and r.json() == {"detail": "invalid_credentials"}
+    assert sign_in(client, name, NEW_PASSWORD).status_code == 200
+
+
+def test_a_password_change_that_a_reset_overtakes_changes_nothing(client, admin, monkeypatch):
+    from app.core import sign_in as si
+    name, token = sign_up(client)
+    uid = me(client, token).json()["id"]
+    link = client.post(f"/v1/admin/users/{uid}/reset", headers=bearer(admin[1])).json()
+    real, reset = si.password_matches, []
+
+    def checked(stored, password):
+        ok = real(stored, password)
+        monkeypatch.setattr(si, "password_matches", real)
+        reset.append(client.post("/v1/auth/reset",
+                                 json={"token": link["token"], "new_password": NEW_PASSWORD}).status_code)
+        return ok
+
+    monkeypatch.setattr(si, "password_matches", checked)
+    r = client.post("/v1/auth/password", headers=bearer(token),
+                    json={"current_password": PASSWORD, "new_password": "yet another long password"})
+    assert reset == [200] and r.json() == {"detail": "invalid_credentials"}
+    assert sign_in(client, name, NEW_PASSWORD).status_code == 200
+
+
+def test_two_steps_are_not_turned_on_after_a_reset_that_overtakes_it(client, admin, monkeypatch):
+    from app.core import sign_in as si
+    name, token = sign_up(client)
+    uid = me(client, token).json()["id"]
+    link = client.post(f"/v1/admin/users/{uid}/reset", headers=bearer(admin[1])).json()
+    secret = client.post("/v1/auth/two-factor/setup", headers=bearer(token)).json()["secret"]
+    code = pyotp.TOTP(secret).now()
+    real, reset = si.totp_step, []
+
+    def checked(*args):
+        monkeypatch.setattr(si, "totp_step", real)
+        reset.append(client.post("/v1/auth/reset",
+                                 json={"token": link["token"], "new_password": NEW_PASSWORD}).status_code)
+        return real(*args)
+
+    monkeypatch.setattr(si, "totp_step", checked)
+    r = client.post("/v1/auth/two-factor/enable", headers=bearer(token), json={"secret": secret, "code": code})
+    assert reset == [200] and r.status_code == 401
+    assert sign_in(client, name, NEW_PASSWORD).status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/v1/auth/sign-in", "/v1/setup", "/v1/books"])
+def test_a_large_body_is_refused_whether_or_not_its_length_is_given(client, path):
+    body = b'"' + b"x" * 2**20 + b'"'
+    headers = {"content-type": "application/json"}
+    for content in (body, iter([body[:100], body[100:]])):
+        r = client.post(path, content=content, headers=headers)
+        assert (r.status_code, r.json()) == (413, {"detail": "request_too_large"})
+
+
+def test_a_body_sent_in_many_pieces_reaches_the_app_as_one():
+    from app.api import main
+    pieces = [{"type": "http.request", "body": b"x", "more_body": True}] * 5000 + [{"type": "http.request", "body": b"y"}]
+    got = []
+
+    async def app(scope, receive, send):
+        got.extend([await receive(), await receive()])
+
+    async def receive():
+        return pieces.pop(0) if pieces else {"type": "http.disconnect"}
+
+    asyncio.run(main.BodyLimit(app)({"type": "http", "method": "POST", "path": "/v1/setup"}, receive, None))
+    assert got == [{"type": "http.request", "body": b"x" * 5000 + b"y", "more_body": False}, {"type": "http.disconnect"}]

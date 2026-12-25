@@ -1,3 +1,4 @@
+import { useAiMark } from '../lib/aiMark'
 import { monthName } from '../lib/countedOn'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import SearchIcon from '@mui/icons-material/Search'
@@ -37,11 +38,14 @@ import { useAccounts, useCategories, useCurrencies, useTransactions, useTxnSumma
 
 const FILTERS = ['account_id', 'category_id', 'type', 'from', 'to', 'q', 'min', 'max', 'currency'] as const
 type Filter = (typeof FILTERS)[number]
+const isDate = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value)
 // What a day's total adds up: money that came in or went out, not money moved between your own accounts.
 const COUNTED = new Set(['expense', 'income', 'refund'])
 
 // Filters are kept in the URL, so an account can link to its own list.
 export function Transactions({ book }: { book: Book }) {
+  const aiMark = useAiMark()
   const { t } = useTranslation()
   const errorText = useErrorText()
   const lang = currentLanguage()
@@ -53,6 +57,8 @@ export function Transactions({ book }: { book: Book }) {
   const codesAsked = (filters.currency ?? '').split(',').filter((c) => /^[A-Z]{3}$/.test(c)).join(',')
   if (codesAsked) filters.currency = codesAsked
   else delete filters.currency
+  if (filters.from && !isDate(filters.from)) delete filters.from
+  if (filters.to && !isDate(filters.to)) delete filters.to
   const [search, setSearch] = useState(filters.q ?? '')
   const [menu, setMenu] = useState<{ el: HTMLElement; which: 'account' | 'category' | 'type' | 'dates' | 'amount' } | null>(null)
   // Clear starts the date fields afresh: a half-typed date isn't in the address, so clearing it wouldn't reach them.
@@ -120,7 +126,7 @@ export function Transactions({ book }: { book: Book }) {
       txn.entries.find((x) => x.account_id === filters.account_id) ??
       (txn.type === 'transfer' ? txn.entries.find((x) => x.amount < 0) : txn.entries[0]) ??
       txn.entries[0]
-    return { amount: e.amount, currency: e.currency ?? '' }
+    return { amount: e.amount, currency: e.currency ?? '', account_id: e.account_id }
   }
   const accountsOf = (txn: Transaction) => {
     const names = [...txn.entries].sort((a, b) => a.amount - b.amount).map((e) => accountById.get(e.account_id)?.name ?? '')
@@ -144,7 +150,7 @@ export function Transactions({ book }: { book: Book }) {
   const dayName = (on: string) =>
     on === today ? t('txn.today') : on === shiftDay(today, -1) ? t('txn.yesterday') : null
 
-  const columns = `48px minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1.2fr) 150px${filteredAccount ? ' 140px' : ''}`
+  const columns = '48px minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1.2fr) 150px 140px'
   const accountName = filters.account_id ? accountById.get(filters.account_id)?.name : undefined
   const categoryName = filters.category_id === 'none' ? t('filters.noCategory') : filters.category_id ? categoryById.get(filters.category_id)?.name : undefined
   // What a typed amount means: the account's currency, else the one currency picked, else the book's.
@@ -273,7 +279,7 @@ export function Transactions({ book }: { book: Book }) {
           <span>{t('txn.category')}</span>
           <span>{t('txn.account')}</span>
           <Box component="span" sx={{ textAlign: 'right' }}>{t('txn.amount')}</Box>
-          {filteredAccount && <Box component="span" sx={{ textAlign: 'right' }}>{t('txn.balance')}</Box>}
+          <Box component="span" sx={{ textAlign: 'right' }}>{t('txn.balance')}</Box>
         </Box>
       )}
 
@@ -284,6 +290,11 @@ export function Transactions({ book }: { book: Book }) {
             const money = shown(txn)
             const cat = txn.category_id ? categoryById.get(txn.category_id) : undefined
             const amount = <Money amount={money.amount} currency={money.currency} kind={kindOf(txn)} sign />
+            const after = txn.balances_after?.find((b) => b.account_id === money.account_id)
+            const balance = after && (
+              <Money amount={after.balance} currency={money.currency} kind="balance" variant={desktop ? 'body2' : 'caption'}
+                sx={{ color: 'text.secondary', display: desktop ? undefined : 'block' }} />
+            )
             if (!desktop) {
               return (
                 <ListItemButton key={txn.id} onClick={() => openTxn(txn)}
@@ -294,8 +305,12 @@ export function Transactions({ book }: { book: Book }) {
                     <Typography variant="body2" color="textSecondary" noWrap>
                       {[txn.occurred_time.slice(0, 5), cat?.name, accountsOf(txn), counts(txn)].filter(Boolean).join(' · ')}
                     </Typography>
+                    {aiMark(txn) && <Typography variant="caption" color="textSecondary" component="div" noWrap>{aiMark(txn)}</Typography>}
                   </Box>
-                  {amount}
+                  <Box sx={{ flexShrink: 0, textAlign: 'right' }}>
+                    {amount}
+                    {balance}
+                  </Box>
                 </ListItemButton>
               )
             }
@@ -305,8 +320,8 @@ export function Transactions({ book }: { book: Book }) {
                 <Typography variant="body2" color="textDisabled" sx={{ fontVariantNumeric: 'tabular-nums' }}>{txn.occurred_time.slice(0, 5)}</Typography>
                 <Box sx={{ minWidth: 0 }}>
                   <Typography noWrap>{title(txn)}</Typography>
-                  {(txn.note || txn.counted_on) && (
-                    <Typography variant="body2" color="textSecondary" noWrap>{[txn.note, counts(txn)].filter(Boolean).join(' · ')}</Typography>
+                  {(txn.note || txn.counted_on || aiMark(txn)) && (
+                    <Typography variant="body2" color="textSecondary" noWrap>{[txn.note, counts(txn), aiMark(txn)].filter(Boolean).join(' · ')}</Typography>
                   )}
                 </Box>
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0, color: 'text.secondary' }}>
@@ -319,11 +334,7 @@ export function Transactions({ book }: { book: Book }) {
                 </Stack>
                 <Typography color="textSecondary" noWrap>{accountsOf(txn)}</Typography>
                 <Box sx={{ textAlign: 'right' }}>{amount}</Box>
-                {filteredAccount && (
-                  <Box sx={{ textAlign: 'right' }}>
-                    {txn.running_balance !== null && <Money amount={txn.running_balance} currency={filteredAccount.currency} kind="balance" sx={{ color: 'text.secondary' }} />}
-                  </Box>
-                )}
+                <Box sx={{ textAlign: 'right' }}>{balance}</Box>
               </ListItemButton>
             )
           })}

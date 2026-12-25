@@ -1,11 +1,11 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useTheme } from '@mui/material/styles'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { DeviceSession, Me } from '../lib/api'
 import { fakeApi } from '../test/fakeApi'
 import { desktop, renderApp } from '../test/render'
-import { Profile } from './Profile'
+import { settingsAt, SettingsScreen } from '../test/settings'
 
 const me: Me = {
   id: 'u1',
@@ -36,7 +36,7 @@ const devices = async () => within((await screen.findByText('Chrome · Windows')
 describe('signed-in devices (waterflow#5)', () => {
   it('lists where the account is signed in, this device first and marked', async () => {
     server([laptop, phone, script])
-    await renderApp(<Profile />)
+    await renderApp(<SettingsScreen />, { route: settingsAt('you/security') })
     const list = await devices()
     expect(list.getAllByRole('listitem').map((li) => li.textContent?.split('Signed in')[0])).toEqual(
       ['Chrome · WindowsThis device', 'Safari · iOS', 'Unknown device'])
@@ -46,7 +46,7 @@ describe('signed-in devices (waterflow#5)', () => {
 
   it('signs out one other device', async () => {
     const api = server([laptop, phone])
-    await renderApp(<Profile />)
+    await renderApp(<SettingsScreen />, { route: settingsAt('you/security') })
     const list = await devices()
     await userEvent.click(within(list.getByText('Safari · iOS').closest('li')!).getByRole('button', { name: 'Sign out' }))
     expect(await screen.findByText('Safari · iOS is signed out.')).toBeInTheDocument()
@@ -56,7 +56,7 @@ describe('signed-in devices (waterflow#5)', () => {
 
   it('signs out every other device at once, and offers nothing to sign out when there are none', async () => {
     const api = server([laptop, phone, script])
-    await renderApp(<Profile />)
+    await renderApp(<SettingsScreen />, { route: settingsAt('you/security') })
     await devices()
     await userEvent.click(screen.getByRole('button', { name: 'Sign out other devices' }))
     expect(await screen.findByText('Other devices are signed out.')).toBeInTheDocument()
@@ -70,7 +70,7 @@ describe('signing out the other devices', () => {
   it("keeps this device's remembered two-step verification", async () => {
     localStorage.setItem('waterflow.device.lan', 'device-1')
     const api = server([laptop, phone])
-    await renderApp(<Profile />)
+    await renderApp(<SettingsScreen />, { route: settingsAt('you/security') })
     await userEvent.click(await screen.findByRole('button', { name: 'Sign out other devices' }))
     await waitFor(() => expect(api.writes()).toHaveLength(1))
     expect(api.writes()[0]).toMatchObject({ path: '/v1/auth/sign-out-others', body: { device_token: 'device-1' } })
@@ -84,14 +84,16 @@ describe('a new username (review #166)', () => {
   it('keeps this browser remembered for two-step, so signing out the others still keeps it', async () => {
     localStorage.setItem('waterflow.device.lan', 'device-1')
     const api = server([laptop, phone])
-    await renderApp(<Profile />)
+    await renderApp(<SettingsScreen />, { route: settingsAt('you/profile') })
     const name = await screen.findByRole('textbox', { name: 'Username' })
     await userEvent.clear(name)
     await userEvent.type(name, 'lan2')
     await userEvent.click(within(name.closest('form')!).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(localStorage.getItem('waterflow.device.lan2')).toBe('device-1'))
     expect(localStorage.getItem('waterflow.device.lan')).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Sign out other devices' }))
+    cleanup()
+    await renderApp(<SettingsScreen />, { route: settingsAt('you/security') })
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out other devices' }))
     await waitFor(() => expect(api.writes().at(-1)).toMatchObject({ path: '/v1/auth/sign-out-others', body: { device_token: 'device-1' } }))
   })
 })
@@ -102,7 +104,7 @@ describe('the language', () => {
   it("is a dropdown of each language in its own name, saved with the profile; this browser's sign-in language stays (waterflow#134)", async () => {
     localStorage.setItem('waterflow.language', 'en')
     const api = server([laptop])
-    await renderApp(<Profile />)
+    await renderApp(<SettingsScreen />, { route: settingsAt('you/profile') })
     await userEvent.click(await screen.findByRole('combobox', { name: 'Language' }))
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['English', 'Tiếng Việt'])
     await userEvent.click(screen.getByRole('option', { name: 'Tiếng Việt' }))
@@ -123,7 +125,7 @@ describe('signing out after inactivity, the user\'s own choice (waterflow#26)', 
 
   it('is 5 minutes by default, and saved for every device as soon as it\'s picked', async () => {
     const api = server([laptop])
-    await renderApp(<Profile />)
+    await renderApp(<SettingsScreen />, { route: settingsAt('you/security') })
     expect(await setting()).toHaveTextContent('After 5 minutes')
     await pick('After 15 minutes')
     await waitFor(() => expect(api.writes()).toEqual([expect.objectContaining({ method: 'PATCH', path: '/v1/me',
@@ -134,7 +136,7 @@ describe('signing out after inactivity, the user\'s own choice (waterflow#26)', 
 
   it('can be never', async () => {
     const api = server([laptop], 30)
-    await renderApp(<Profile />)
+    await renderApp(<SettingsScreen />, { route: settingsAt('you/security') })
     expect(await setting()).toHaveTextContent('After 30 minutes')
     await pick('Never (only after 30 days unused)')
     await waitFor(() => expect(api.writes()[0]?.body).toEqual({ idle_sign_out_minutes: null }))
@@ -153,7 +155,7 @@ describe('light or dark', () => {
   it("follows the device until the user picks one, kept in this browser", async () => {
     server([laptop])
     desktop(true, { dark: true })
-    await renderApp(<><Mode /><Profile /></>)
+    await renderApp(<><Mode /><SettingsScreen /></>, { route: settingsAt('you/profile') })
     expect(await screen.findByRole('combobox', { name: 'Light or dark' })).toHaveTextContent('Same as the device')
     expect(screen.getByTestId('mode')).toHaveTextContent('dark')
     await userEvent.click(screen.getByRole('combobox', { name: 'Light or dark' }))
@@ -167,14 +169,14 @@ describe('deleting an account while the daily deletion is off (waterflow#140)', 
   it('says the account is deleted for good only once it is back on', async () => {
     const api = server([laptop])
     api.routes['GET /v1/instance'] = { name: 'Nhà', server_version: '0.6.0', api_version: 1, signup: 'invite', setup_needed: false, account_purge: 'off' }
-    await renderApp(<Profile />)
+    await renderApp(<SettingsScreen />, { route: settingsAt('you/data') })
     expect(await screen.findByText(/turned off the daily deletion/)).toBeInTheDocument()
   })
 
   it('says nothing more while it is on', async () => {
     const api = server([laptop])
     api.routes['GET /v1/instance'] = { name: 'Nhà', server_version: '0.6.0', api_version: 1, signup: 'invite', setup_needed: false, account_purge: 'on' }
-    await renderApp(<Profile />)
+    await renderApp(<SettingsScreen />, { route: settingsAt('you/data') })
     await screen.findByText('Delete account')
     expect(screen.queryByText(/turned off the daily deletion/)).toBeNull()
   })
@@ -201,8 +203,21 @@ describe('usage numbers on this server (waterflow#229)', () => {
       'GET /v1/auth/two-factor': { enabled: false, recovery_codes_left: 0 },
       'GET /v1/auth/sessions': [],
     })
-    await renderApp(<Profile />)
+    await renderApp(<SettingsScreen />, { route: settingsAt('you/data') })
     expect(await screen.findByText(line)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Privacy on this server' })).toBeInTheDocument()
+  })
+})
+
+describe('changing the password', () => {
+  it('opens its fields from one button', async () => {
+    server([laptop])
+    await renderApp(<SettingsScreen />, { route: settingsAt('you/security') })
+    const open = await screen.findByRole('button', { name: 'Change password' })
+    expect(screen.queryByLabelText(/^Current password/)).toBeNull()
+    await userEvent.click(open)
+    expect(screen.getByLabelText(/^Current password/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByLabelText(/^Current password/)).toBeNull()
   })
 })

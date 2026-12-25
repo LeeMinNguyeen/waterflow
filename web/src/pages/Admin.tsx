@@ -10,33 +10,27 @@ import Checkbox from '@mui/material/Checkbox'
 import FormControlLabel from '@mui/material/FormControlLabel'
 import MenuItem from '@mui/material/MenuItem'
 import Stack from '@mui/material/Stack'
+import Select from '@mui/material/Select'
 import Switch from '@mui/material/Switch'
-import Tab from '@mui/material/Tab'
-import Table from '@mui/material/Table'
-import TableBody from '@mui/material/TableBody'
-import TableCell from '@mui/material/TableCell'
-import TableHead from '@mui/material/TableHead'
-import TableRow from '@mui/material/TableRow'
-import Tabs from '@mui/material/Tabs'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useSearchParams } from 'react-router'
-import { FormSection, PageHeader } from '../components/Page'
+import { FormSection } from '../components/Page'
 import { useErrorText } from '../components/errors'
+import { primary, quiet } from '../components/quiet'
+import { Row, Rows } from '../components/Rows'
 import { currentLanguage } from '../i18n'
 import { api, download, send, upload, type RestoreStatus } from '../lib/api'
 import { waitForServer } from '../lib/restart'
 import { session } from '../auth/session'
 import { FileField } from '../components/FileField'
-import { keys, useInstance, useMe } from '../lib/queries'
+import { keys, useInstance } from '../lib/queries'
 import { updating, useUpdating, type UpdateInfo } from '../lib/updating'
 import { DialogFooter } from '../components/DialogFooter'
 import { copyText } from '../lib/clipboard'
 import { useToast } from '../lib/toast'
-import { AdminUsage } from './AdminUsage'
 
 type AdminUser = {
   id: string; username: string; display_name: string | null; is_admin: boolean; created_at: string
@@ -84,38 +78,7 @@ function ShowOnce({ title, body, link, qr, code, onClose }: {
   )
 }
 
-const tabSx = { minHeight: 40, minWidth: 0, px: 0.25, mr: 3, textTransform: 'none', fontSize: 14, color: 'text.secondary', '&.Mui-selected': { color: 'text.primary', fontWeight: 500 } }
-
-export function Admin() {
-  const { t } = useTranslation()
-  const me = useMe()
-  const [params, setParams] = useSearchParams()
-  if (!me.data?.profile.is_admin) return <Alert severity="info">{t('errors.admin_only')}</Alert>
-  const tab = params.get('tab') === 'usage' ? 'usage' : 'server'
-  return (
-    <Stack spacing={2} sx={{ maxWidth: 960 }}>
-      <PageHeader title={t('admin.title')} />
-      <Tabs value={tab} onChange={(_, v: string) => setParams(v === 'usage' ? { tab: 'usage' } : {}, { replace: true })}
-        sx={{ minHeight: 40, borderBottom: 1, borderColor: 'divider', '& .MuiTabs-indicator': { height: 2 } }}>
-        <Tab value="server" label={t('admin.tabServer')} sx={tabSx} />
-        <Tab value="usage" label={t('admin.tabUsage')} sx={tabSx} />
-      </Tabs>
-      {tab === 'usage' ? <AdminUsage /> : (
-        <>
-          <ServerSettings />
-          <Updates />
-          <Jobs timezone={me.data.profile.timezone} />
-          <Invites />
-          <Users selfId={me.data.id} />
-          <Backups timezone={me.data.profile.timezone} />
-          <Restore />
-        </>
-      )}
-    </Stack>
-  )
-}
-
-function ServerSettings() {
+export function ServerSettings() {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const qc = useQueryClient()
@@ -138,7 +101,7 @@ function ServerSettings() {
   }
 
   return (
-    <FormSection title={t('admin.server')}>
+    <FormSection>
       <Stack component="form" spacing={2} onSubmit={save}>
         <TextField label={t('setup.serverName')} required value={name ?? instance.data.name} onChange={(e) => setName(e.target.value)}
           helperText={t('setup.serverNameHint')} slotProps={{ htmlInput: { maxLength: 60 } }} />
@@ -149,7 +112,7 @@ function ServerSettings() {
         </TextField>
         {state.error ? <Alert severity="error">{errorText(state.error)}</Alert> : null}
         {state.saved ? <Alert severity="success">{t('profile.saved')}</Alert> : null}
-        <Button type="submit" variant="outlined" loading={state.busy} sx={{ alignSelf: 'start' }}>{t('profile.save')}</Button>
+        <Button type="submit" variant="contained" loading={state.busy} sx={primary}>{t('profile.save')}</Button>
       </Stack>
     </FormSection>
   )
@@ -159,14 +122,15 @@ const hhmm = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, 
 const HALF_HOURS = Array.from({ length: 48 }, (_, i) => i * 30)
 
 // Each job's time of day is shown and set in the admin's own timezone.
-function Jobs({ timezone }: { timezone: string }) {
+export function Jobs({ timezone }: { timezone: string }) {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const qc = useQueryClient()
   const jobs = useQuery({ queryKey: ['admin', 'jobs'], queryFn: () => api<Job[]>('/v1/admin/jobs'),
     refetchInterval: (q) => (q.state.data?.some((j) => asked(j) || j.running) ? 5000 : 60_000) })
-  const [edits, setEdits] = useState<Partial<Record<JobName, { minute?: number; enabled?: boolean }>>>({})
-  const [state, setState] = useState<{ error?: unknown; saved?: boolean; busy?: boolean }>({})
+  const [picking, setPicking] = useState<JobName | null>(null)
+  const [saving, setSaving] = useState<JobName[]>([])
+  const [error, setError] = useState<unknown>(null)
   if (jobs.isError) return <FormSection title={t('admin.jobs')}><Alert severity="error">{errorText(jobs.error)}</Alert></FormSection>
   if (!jobs.data) return null
 
@@ -179,23 +143,19 @@ function Jobs({ timezone }: { timezone: string }) {
     const part = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0)
     return part('hour') * 60 + part('minute')
   }
-  const edit = (name: JobName, change: { minute?: number; enabled?: boolean }) => {
-    setState({})
-    setEdits((e) => ({ ...e, [name]: { ...e[name], ...change } }))
-  }
   const lastRun = (job: Job) => {
-    if (asked(job)) return <Typography variant="body2">{t(`admin.jobStarting_${job.runs_within}`)}</Typography>
-    if (!job.last_started_at) return <Typography variant="body2" color="textSecondary">{t('admin.jobNever')}</Typography>
+    if (asked(job)) return <Typography variant="body2" sx={{ fontSize: 13 }}>{t(`admin.jobStarting_${job.runs_within}`)}</Typography>
+    if (!job.last_started_at) return <Typography variant="body2" color="textSecondary" sx={{ fontSize: 13 }}>{t('admin.jobNever')}</Typography>
     if (job.running) {
-      return <Typography variant="body2">{t('admin.jobRunning', { when: at.format(new Date(job.last_started_at)) })}</Typography>
+      return <Typography variant="body2" sx={{ fontSize: 13 }}>{t('admin.jobRunning', { when: at.format(new Date(job.last_started_at)) })}</Typography>
     }
     if (!job.last_finished_at || Date.parse(job.last_finished_at) < Date.parse(job.last_started_at)) {
-      return <Typography variant="body2" color="error">{t('admin.jobUnfinished', { when: at.format(new Date(job.last_started_at)) })}</Typography>
+      return <Typography variant="body2" color="error" sx={{ fontSize: 13 }}>{t('admin.jobUnfinished', { when: at.format(new Date(job.last_started_at)) })}</Typography>
     }
     const failed = job.last_result === 'failed'
     return (
       <>
-        <Typography variant="body2" color={failed ? 'error' : 'success'}>
+        <Typography variant="body2" color={failed ? 'error' : 'textSecondary'} sx={{ fontSize: 13 }}>
           {t(failed ? 'admin.jobFailed' : 'admin.jobDone', { when: at.format(new Date(job.last_finished_at)) })}
         </Typography>
         {job.last_detail && <Typography variant="caption" color="textSecondary" sx={{ wordBreak: 'break-word' }}>{job.last_detail}</Typography>}
@@ -203,91 +163,66 @@ function Jobs({ timezone }: { timezone: string }) {
     )
   }
 
-  async function runNow(name: JobName) {
-    setState({})
+  async function call(name: JobName, fn: () => Promise<unknown>) {
+    setSaving((s) => [...s, name])
+    setError(null)
     try {
-      await send('POST', `/v1/admin/jobs/${name}/run`)
+      await fn()
     } catch (err) {
-      setState({ error: err })
+      setError(err)
     } finally {
       await qc.invalidateQueries({ queryKey: ['admin', 'jobs'] })
+      setSaving((s) => s.filter((n) => n !== name))
     }
   }
-  const off = (name: JobName) => !(edits[name]?.enabled ?? jobs.data?.find((j) => j.name === name)?.enabled ?? true)
-
-  async function save() {
-    setState({ busy: true })
-    try {
-      for (const [name, change] of Object.entries(edits) as [JobName, { minute?: number; enabled?: boolean }][]) {
-        await send('PATCH', `/v1/admin/jobs/${name}`, {
-          ...(change.minute !== undefined && { at_minute: change.minute, timezone }),
-          ...(change.enabled !== undefined && { enabled: change.enabled }),
-        })
-      }
-      setEdits({})
-      setState({ saved: true })
-    } catch (err) {
-      setState({ error: err })
-    } finally {
-      await qc.invalidateQueries({ queryKey: ['admin', 'jobs'] })
-    }
-  }
+  const change = (name: JobName, body: { enabled: boolean } | { at_minute: number; timezone: string }) =>
+    call(name, () => send('PATCH', `/v1/admin/jobs/${name}`, body))
+  const off = (name: JobName) => jobs.data?.find((j) => j.name === name)?.enabled === false
 
   return (
     <FormSection title={t('admin.jobs')}>
       <Typography variant="body2" color="textSecondary">{t('admin.jobsHint', { timezone })}</Typography>
-      <Box sx={{ overflowX: 'auto' }}>{/* phones: the table scrolls, not the page */}
-        <Table size="small">
-          <TableHead>
-            <TableRow>
-              <TableCell>{t('admin.job')}</TableCell>
-              <TableCell>{t('admin.jobTime')}</TableCell>
-              <TableCell>{t('admin.jobLast')}</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {jobs.data.map((job) => {
-              const minute = edits[job.name]?.minute ?? minuteOf(job)
-              const enabled = edits[job.name]?.enabled ?? job.enabled
-              const choices = HALF_HOURS.includes(minute) ? HALF_HOURS : [...HALF_HOURS, minute].sort((a, b) => a - b)
-              return (
-                <TableRow key={job.name}>
-                  <TableCell>
-                    {t(`admin.jobNames.${job.name}`)}
-                    <Box>
-                      <Switch size="small" checked={enabled} onChange={(e) => edit(job.name, { enabled: e.target.checked })}
-                        slotProps={{ input: { 'aria-label': t('admin.jobDaily', { job: t(`admin.jobNames.${job.name}`) }) } }} />
-                      <Typography component="span" variant="body2" color="textSecondary">
-                        {enabled ? t('admin.jobOn') : t(job.name === 'rates' ? 'admin.jobOff' : job.name === 'recurring' ? 'admin.jobOffRecurring' : 'admin.jobOffPlain')}
-                      </Typography>
-                    </Box>
-                  </TableCell>
-                  <TableCell>
-                    <TextField select size="small" value={minute} onChange={(e) => edit(job.name, { minute: Number(e.target.value) })}
-                      slotProps={{ htmlInput: { 'aria-label': t('admin.jobTimeOf', { job: t(`admin.jobNames.${job.name}`) }) } }}
-                      sx={{ minWidth: 100 }}>
-                      {choices.map((m) => <MenuItem key={m} value={m}>{hhmm(m)}</MenuItem>)}
-                    </TextField>
-                  </TableCell>
-                  <TableCell>
-                    {lastRun(job)}
-                    {!asked(job) && !job.running && (
-                      <Box><Button size="small" onClick={() => runNow(job.name)} sx={{ mt: 0.5, ml: -1 }}>{t('admin.runNow')}</Button></Box>
-                    )}
-                  </TableCell>
-                </TableRow>
-              )
-            })}
-          </TableBody>
-        </Table>
+      <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, '& > :last-child': { borderBottom: 0 } }}>
+        {jobs.data.map((job) => {
+          const minute = minuteOf(job)
+          const choices = HALF_HOURS.includes(minute) ? HALF_HOURS : [...HALF_HOURS, minute].sort((a, b) => a - b)
+          const label = t(`admin.jobNames.${job.name}`)
+          return (
+            <Box component="li" key={job.name} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1.25, borderBottom: 1, borderColor: 'divider' }}>
+              <Switch checked={job.enabled} disabled={saving.includes(job.name)} onChange={(e) => change(job.name, { enabled: e.target.checked })}
+                slotProps={{ input: { 'aria-label': t('admin.jobDaily', { job: label }) } }} />
+              {/* The menu's clicks bubble here through its portal. */}
+              <Box sx={{ flex: 1, minWidth: 0, cursor: 'pointer' }}
+                onClick={(e) => e.currentTarget.contains(e.target as Node) && !saving.includes(job.name) && !window.getSelection()?.toString()
+                  && setPicking(job.name)}>
+                <Typography variant="body2">{label}</Typography>
+                <Stack direction="row" sx={{ flexWrap: 'wrap', alignItems: 'center', columnGap: 1 }}>
+                  <Select variant="standard" disableUnderline value={minute} open={picking === job.name} disabled={saving.includes(job.name)}
+                    onOpen={() => setPicking(job.name)} onClose={() => setPicking(null)}
+                    onChange={(e) => change(job.name, { at_minute: Number(e.target.value), timezone })}
+                    inputProps={{ 'aria-label': t('admin.jobTimeOf', { job: label }) }} sx={{ fontSize: 13, fontWeight: 500 }}>
+                    {choices.map((m) => <MenuItem key={m} value={m}>{hhmm(m)}</MenuItem>)}
+                  </Select>
+                  {lastRun(job)}
+                </Stack>
+                {!job.enabled && (
+                  <Typography variant="body2" color="textSecondary" sx={{ fontSize: 13 }}>
+                    {t(job.name === 'rates' ? 'admin.jobOff' : job.name === 'recurring' ? 'admin.jobOffRecurring' : 'admin.jobOffPlain')}
+                  </Typography>
+                )}
+              </Box>
+              {!asked(job) && !job.running && (
+                <Button size="small" disabled={saving.includes(job.name)} sx={{ color: 'primary.main', flexShrink: 0 }}
+                  onClick={() => call(job.name, () => send('POST', `/v1/admin/jobs/${job.name}/run`))}>{t('admin.runNow')}</Button>
+              )}
+            </Box>
+          )
+        })}
       </Box>
+      <Typography variant="caption" color="textSecondary">{t('admin.jobsRowHint')}</Typography>
       {off('backup') && <Alert severity="warning">{t('admin.backupOff')}</Alert>}
       {off('purge') && <Alert severity="warning">{t('admin.purgeOff')}</Alert>}
-      {state.error ? <Alert severity="error">{errorText(state.error)}</Alert> : null}
-      {state.saved ? <Alert severity="success">{t('profile.saved')}</Alert> : null}
-      <Button variant="outlined" loading={state.busy} disabled={Object.keys(edits).length === 0} onClick={save} sx={{ alignSelf: 'start' }}>
-        {t('profile.save')}
-      </Button>
+      {error ? <Alert severity="error">{errorText(error)}</Alert> : null}
     </FormSection>
   )
 }
@@ -295,7 +230,7 @@ function Jobs({ timezone }: { timezone: string }) {
 // The running and newest version, and a one-click Update when the operator
 // turned on the updater helper; otherwise the two commands to run on the server.
 // While it runs, UpdatingNotice (on every page) takes over.
-function Updates() {
+export function Updates() {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const update = useUpdating()
@@ -354,7 +289,7 @@ function Updates() {
   )
 }
 
-function Invites() {
+export function Invites() {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const qc = useQueryClient()
@@ -406,36 +341,19 @@ function Invites() {
           sx={{ width: { sm: 160 }, flexShrink: 0 }}>
           {[1, 7, 30].map((d) => <MenuItem key={d} value={d}>{t('admin.days', { count: d })}</MenuItem>)}
         </TextField>
-        <Button type="submit" variant="outlined" loading={busy} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{t('admin.createInvite')}</Button>
+        <Button type="submit" variant="contained" loading={busy} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{t('admin.createInvite')}</Button>
       </Stack>
       {error ? <Alert severity="error">{errorText(error)}</Alert> : null}
-      {invites.data && invites.data.length > 0 && (
-        <Box sx={{ overflowX: 'auto' }}>{/* phones: the table scrolls, not the page */}
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell>{t('admin.inviteNote')}</TableCell>
-                <TableCell>{t('admin.created')}</TableCell>
-                <TableCell>{t('admin.status')}</TableCell>
-                <TableCell />
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {invites.data.map((i) => (
-                <TableRow key={i.id}>
-                  <TableCell>{i.note}</TableCell>
-                  <TableCell>{when(i.created_at)}</TableCell>
-                  <TableCell>{status(i)}</TableCell>
-                  <TableCell align="right">
-                    {!i.used_at && !i.revoked_at && Date.parse(i.expires_at) > now && (
-                      <Button size="small" color="error" onClick={() => revoke(i.id)}>{t('admin.revoke')}</Button>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Box>
+      {!!invites.data?.length && (
+        <Rows>
+          {invites.data.map((i) => (
+            <Row key={i.id} title={i.note || `${t('admin.created')} ${when(i.created_at)}`} detail={status(i)}>
+              {!i.used_at && !i.revoked_at && Date.parse(i.expires_at) > now && (
+                <Button size="small" color="error" onClick={() => revoke(i.id)}>{t('admin.revoke')}</Button>
+              )}
+            </Row>
+          ))}
+        </Rows>
       )}
       {created && (
         <ShowOnce title={t('admin.inviteReady')} body={t('admin.inviteReadyBody', { date: when(created.expires_at) })}
@@ -445,7 +363,7 @@ function Invites() {
   )
 }
 
-function Users({ selfId }: { selfId: string }) {
+export function Users({ selfId }: { selfId: string }) {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const qc = useQueryClient()
@@ -466,45 +384,27 @@ function Users({ selfId }: { selfId: string }) {
   return (
     <FormSection title={t('admin.users')}>
       {error ? <Alert severity="error">{errorText(error)}</Alert> : null}
-      <Box sx={{ overflowX: 'auto' }}>{/* phones: the table scrolls, not the page */}
-        <Table size="small">
-          <TableHead>
-            <TableRow>
-              <TableCell>{t('auth.username')}</TableCell>
-              <TableCell>{t('admin.lastSeen')}</TableCell>
-              <TableCell>{t('admin.status')}</TableCell>
-              <TableCell />
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {users.data?.map((u) => (
-              <TableRow key={u.id}>
-                <TableCell>
-                  {u.username}{u.display_name ? ` (${u.display_name})` : ''}
-                  {u.is_admin && <Chip size="small" label={t('admin.admin')} sx={{ ml: 1 }} />}
-                </TableCell>
-                <TableCell>{when(u.last_seen_at)}</TableCell>
-                <TableCell>
-                  {u.disabled_at ? t('admin.disabled') : u.deletion_requested_at ? t('admin.closing') : t('admin.active')}
-                  {u.two_factor && ` · ${t('admin.twoFactor')}`}
-                </TableCell>
-                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                  <Button size="small" onClick={() => act(async () => {
-                    const r = await send<{ token: string }>('POST', `/v1/admin/users/${u.id}/reset`)
-                    setReset({ username: u.username, link: `${window.location.origin}/reset?token=${r.token}` })
-                  })}>{t('admin.resetLink')}</Button>
-                  {u.id !== selfId && (
-                    <Button size="small" color={u.disabled_at ? 'primary' : 'error'}
-                      onClick={() => act(() => send('POST', `/v1/admin/users/${u.id}/disable`, { disabled: !u.disabled_at }))}>
-                      {t(u.disabled_at ? 'admin.enable' : 'admin.disable')}
-                    </Button>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Box>
+      <Rows>
+        {users.data?.map((u) => (
+          <Row key={u.id}
+            title={<>{u.username}{u.display_name ? ` (${u.display_name})` : ''}
+              {u.is_admin && <Chip size="small" label={t('admin.admin')} sx={{ ml: 1 }} />}</>}
+            detail={[u.last_seen_at && `${t('admin.lastSeen')} ${when(u.last_seen_at)}`,
+              u.disabled_at ? t('admin.disabled') : u.deletion_requested_at ? t('admin.closing') : t('admin.active'),
+              u.two_factor && t('admin.twoFactor')].filter(Boolean).join(' · ')}>
+            <Button size="small" sx={{ color: 'primary.main' }} onClick={() => act(async () => {
+              const r = await send<{ token: string }>('POST', `/v1/admin/users/${u.id}/reset`)
+              setReset({ username: u.username, link: `${window.location.origin}/reset?token=${r.token}` })
+            })}>{t('admin.resetLink')}</Button>
+            {u.id !== selfId && (
+              <Button size="small" color={u.disabled_at ? 'primary' : 'error'} sx={u.disabled_at ? { color: 'primary.main' } : undefined}
+                onClick={() => act(() => send('POST', `/v1/admin/users/${u.id}/disable`, { disabled: !u.disabled_at }))}>
+                {t(u.disabled_at ? 'admin.enable' : 'admin.disable')}
+              </Button>
+            )}
+          </Row>
+        ))}
+      </Rows>
       {reset && (
         <ShowOnce title={t('admin.resetReady', { name: reset.username })} body={t('admin.resetReadyBody')}
           link={reset.link} onClose={() => setReset(null)} />
@@ -516,7 +416,7 @@ function Users({ selfId }: { selfId: string }) {
 type BackupFile = { name: string; size: number; taken_at: string }
 
 // The backups folder: each one downloads as one file that restores on its own, after the password (and code) again.
-function Backups({ timezone }: { timezone: string }) {
+export function Backups({ timezone }: { timezone: string }) {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const lang = currentLanguage() === 'vi' ? 'vi-VN' : 'en-GB'
@@ -550,26 +450,13 @@ function Backups({ timezone }: { timezone: string }) {
       {backups.isError && <Alert severity="error">{errorText(backups.error)}</Alert>}
       {backups.data?.length === 0 && <Typography color="textSecondary">{t('backups.none')}</Typography>}
       {!!backups.data?.length && (
-        <Box sx={{ overflowX: 'auto' }}>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell>{t('backups.taken')}</TableCell>
-                <TableCell>{t('backups.size')}</TableCell>
-                <TableCell />
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {backups.data.map((b) => (
-                <TableRow key={b.name}>
-                  <TableCell>{at.format(new Date(b.taken_at))}</TableCell>
-                  <TableCell>{size.format(b.size / 2 ** 20)}</TableCell>
-                  <TableCell align="right"><Button size="small" onClick={() => setAsking(b)}>{t('backups.download')}</Button></TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Box>
+        <Rows>
+          {backups.data.map((b) => (
+            <Row key={b.name} title={at.format(new Date(b.taken_at))} detail={size.format(b.size / 2 ** 20)}>
+              <Button size="small" sx={{ color: 'primary.main' }} onClick={() => setAsking(b)}>{t('backups.download')}</Button>
+            </Row>
+          ))}
+        </Rows>
       )}
       <Dialog open={!!asking} onClose={close} fullWidth maxWidth="xs">
         <form onSubmit={get}>
@@ -600,7 +487,7 @@ function Backups({ timezone }: { timezone: string }) {
 
 // Replaces everything on this server with a backup: the API checks the file and stops the server, which restores it
 // as it starts again. The restored database has the sessions of the backup's day, so this browser signs in again.
-function Restore() {
+export function Restore() {
   const { t } = useTranslation()
   const errorText = useErrorText()
   const lang = currentLanguage()
@@ -611,6 +498,7 @@ function Restore() {
   const [code, setCode] = useState('')
   const [sure, setSure] = useState(false)
   const [state, setState] = useState<{ busy?: boolean; error?: unknown; restarting?: boolean }>({})
+  const [open, setOpen] = useState(false)
   const needsCode = !!twoFactor.data?.enabled
   const ready = !!file && !!password && sure && (!needsCode || code.trim().length >= 6)
   const when = (iso: string) => new Intl.DateTimeFormat(lang === 'vi' ? 'vi-VN' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })
@@ -638,7 +526,7 @@ function Restore() {
 
   return (
     <FormSection title={t('restore.title')}>
-      <Typography color="textSecondary">{t('restore.intro')}</Typography>
+      <Typography color="textSecondary">{t(open ? 'restore.intro' : 'restore.short')}</Typography>
       {last.data && (
         <Typography variant="body2">
           {t('restore.last', { status: t(`restore.statuses.${last.data.status}`), date: when(last.data.at) })}
@@ -647,6 +535,8 @@ function Restore() {
       )}
       {state.restarting ? (
         <Alert severity="info">{t('restore.restarting')}</Alert>
+      ) : !open ? (
+        <Button color="error" sx={quiet} onClick={() => setOpen(true)}>{t('restore.open')}</Button>
       ) : (
         <Stack component="form" spacing={2} onSubmit={start}>
           <FileField label={t('restore.file')} button={t('restore.choose')} file={file} onChange={setFile} accept=".tar,.dump" />
@@ -660,9 +550,10 @@ function Restore() {
           </Stack>
           <FormControlLabel control={<Checkbox checked={sure} onChange={(e) => setSure(e.target.checked)} />} label={t('restore.confirm')} />
           {state.error ? <Alert severity="error">{errorText(state.error)}</Alert> : null}
-          <Button type="submit" variant="contained" color="error" loading={state.busy} disabled={!ready} sx={{ alignSelf: 'start' }}>
-            {t('restore.submit')}
-          </Button>
+          <Stack direction="row" spacing={2}>
+            <Button type="submit" variant="contained" color="error" loading={state.busy} disabled={!ready}>{t('restore.submit')}</Button>
+            <Button disabled={state.busy} onClick={() => { setOpen(false); setFile(null); setPassword(''); setCode(''); setSure(false); setState({}) }}>{t('common.cancel')}</Button>
+          </Stack>
         </Stack>
       )}
     </FormSection>

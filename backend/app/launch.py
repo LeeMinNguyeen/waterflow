@@ -12,6 +12,7 @@ security. The logins' passwords file can be mounted read-only (Cloud Run's Secre
 those passwords instead of making new ones.
 """
 import contextlib
+import errno
 import hashlib
 import hmac
 import json
@@ -35,6 +36,7 @@ SECRETS = Path(os.environ.get("SECRETS_DIR", "/secrets"))
 POSTGRES_PASSWORD = SECRETS / "postgres_password"
 LOGIN_PASSWORDS = SECRETS / "db_logins.json"
 OWNER_PASSWORD = SECRETS / "owner_password"
+AI_SECRET = SECRETS / "ai_secret"
 
 
 def _write_secret(path: Path, value: str, mode: int = 0o600) -> None:
@@ -42,6 +44,8 @@ def _write_secret(path: Path, value: str, mode: int = 0o600) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
     with os.fdopen(fd, "w") as f:
         f.write(value)
+        f.flush()
+        os.fsync(f.fileno())
 
 
 def make_postgres_password() -> None:
@@ -66,6 +70,26 @@ def login_passwords(admin: str) -> dict[str, str]:
                          f"to make one from: add it to the file (any long random string)")
     return {**stored, **{login: hmac.new(key.encode(), f"waterflow login {login}".encode(), hashlib.sha256).hexdigest()
                          for login in missing}}
+
+
+def ai_secret(admin: str) -> str:
+    """What the API encrypts AI keys with. Where the secrets folder is read-only (Cloud Run), it's made from the admin
+    login's password, so it stays the same across starts. Empty when it can't be had: no AI key can then be saved."""
+    with contextlib.suppress(FileNotFoundError):
+        if stored := AI_SECRET.read_text().strip():
+            return stored
+    value, partial = secrets.token_hex(32), AI_SECRET.with_name(AI_SECRET.name + ".partial")
+    try:
+        partial.unlink(missing_ok=True)
+        _write_secret(partial, value)
+        os.replace(partial, AI_SECRET)          # never a half-written secret under the real name
+    except OSError as e:
+        if e.errno not in (errno.EROFS, errno.EACCES, errno.EPERM):
+            print(f"WARNING: no AI keys this time: {AI_SECRET} can't be written ({e.strerror})", flush=True)
+            return ""
+        key = unquote(urlsplit(admin).password or "")
+        return hmac.new(key.encode(), b"waterflow ai secret", hashlib.sha256).hexdigest() if key else ""
+    return value
 
 
 def admin_url() -> str:
@@ -222,14 +246,15 @@ def serve(split: bool = False) -> None:
     stop_read, stop_write = os.pipe()
     alive_read, alive_write = os.pipe()
     base = {**_without_owner(), "SERVER_STARTED_AT": str(started), "LAUNCHER_PID": str(os.getpid())}
-    api_env = {**base, "DATABASE_URL": login_url(admin, "api_login", passwords["api_login"])}
+    api_env = {**base, "DATABASE_URL": login_url(admin, "api_login", passwords["api_login"]),
+               "AI_SECRET": ai_secret(admin_url())}
     port = os.environ.get("PORT", "8080")
     reload = ["--reload"] if os.environ.get("DEV_RELOAD") else []        # development only (scripts/dev.sh)
     if not reload:                       # a reloading API runs in a process of its own that doesn't get the pipes
         api_env |= {"STOP_FD": str(stop_write), "LAUNCHER_ALIVE_FD": str(alive_read)}
     children = [
         subprocess.Popen([sys.executable, "-m", "uvicorn", "app.api.main:app", "--host", "0.0.0.0", "--port", port,
-                          "--proxy-headers", "--forwarded-allow-ips", "*", *reload],
+                          "--no-proxy-headers", *reload],
                          env=users.env_as(users.IDS.api, api_env) if split else api_env, pass_fds=(stop_write, alive_read),
                          preexec_fn=users.become(users.IDS.api, users.IDS.api_group, users.IDS.files) if split else None),
     ]

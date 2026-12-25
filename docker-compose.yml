@@ -91,7 +91,7 @@ services:
       - waterflow
     restart: unless-stopped
 
-  # Optional one-click updates from the web app's Server admin page. In .env:
+  # Optional one-click updates from the web app (Settings > Server > General). In .env:
   #   COMPOSE_PROFILES=updater        (or https,updater)
   # This helper can control Docker on this machine (root-level access) and
   # write to this folder, so it's off unless you turn it on. It does one thing:

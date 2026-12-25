@@ -19,6 +19,8 @@ import { copyText } from '../lib/clipboard'
 import { useToast } from '../lib/toast'
 import { DialogFooter } from './DialogFooter'
 import { useErrorText } from './errors'
+import { FormSection } from './Page'
+import { quiet } from './quiet'
 
 type Feed = { show_amounts: boolean; created_at: string; last_read_at: string | null }
 type MadeFeed = Feed & { token: string; path: string }
@@ -73,11 +75,17 @@ export function CalendarLink({ book }: { book: Book }) {
   const full = path ? window.location.origin + path : null
 
   return (
-    <Stack spacing={2}>
-      <Stack spacing={0.5}>
-        <Typography variant="h6">{t('calendar.title')}</Typography>
-        <Typography variant="body2" color="textSecondary">{t('calendar.intro')}</Typography>
-      </Stack>
+    <FormSection title={t('calendar.title')}>
+      {full ? <Typography variant="body2">{t('calendar.once')}</Typography> : data ? (
+        <Stack spacing={1}>
+          <Typography variant="body2">
+            {data.last_read_at
+              ? t('calendar.on', { when: when.format(new Date(data.created_at)), read: when.format(new Date(data.last_read_at)) })
+              : t('calendar.onUnread', { when: when.format(new Date(data.created_at)) })}
+          </Typography>
+          <Typography variant="caption" color="textSecondary">{t('calendar.lost')}</Typography>
+        </Stack>
+      ) : <Typography variant="body2" color="textSecondary">{t('calendar.intro')}</Typography>}
       {error ? <Alert severity="error">{errorText(error)}</Alert> : null}
       {feed.isError ? <Alert severity="error">{errorText(feed.error)}</Alert> : null}
       {data === null && (
@@ -85,44 +93,32 @@ export function CalendarLink({ book }: { book: Book }) {
       )}
       {full && (
         <Stack spacing={1.5}>
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <TextField
-              label={t('calendar.link')}
-              value={full}
-              size="small"
-              fullWidth
-              slotProps={{ input: { readOnly: true } }}
-              onFocus={(e) => e.target.select()}
-            />
-            <Button variant="outlined" sx={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={async () => toast(t(await copyText(full) ? 'toast.copied' : 'errors.unexpected_error'))}>
+          <TextField label={t('calendar.link')} value={full} size="small" fullWidth slotProps={{ input: { readOnly: true } }}
+            onFocus={(e) => e.target.select()} />
+          <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+            <Button variant="outlined" onClick={async () => toast(t(await copyText(full) ? 'toast.copied' : 'errors.unexpected_error'))}>
               {t('common.copy')}
             </Button>
+            <Link href={`webcal://${window.location.host}${path}`} variant="body2">{t('calendar.open')}</Link>
           </Stack>
-          <Link href={`webcal://${window.location.host}${path}`} sx={{ alignSelf: 'start' }}>{t('calendar.open')}</Link>
           <Typography variant="body2" color="textSecondary">{t('calendar.help')}</Typography>
           <Alert severity="warning">{t('calendar.warning')}</Alert>
         </Stack>
       )}
       {data && (
-        <Stack spacing={1.5}>
-          <Stack>
-            <Typography variant="body2">{t('calendar.made', { when: when.format(new Date(data.created_at)) })}</Typography>
-            <Typography variant="body2" color="textSecondary">
-              {data.last_read_at ? t('calendar.lastRead', { when: when.format(new Date(data.last_read_at)) }) : t('calendar.notRead')}
-            </Typography>
-          </Stack>
+        <>
           <Stack>
             <FormControlLabel
               control={<Switch checked={data.show_amounts} disabled={busy} onChange={(e) => setAmounts(e.target.checked)} />}
               label={t('calendar.showAmounts')}
             />
-            {!data.show_amounts && <Typography variant="caption" color="textSecondary">{t('calendar.amountsOff')}</Typography>}
+            <Typography variant="caption" color="textSecondary">{t(data.show_amounts ? 'calendar.amountsOn' : 'calendar.amountsOff')}</Typography>
           </Stack>
-          <Stack direction="row" spacing={1}>
-            <Button variant="outlined" disabled={busy} onClick={() => setAsking('replace')}>{t('calendar.replace')}</Button>
-            <Button variant="outlined" color="error" disabled={busy} onClick={() => setAsking('off')}>{t('calendar.turnOff')}</Button>
+          <Stack direction="row" spacing={2} sx={{ borderTop: 1, borderColor: 'divider', pt: 2 }}>
+            <Button disabled={busy} sx={{ ...quiet, color: 'primary.main' }} onClick={() => setAsking('replace')}>{t('calendar.replace')}</Button>
+            <Button color="error" disabled={busy} sx={quiet} onClick={() => setAsking('off')}>{t('calendar.turnOff')}</Button>
           </Stack>
-        </Stack>
+        </>
       )}
       <Dialog open={asking !== null} onClose={() => setAsking(null)} fullWidth maxWidth="xs">
         <DialogTitle>{asking === 'off' ? t('calendar.offTitle') : t('calendar.replaceTitle')}</DialogTitle>
@@ -138,6 +134,6 @@ export function CalendarLink({ book }: { book: Book }) {
           )}
         </DialogFooter>
       </Dialog>
-    </Stack>
+    </FormSection>
   )
 }

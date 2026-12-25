@@ -12,12 +12,6 @@ def _month_start(d: date, months_back: int = 0) -> date:
 
 
 def dashboard(db: Session, book_id: UUID, today: date | None = None) -> dict:
-    # The book's own date, as budgets use, not the server's.
-    today = today or db.execute(text("select (now() at time zone timezone)::date from books where id = :b"),
-                                {"b": book_id}).scalar() or date.today()
-    this_month, last_month, six_back = _month_start(today), _month_start(today, 1), _month_start(today, 5)
-    p = {"b": book_id, "this": this_month, "last": last_month, "six": six_back}
-
     def rows(sql: str):
         return [dict(r) for r in db.execute(text(sql), p).mappings()]
 
@@ -26,16 +20,23 @@ def dashboard(db: Session, book_id: UUID, today: date | None = None) -> dict:
         "select b.base_currency, coalesce(sum(bc.converted_balance), 0)::bigint as net_worth,"
         "       count(bc.account_id) filter (where bc.converted_balance is null) as missing_rates,"
         "       coalesce(sum(bc.converted_balance) filter (where bc.converted_balance > 0), 0)::bigint as assets,"
-        "       coalesce(-sum(bc.converted_balance) filter (where bc.converted_balance < 0), 0)::bigint as debts"
+        "       coalesce(-sum(bc.converted_balance) filter (where bc.converted_balance < 0), 0)::bigint as debts,"
+        "       (now() at time zone b.timezone)::date as today,"
+        "       (select source from fx_rates order by as_of desc, fetched_at desc limit 1) as rates_source"
         "  from books b left join book_balances_converted bc on bc.book_id = b.id and bc.in_net_worth"
-        " where b.id = :b group by b.base_currency"), p).mappings().first()
+        " where b.id = :b group by b.base_currency, b.timezone"), {"b": book_id}).mappings().first()
+    # The book's own date, as budgets use, not the server's.
+    today = today or (nw and nw["today"]) or date.today()
+    this_month, last_month, six_back = _month_start(today), _month_start(today, 1), _month_start(today, 5)
+    p = {"b": book_id, "this": this_month, "last": last_month, "six": six_back}
+
     cashflow = rows("select month, spent, income, not_converted from book_monthly_cashflow"
                     " where book_id = :b and month between :six and :this order by month")
     by_month = {r["month"]: r for r in cashflow}
     return {
+        "today": today if nw else None,         # the book's, for the caller; not part of the answer
         "currency": nw["base_currency"] if nw else None,
-        "rates_source": db.execute(text("select source from fx_rates order by as_of desc, fetched_at desc limit 1")).scalar()
-                        if nw else None,
+        "rates_source": nw["rates_source"] if nw else None,
         "net_worth": nw["net_worth"] if nw else 0,
         "net_worth_missing_rates": nw["missing_rates"] if nw else 0,
         "assets": nw["assets"] if nw else 0,

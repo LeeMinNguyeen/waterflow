@@ -42,6 +42,9 @@ Every test must pass (the public docs' Tests page has the current count). The ba
 (`sudo apt install postgresql-client-17`). `scripts/dev.sh` uses the same database as `docker compose up`;
 `docker compose down -v` resets everything.
 
+`python ../scripts/cloud/assistant_eval.py` tries the Assistant's prompt and tools from source, without a server
+(`--help`). A new Assistant tool adds its questions to it.
+
 ## Migrations
 
 1. A new file `migrations/<UTC timestamp>_<name>.sql`, plain SQL.
@@ -91,8 +94,8 @@ Rules:
 
 ## Jobs
 
-`app/jobs/scheduler.py`, inside the `waterflow` container, each job once a day at the time set on Server admin
-(`JOBS_HOUR`, UTC, until then; `app/core/jobs.py` says when one is due); a failed one runs again an hour later.
+`app/jobs/scheduler.py`, inside the `waterflow` container, each job once a day at the time set under
+Settings > Server > Maintenance (`JOBS_HOUR`, UTC, until then; `app/core/jobs.py` says when one is due); a failed one runs again an hour later.
 On Cloud Run the server has `RUN_JOBS=off` and a scheduled Cloud Run job runs `python -m app.launch jobs` (one look)
 every hour.
 `account_deletion` (purge after 30 days, expired sessions; ids to `PURGE_LOG` in the backups volume), `backup`
@@ -104,4 +107,7 @@ Exchange Rates with `OXR_APP_ID`).
 - Don't commit `.env`, `.dev/` or any secret.
 - Don't store balances; they are sums of entries.
 - Don't add a setting an operator must fill in; give it a safe default.
-- Don't send raw transactions, notes, account names or people to an AI model (when AI is built).
+- An AI model reads a book only through `app/domain/assistant_tools.py`: read only, the signed-in user's rows, never
+  card or account last digits.
+- A column added to `accounts` or `contacts` needs its own `grant insert (...), update (...)` to `app_user`: the
+  table-wide grants are gone so the AI mark can't be written. Only a session with `ai_save` sets it.

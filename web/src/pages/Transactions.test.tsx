@@ -150,6 +150,13 @@ describe("amount and no-category filters, with the list's total (waterflow#103)"
     expect(api.calls.some((c) => c.path === '/v1/books/b1/transactions/summary' && c.url.includes('type=expense'))).toBe(true)
   })
 
+  it('ignores a date in the address that is not a date', async () => {
+    const calls = server()
+    await renderApp(<Transactions book={book} />, { route: '/books/b1/transactions?from=x&to=2026-02-31&type=expense' })
+    expect(await screen.findByText('Phở Thìn')).toBeInTheDocument()
+    expect(calls.calls.filter((c) => /[?&](from|to)=/.test(c.url))).toEqual([])
+  })
+
   it('clears both dates at once', async () => {
     withSummary()
     await renderApp(<Transactions book={book} />, { route: '/books/b1/transactions?from=2025-10-01&to=2025-10-31' })
@@ -326,5 +333,55 @@ describe('recently deleted (waterflow#119)', () => {
     const list = await screen.findByRole('dialog', { name: 'Recently deleted' })
     await within(list).findByText('Bánh mì')
     expect(within(list).queryByRole('button', { name: 'Restore' })).toBeNull()
+  })
+})
+
+describe("the account's balance after each transaction (waterflow#266)", () => {
+  afterEach(() => { desktop(false); localStorage.clear() })
+  const after = (t: Transaction, balances: [string, number][]): Transaction =>
+    ({ ...t, balances_after: balances.map(([account_id, balance]) => ({ account_id, balance })) })
+  const rows = [
+    after(txn('2025-10-29', 'expense', [['cash', -85_000]], 'Phở Thìn'), [['cash', 1_165_000]]),
+    after(txn('2025-10-28', 'transfer', [['bank', -5_000_000], ['cash', 5_000_000]]), [['bank', 13_420_000], ['cash', 1_250_000]]),
+  ]
+  const serve = () => fakeApi({
+    'GET /v1/currencies': currencies,
+    'GET /v1/books/b1/transactions': { items: rows, next: null },
+    'GET /v1/books/b1/accounts': accounts,
+    'GET /v1/books/b1/categories': [],
+  })
+
+  it('shows it in small grey text under the amount on a phone', async () => {
+    serve()
+    await renderApp(<Transactions book={book} />, { route: '/books/b1/transactions' })
+    const balance = await screen.findByText('₫1,165,000')
+    expect(balance).toHaveStyle({ color: '#5E5E66', fontSize: '12px' })
+    expect(within(screen.getByRole('button', { name: /Phở Thìn/ })).getByText('−₫85,000')).toBeInTheDocument()
+  })
+
+  it('has a Balance column on a computer without a filter, and a transfer shows the account the money left', async () => {
+    desktop(true)
+    serve()
+    await renderApp(<Transactions book={book} />, { route: '/books/b1/transactions' })
+    expect(await screen.findByText('₫13,420,000')).toBeInTheDocument()
+    expect(screen.getByText('Balance')).toBeInTheDocument()
+    expect(screen.getByText('₫1,165,000')).toBeInTheDocument()
+    expect(screen.queryByText('₫1,250,000')).not.toBeInTheDocument()
+  })
+
+  it("shows the receiving account's balance on a transfer while the list is filtered to it", async () => {
+    desktop(true)
+    serve()
+    await renderApp(<Transactions book={book} />, { route: '/books/b1/transactions?account_id=cash' })
+    expect(await screen.findByText('₫1,250,000')).toBeInTheDocument()
+    expect(screen.queryByText('₫13,420,000')).not.toBeInTheDocument()
+  })
+
+  it('hides it with Hide amounts', async () => {
+    localStorage.setItem('waterflow.hideAmounts', '1')
+    serve()
+    await renderApp(<Transactions book={book} />, { route: '/books/b1/transactions' })
+    expect((await screen.findAllByText(/••••/)).length).toBeGreaterThanOrEqual(4)
+    expect(document.body.textContent).not.toMatch(/\d,\d{3}/)
   })
 })

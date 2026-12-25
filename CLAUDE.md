@@ -40,6 +40,20 @@ docker compose down -v                  # stop and DELETE the local database, se
 
 Faster loops: `backend/CLAUDE.md` (pytest, uvicorn --reload) and `web/CLAUDE.md` (Vite, proxied to the API).
 
+Claude Code cloud sessions set themselves up when they start (`.claude/hooks/session-start.sh`, no Docker). If
+`/opt/waterflow-dev` is missing later, run `scripts/cloud/setup.sh`.
+
+```bash
+scripts/cloud/setup.sh                  # what the hook runs: Python 3.14, PostgreSQL 17, web/dist
+scripts/cloud/test.sh                   # the backend suite on four throwaway clusters (or any pytest arguments)
+scripts/cloud/app.sh start              # port 8000, with test data; app.sh stop, app.sh reset
+node scripts/cloud/browser-check.mjs    # sign-in and screenshots: 1280 and 390, light and dark, en and vi
+scripts/cloud/llm.sh start              # optional local model for AI provider checks
+```
+
+The workspace rules, the agents and the seeded test data come from the private waterflow-docs. After adding it (and
+waterflow-landing) to a session, run `scripts/cloud/setup.sh` and read `../CLAUDE.md`.
+
 ## Rules
 
 - **Operators run this, not us.** Anything that needs a manual step, an account somewhere, or reading our docs
@@ -86,6 +100,24 @@ another, never stacked.
 - Start the summary with the number of Important findings, and say plainly when there's nothing to fix.
 - After three review-and-fix rounds, stop and report instead of fixing again. `ultra` only when the project owner
   asks.
+
+## Order of work for a new feature
+
+1. System design and plan, filed as a GitHub issue, listing the choices the project owner has to make. Wait for them.
+2. UI design, drawn and approved by the project owner before a screen is coded.
+3. Implementation.
+
+Every new feature is also assessed for whether the AI (the Assistant and MCP) should be able to use it. When it needs a
+tool for that, file an issue for the tool.
+
+## How code is written
+
+Efficiency comes before readability: less code, fewer steps and faster code, with fewer comments and helpers that
+exist only for readers. The project owner still reviews the code and asks about what is unclear.
+
+Exception: sign-in, AI keys, money calculations and database changes stay easy to read.
+
+This covers how code is written. Every rule on tests, security and review stays as it is.
 
 ## Code comments
 

@@ -47,24 +47,14 @@ describe('phone layout (waterflow#28)', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/books/b2')
   })
 
-  it('keeps the rest under More: book settings, profile, sign out, and server admin for the admin', async () => {
+  it('keeps the rest under More: recurring, people, assistant, settings, sign out', async () => {
     server(false)
     await page()
     await userEvent.click(screen.getByRole('button', { name: 'More' }))
     const sheet = await screen.findByRole('presentation')
-    expect(within(sheet).getAllByRole('button').map((b) => b.textContent)).toEqual(['Recurring', 'People', 'Book settings', 'Profile and security', 'Sign out'])
+    expect(within(sheet).getAllByRole('button').map((b) => b.textContent)).toEqual(['Recurring', 'People', 'Assistant', 'Settings', 'Sign out'])
     await userEvent.click(within(sheet).getByRole('button', { name: 'People' }))
     expect(screen.getByTestId('where')).toHaveTextContent('/books/b1/people')
-  })
-
-  it('shows Server admin under More to the admin', async () => {
-    server(true)
-    await page()
-    await screen.findByRole('button', { name: 'More' })
-    await new Promise((r) => setTimeout(r, 20)) // /v1/me answers
-    await userEvent.click(screen.getByRole('button', { name: 'More' }))
-    const sheet = await screen.findByRole('presentation')
-    expect(within(sheet).getByText('Server admin')).toBeInTheDocument()
   })
 })
 

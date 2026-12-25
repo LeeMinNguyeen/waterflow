@@ -822,6 +822,22 @@ describe("adding on a phone, the owner's concept (waterflow#143)", () => {
     expect(api.writes()[0].body).toMatchObject({ entries: [{ account_id: 'acb', amount: -300_000 }] })
   })
 
+  it('asks to check an amount carried into a book whose currency has more decimals (#201)', async () => {
+    fakeApi({
+      'GET /v1/currencies': currencies,
+      'GET /v1/books': [book, { ...book, id: 'b2', name: 'Trip', base_currency: 'USD' }],
+      'GET /v1/books/b1/accounts': [cash],
+      'GET /v1/books/b1/categories': [],
+      'GET /v1/books/b2/accounts': [{ ...cash, id: 'usd', name: 'Dollars', currency: 'USD' }],
+      'GET /v1/books/b2/categories': [],
+    })
+    await renderApp(<TxnDialog book={book} txn={null} defaults={{ account: 'cash' }} onClose={() => {}} />)
+    await userEvent.type(await screen.findByLabelText('Amount'), '125')
+    await userEvent.click(await screen.findByRole('button', { name: 'Book: Personal' }))
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Switch book' })).getByText('Trip'))
+    expect(await screen.findByText('Check the amount: the currency changed after you typed it.')).toBeInTheDocument()
+  })
+
   it('keeps edit history and delete in the ⋮ menu when editing', async () => {
     phoneServer()
     await renderApp(<TxnDialog book={book} txn={lunch} onClose={() => {}} />)
@@ -1581,5 +1597,22 @@ describe('repeating a new transaction (waterflow#106)', () => {
       await waitFor(() => expect(api.writes()).toHaveLength(1))
       expect(api.writes()[0].body).toMatchObject({ repeat: { mode: 'remind', every: 1, unit: 'month' } })
     })
+  })
+})
+
+describe('an amount typed before the account is picked (#201)', () => {
+  it('asks to check it once an account with more decimals is picked', async () => {
+    const usd: Account = { ...cash, id: 'usd', name: 'Dollars', currency: 'USD' }
+    fakeApi({
+      'GET /v1/currencies': currencies,
+      'GET /v1/books/b1/accounts': [cash, usd],
+      'GET /v1/books/b1/categories': [],
+    })
+    await renderApp(<TxnDialog book={book} txn={null} onClose={() => {}} />)
+    await userEvent.type(await screen.findByLabelText(/^Amount/), '125')
+    await userEvent.click(screen.getByRole('combobox', { name: /^Account/ }))
+    await userEvent.click(screen.getByRole('option', { name: /Dollars/ }))
+    expect(screen.getByText('Check the amount: the currency changed after you typed it.')).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Amount/)).toHaveValue('125')
   })
 })

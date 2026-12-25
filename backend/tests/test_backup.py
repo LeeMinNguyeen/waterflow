@@ -62,7 +62,7 @@ def source():
         ("select set_config('app.user_id', :u, true)", {"u": u}),
         ("insert into users (id, username) values (:u, 'backup_user')", {"u": u}),
         ("insert into books (id, created_by, name, base_currency, timezone) values (:b, :u, 'Home', 'USD', 'UTC')", {"b": b, "u": u}),
-        ("insert into accounts (id, book_id, name, kind, currency) values (:a, :b, 'Checking', 'checking', 'USD')", {"a": a, "b": b}),
+        ("insert into accounts (id, book_id, name, kind, currency, ai_added_for) values (:a, :b, 'Checking', 'checking', 'USD', :u)", {"a": a, "b": b, "u": u}),
         ("insert into transactions (id, book_id, type, occurred_on) values (:t, :b, 'opening_balance', '2026-10-01')", {"t": t, "b": b}),
         ("insert into entries (book_id, transaction_id, account_id, amount) values (:b, :t, :a, 100000)", {"b": b, "t": t, "a": a}),
         autocommit=False)
@@ -135,10 +135,13 @@ def snapshot(database):
 
 
 def test_restore_commands_documented():
-    assert len(RESTORE) == 6 and RESTORE[0].startswith("psql") and RESTORE[3].startswith("pg_restore --no-owner")
-    assert "'sessions', 'remembered_devices', 'password_resets', 'calendar_feeds'" in RESTORE[4]
+    assert len(RESTORE) == 9 and RESTORE[0].startswith("psql") and RESTORE[3].startswith("pg_restore --no-owner")
+    assert "'sessions', 'remembered_devices', 'password_resets', 'calendar_feeds', 'ai_user_keys', 'mcp_connections', 'mcp_clients', 'ai_auto_save'" in RESTORE[4]
     assert "update public.invites set revoked_at = now() where used_at is null and revoked_at is null and expires_at > now()" in RESTORE[5]
     assert "update public.instance_settings set signup = 'invite'" in RESTORE[5]
+    assert "update public.ai_server set provider_id = null, key_ciphertext = null" in RESTORE[6]
+    assert "update public.instance_settings set mcp_on = false" in RESTORE[7]
+    assert "update public.books set ai_confirmed_at = null, ai_confirmed_by = null" in RESTORE[8]
 
 
 def test_backup_restores_everything(source, target, tmp_path):
@@ -149,6 +152,8 @@ def test_backup_restores_everything(source, target, tmp_path):
     assert before["rows"]["users"] == before["rows"]["transactions"] == before["rows"]["entries"] == 1
     for part in before:
         assert after[part] == before[part], part
+    marked = "select ai_added_for from accounts"
+    assert sql(target, marked) == sql(source, marked) != [(None,)]
     # The list of applied migrations came back: the server won't run them again.
     assert sql(target, "select version from waterflow.migrations order by 1") == \
         sql(source, "select version from waterflow.migrations order by 1")
@@ -310,6 +315,17 @@ def test_a_restore_adds_only_the_purged_accounts_the_server_lacks(live, tmp_path
     assert (backups / "purged_accounts.jsonl").read_text() == known + "\n" + new + "\n"
 
 
+def test_a_restore_keeps_a_list_without_a_final_newline_readable(live, tmp_path):
+    from app.jobs import restore as web_restore
+    name, dump = live
+    known = json.dumps({"user_id": str(uuid.uuid4()), "purged_at": "2026-10-20T00:00:00Z"})
+    new = json.dumps({"user_id": str(uuid.uuid4()), "purged_at": "2026-10-21T00:00:00Z"})
+    backups = requested(tmp_path, dump.read_bytes(), new + "\n")
+    (backups / "purged_accounts.jsonl").write_text(known)
+    assert web_restore.restore_if_requested(libpq_url(name), str(backups)) == "done"
+    assert (backups / "purged_accounts.jsonl").read_text() == known + "\n" + new + "\n"
+
+
 def test_a_request_that_is_a_link_is_not_followed(live, tmp_path):
     """The API leaves the request in a folder it can write: a link there in place of a backup is refused, and what it
     points at is never read or touched."""
@@ -454,7 +470,15 @@ def test_a_restore_signs_everyone_out(live, tmp_path):
         f"insert into invites (code_sha256, expires_at, used_by, used_at) values (sha256('used'), now() + interval '1 day', {who}, now())",
         "update instance_settings set signup = 'open'",
         f"insert into calendar_feeds (book_id, user_id, token_sha256) select book_id, user_id, sha256('c') from book_members"
-        f" where user_id = {who} limit 1")
+        f" where user_id = {who} limit 1",
+        "insert into mcp_clients (name, redirect_uris) values ('app', array['https://app.example/cb'])",
+        f"insert into mcp_connections (user_id, client_id, client_name, redirect_uri, resource, code_sha256,"
+        f" code_challenge, code_expires_at) select {who}, id, name, redirect_uris[1], 'r', sha256('m'), 'c', now()"
+        " from mcp_clients",
+        "update instance_settings set mcp_on = true",
+        f"update books set mcp_allowed_at = now(), mcp_write_allowed_at = now() where id in (select book_id from book_members where user_id = {who})",
+        f"update books set ai_confirmed_at = now(), ai_confirmed_by = {who} where id in (select book_id from book_members where user_id = {who})",
+        f"insert into ai_auto_save (book_id, user_id) select book_id, user_id from book_members where user_id = {who} limit 1")
     assert sql(name, "select count(*) from calendar_feeds") == [(1,)]
     signed_in = tmp_path / "with-sessions"
     signed_in.mkdir()
@@ -462,9 +486,36 @@ def test_a_restore_signs_everyone_out(live, tmp_path):
     backups = requested(tmp_path, Path(dump).read_bytes())
     assert web_restore.restore_if_requested(libpq_url(name), str(backups)) == "done"
     assert sql(name, "select (select count(*) from sessions) + (select count(*) from remembered_devices)"
-                     " + (select count(*) from password_resets) + (select count(*) from calendar_feeds)") == [(0,)]
+                     " + (select count(*) from password_resets) + (select count(*) from calendar_feeds)"
+                     " + (select count(*) from mcp_connections) + (select count(*) from mcp_clients)") == [(0,)]
+    assert sql(name, "select mcp_on from instance_settings") == [(False,)]
+    assert sql(name, "select count(*) from books where mcp_allowed_at is not null"
+                     " or mcp_write_allowed_at is not null") == [(0,)]
+    assert sql(name, "select (select count(*) from books where ai_confirmed_at is not null)"
+                     " + (select count(*) from ai_auto_save)") == [(0,)]
     assert sql(name, "select code_sha256 = sha256('open'), revoked_at is not null from invites order by 1") == [(False, False), (True, True)]
     assert sql(name, "select signup from instance_settings") == [("invite",)]
+
+
+@pytest.mark.parametrize("server_key,kept", [("'\\x01'", 0), ("null", 1)])
+def test_a_restore_deletes_the_saved_ai_keys(live, tmp_path, server_key, kept):
+    """One removed after the backup would work again. The server keeps using a provider that needs no key."""
+    from app.jobs import backup, restore as web_restore
+    name, _ = live
+    who = "(select id from users where username = 'backup_user')"
+    sql(name, "insert into ai_providers (name, base_url, model) values ('local', 'http://127.0.0.1:1/v1', 'm')",
+        f"insert into ai_user_keys (user_id, provider_id, key_ciphertext) select {who}, id, '\\x01' from ai_providers",
+        f"insert into ai_server_keys (provider_id, key_ciphertext) select id, {server_key} from ai_providers",
+        "update ai_server set monthly_limit = 7")
+    with_keys = tmp_path / "with-keys"
+    with_keys.mkdir()
+    dump, _, _ = backup.run_backup(libpq_url(name), str(with_keys))
+    backups = requested(tmp_path, Path(dump).read_bytes())
+    assert web_restore.restore_if_requested(libpq_url(name), str(backups)) == "done"
+    assert sql(name, "select count(*) from ai_user_keys") == [(0,)]
+    assert sql(name, "select count(*) from ai_server_keys") == [(kept,)]
+    assert sql(name, "select monthly_limit from ai_server") == [(7,)]
+    assert sql(name, "select name from ai_providers") == [("local",)]
 
 
 def test_signing_out_skips_tables_an_older_backup_lacks():

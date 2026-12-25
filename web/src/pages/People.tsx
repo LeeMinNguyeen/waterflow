@@ -21,11 +21,13 @@ import { useErrorText } from '../components/errors'
 import { currentLanguage } from '../i18n'
 import { send, type Book, type Contact } from '../lib/api'
 import { useFormatMoney } from '../lib/hideAmounts'
+import { useAiMark } from '../lib/aiMark'
 import { useContacts, useCurrencies } from '../lib/queries'
 import { PersonDialog } from './PersonDialog'
 import { PageHeader } from '../components/Page'
 
 export function People({ book }: { book: Book }) {
+  const aiMark = useAiMark()
   const formatMoney = useFormatMoney()
   const { t } = useTranslation()
   const errorText = useErrorText()
@@ -81,7 +83,7 @@ export function People({ book }: { book: Book }) {
                 )}>
                 <ListItemButton sx={{ px: 0, minHeight: 56 }} onClick={() => navigate(`/books/${book.id}/transactions?account_id=${p.id}`)}>
                   <ListItemText primary={<Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}><span>{p.name}</span>{p.archived_at && <Chip size="small" label={t('cat.archived')} />}</Stack>}
-                    secondary={[standing(p), p.note].filter(Boolean).join(' · ')} />
+                    secondary={[standing(p), p.note, aiMark(p)].filter(Boolean).join(' · ')} />
                 </ListItemButton>
               </ListItem>
             ))}

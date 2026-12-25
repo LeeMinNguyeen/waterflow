@@ -178,7 +178,68 @@ export type InstallmentPlan = {
   left_to_bill: number
 }
 
-export type Account = {
+export type AiMarked = { ai_added_for?: string | null; ai_edited_for?: string | null }
+
+export type AiProvider = { id: string; name: string; base_url: string; model: string; models: string[]; server_key: { has_key: boolean; usable: boolean } | null }
+export type AiChoice = { provider_id: string; model: string; own_key: boolean }
+export type AiOwnKey = { provider_id: string; usable: boolean; saved_at: string; models?: string[] }
+export type AssistantModel = { provider_id: string; provider: string; model: string; own_key: boolean }
+export type Ai = {
+  providers: AiProvider[]
+  server: { provider_id: string; has_key: boolean; usable: boolean; monthly_limit: number } | null
+  own_key: AiOwnKey | null
+  own_keys: AiOwnKey[]
+  own_keys_allowed: boolean
+  default: { provider_id: string; model: string } | null
+  choice: AiChoice | null
+  monthly_limit: number
+}
+
+export type AssistantStatus = {
+  on: boolean; key: 'server' | 'own' | null; questions_used: number; monthly_limit: number; auto_save: boolean
+  models: AssistantModel[]; default: AssistantModel | null
+}
+export type AssistantChat = { id: string; title: string; shared: boolean; mine: boolean; author: string; last_message_at: string; provider_id: string | null; model: string | null; own_key: boolean | null }
+export type AssistantTool = { name: string; arguments: Record<string, unknown> }
+export type AssistantShows = Record<string, string | undefined> & { was?: never; now?: never }
+export type AssistantStep = AssistantShows | { was: Record<string, string | undefined>; now: Record<string, string | undefined> }
+export type AssistantDraft = {
+  id: string
+  saved_at: string | null
+  auto: boolean
+  steps: AssistantStep[]
+  records: { type: 'transaction' | 'account' | 'contact' | 'category'; id: string; gone: boolean }[]
+}
+export type AssistantMessage = {
+  id: string; role: 'user' | 'assistant'; content: string; tools: AssistantTool[]; error: string | null; created_at: string
+  drafts: AssistantDraft[]
+}
+export type AssistantEvent =
+  | { type: 'text'; text: string }
+  | ({ type: 'tool' } & AssistantTool)
+  | { type: 'draft'; saved: boolean }
+  | { type: 'model' }
+  | { type: 'done' }
+  | { type: 'error'; code: string }
+
+// Server-sent events from a POST, which EventSource can't make.
+export async function stream(path: string, body: unknown, on: (event: AssistantEvent) => void, onOpen: () => void): Promise<void> {
+  const res = await reach(path, { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) })
+  if (!res.ok) await fail(res)
+  onOpen()
+  const reader = res.body!.getReader()
+  const decoder = new TextDecoder()
+  let rest = ''
+  for (;;) {
+    const { done, value } = await reader.read().catch(() => { throw new ApiError(0, 'server_unreachable') })
+    if (done) return
+    const lines = (rest + decoder.decode(value, { stream: true })).split('\n')
+    rest = lines.pop()!
+    for (const line of lines) if (line.startsWith('data: ')) on(JSON.parse(line.slice(6)) as AssistantEvent)
+  }
+}
+
+export type Account = AiMarked & {
   id: string
   name: string
   kind: AccountKind
@@ -226,7 +287,7 @@ export const categoryKindFor: Record<TxnType, CategoryKind | null> = {
 }
 
 export type Entry = { account_id: string; amount: number; currency?: string }
-export type Transaction = {
+export type Transaction = AiMarked & {
   id: string
   type: TxnType
   occurred_on: string
@@ -243,6 +304,7 @@ export type Transaction = {
   created_by: string | null
   modified_by: string | null
   running_balance: number | null
+  balances_after?: { account_id: string; balance: number }[] | null
   recurring_id?: string | null
   due_on?: string | null
 }
@@ -290,7 +352,7 @@ export type Dashboard = {
   upcoming: UpcomingItem[]
 }
 
-export type Contact = {
+export type Contact = AiMarked & {
   id: string
   name: string
   note: string | null
@@ -357,3 +419,12 @@ export type UpcomingItem = {
   due_on: string
   overdue: boolean
 }
+
+export type McpBook = { id: string; name: string; role: string; allowed: boolean; changes: boolean; shared: boolean }
+export type McpConnection = { id: string; app: string; sends_to: string; created_at: string; last_used_at: string; books: string[]; write: string[] }
+export type Mcp = { on: boolean; address: string; guide_url: string | null; books: McpBook[]; connections: McpConnection[]; waiting: number }
+export type McpChange = {
+  id: string; book_id: string; book: string; app: string; created_at: string; saved_at: string | null; can_save: boolean
+  steps: AssistantStep[]; records: { type: 'transaction' | 'account' | 'contact' | 'category'; id: string }[]
+}
+export type McpConsent = { app: string; sends_to: string; books: McpBook[] }

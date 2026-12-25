@@ -41,10 +41,13 @@ npm run lint && npm test && npm run build
 Before sign-in: Sign in, Join (two steps: the invite code from `/join?code=` and the language, then the account),
 Reset password (`/reset?token=`), Set up this server (only while the server has no admin); sign-in, setup and reset
 have the language button at the window's top right (`PublicPage`), Join its own dropdown. Signed in: Create a book,
-Dashboard, Add/edit transaction, Transactions, Accounts (with people), Categories and budgets, Book settings, Profile
-and security (appearance, profile and language, password, two-step with recovery codes, signed-in devices, sign-out
-after inactivity, export, delete account), Server admin (admin only: server name, sign-up mode, updates, the daily
-jobs, invites with link and QR, accounts, reset links), Account closing. Desktop first; phones get a working layout
+Dashboard, Add/edit transaction, Transactions, Accounts (with people), Categories and budgets, Settings, Account
+closing. Settings (`pages/Settings.tsx`) is one menu: You (profile and appearance; password, two-step and signed-in
+devices; AI key and apps; your data and deleting the account), the open book (general and delete; members; calendar;
+AI access) and, for the admin, Server (name, sign-up and updates; invites and accounts; daily jobs, backups and
+restore; AI providers; usage).
+Phones show the menu, then one page each; a desktop keeps the menu beside the page. Someone with no book reaches the
+You and Server pages at `/settings`. Desktop first; phones get a working layout
 until the mobile app ships.
 
 ## Rules

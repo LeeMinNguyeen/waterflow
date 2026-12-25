@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { Instance, Me } from '../lib/api'
 import { fakeApi } from '../test/fakeApi'
 import { renderApp } from '../test/render'
-import { Admin } from './Admin'
+import { settingsAt, SettingsScreen } from '../test/settings'
 
 const admin: Me = {
   id: 'u1',
@@ -44,28 +44,10 @@ function server(usage: unknown = numbers) {
   })
 }
 
-describe('the Usage tab on Server admin (waterflow#229)', () => {
-  it('shows the Server tab first and the Usage tab at ?tab=usage', async () => {
-    server()
-    await renderApp(<Admin />)
-    expect(await screen.findByRole('heading', { name: 'Updates' })).toBeInTheDocument()
-    expect(screen.queryByText('Features, last 30 days')).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('tab', { name: 'Usage' }))
-    expect(await screen.findByText('Features, last 30 days')).toBeInTheDocument()
-    expect(screen.getByTestId('where')).toHaveTextContent('?tab=usage')
-    expect(screen.queryByRole('heading', { name: 'Updates' })).not.toBeInTheDocument()
-  })
-
-  it('opens the Usage tab from the address', async () => {
-    server()
-    await renderApp(<Admin />, { route: '/admin?tab=usage' })
-    expect(await screen.findByText('Features, last 30 days')).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Usage', selected: true })).toBeInTheDocument()
-  })
-
+describe('the usage page (waterflow#229)', () => {
   it('shows the tiles, the days and each feature with its people and times, in the order given', async () => {
     server()
-    await renderApp(<Admin />, { route: '/admin?tab=usage' })
+    await renderApp(<SettingsScreen />, { route: settingsAt('server/usage') })
     const tile = async (label: string, value: string) => expect((await screen.findByText(label)).parentElement).toHaveTextContent(value)
     await tile('People', '14')
     await tile('Active today', '6')
@@ -83,7 +65,7 @@ describe('the Usage tab on Server admin (waterflow#229)', () => {
 
   it('shows the off state without numbers, and the switch turns collecting on', async () => {
     const api = server(off)
-    await renderApp(<Admin />, { route: '/admin?tab=usage' })
+    await renderApp(<SettingsScreen />, { route: settingsAt('server/usage') })
     expect(await screen.findByText('Usage numbers are off')).toBeInTheDocument()
     expect(screen.queryByText('Features, last 30 days')).not.toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Keep for' })).toHaveAttribute('aria-disabled', 'true')
@@ -93,7 +75,7 @@ describe('the Usage tab on Server admin (waterflow#229)', () => {
 
   it('sends the retention', async () => {
     const api = server()
-    await renderApp(<Admin />, { route: '/admin?tab=usage' })
+    await renderApp(<SettingsScreen />, { route: settingsAt('server/usage') })
     await userEvent.click(await screen.findByRole('combobox', { name: 'Keep for' }))
     await userEvent.click(await screen.findByRole('option', { name: '180 days' }))
     await waitFor(() => expect(api.writes()).toContainEqual(expect.objectContaining({ path: '/v1/admin/instance', body: { usage_keep_days: 180 } })))
@@ -101,7 +83,7 @@ describe('the Usage tab on Server admin (waterflow#229)', () => {
 
   it('asks before deleting the numbers', async () => {
     const api = server()
-    await renderApp(<Admin />, { route: '/admin?tab=usage' })
+    await renderApp(<SettingsScreen />, { route: settingsAt('server/usage') })
     await userEvent.click(await screen.findByRole('button', { name: 'Delete the numbers collected' }))
     const dialog = within(await screen.findByRole('dialog'))
     expect(api.writes()).toHaveLength(0)
@@ -115,7 +97,7 @@ describe('the Usage tab on Server admin (waterflow#229)', () => {
   it('says so inside the dialog when deleting fails', async () => {
     const api = server()
     api.routes['DELETE /v1/admin/usage'] = new Response(JSON.stringify({ detail: 'admin_only' }), { status: 403 })
-    await renderApp(<Admin />, { route: '/?tab=usage' })
+    await renderApp(<SettingsScreen />, { route: settingsAt('server/usage') })
     await userEvent.click(await screen.findByRole('button', { name: 'Delete the numbers collected' }))
     const dialog = await screen.findByRole('dialog')
     await userEvent.click(within(dialog).getByRole('button', { name: /^Delete/ }))
@@ -124,7 +106,7 @@ describe('the Usage tab on Server admin (waterflow#229)', () => {
 
   it('reads in Vietnamese', async () => {
     server()
-    await renderApp(<Admin />, { route: '/admin?tab=usage', lang: 'vi' })
+    await renderApp(<SettingsScreen />, { route: settingsAt('server/usage'), lang: 'vi' })
     expect(await screen.findByText('Tính năng được dùng, 30 ngày qua')).toBeInTheDocument()
     expect(screen.getByText('12 người · 412 lần')).toBeInTheDocument()
     expect(screen.getByText('Thêm khoản chi')).toBeInTheDocument()

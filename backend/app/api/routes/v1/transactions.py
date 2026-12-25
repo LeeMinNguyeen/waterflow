@@ -36,6 +36,11 @@ class NewEntry(Entry):
     amount: Annotated[int, Field(ge=-MAX_AMOUNT, le=MAX_AMOUNT)]
 
 
+class AccountBalance(BaseModel):
+    account_id: UUID
+    balance: int                               # in the account's currency
+
+
 class Transaction(BaseModel):
     id: UUID
     type: Type
@@ -52,7 +57,10 @@ class Transaction(BaseModel):
     modified_at: datetime
     created_by: str | None                     # username, or "Deleted user" (the app translates it)
     modified_by: str | None
+    ai_added_for: str | None = None            # username: the Assistant added it for them, or last edited it
+    ai_edited_for: str | None = None
     running_balance: int | None = None         # only when the list is filtered to one account
+    balances_after: list[AccountBalance] | None = None  # only in the list
     recurring_id: UUID | None = None           # the recurring item this records a day of, and that day
     due_on: date | None = None
 
@@ -65,6 +73,8 @@ select t.id, t.type::text as type, t.occurred_on, t.occurred_time, t.posted_on, 
        t.recurring_id, t.due_on,
        (select p.name from people p where p.user_id = t.created_by) as created_by,
        (select p.name from people p where p.user_id = t.modified_by) as modified_by,
+       (select p.name from people p where p.user_id = t.ai_added_for) as ai_added_for,
+       (select p.name from people p where p.user_id = t.ai_edited_for) as ai_edited_for,
        coalesce((select jsonb_agg(jsonb_build_object('account_id', e.account_id, 'amount', e.amount, 'currency', a.currency)
                                   order by e.amount)
                    from entries e join accounts a on a.id = e.account_id where e.transaction_id = t.id), '[]') as entries
@@ -175,21 +185,36 @@ def list_transactions(
         usage.count(db, "filters")
         db.commit()
     c_on, c_tm, c_at, c_id = _uncursor(after) if after else (None, None, None, None)
-    rows = db.execute(text("with " + PEOPLE + SELECT + """,
-       r.running_balance
+    rows = db.execute(text("with " + PEOPLE + """,
+page as (""" + SELECT + """
   from transactions t
-  left join (select e.transaction_id,
-                    sum(e.amount) over (order by t2.occurred_on, t2.occurred_time, t2.created_at, t2.id rows unbounded preceding) as running_balance
-               from entries e join transactions t2 on t2.id = e.transaction_id
-              where e.account_id = cast(:acc as uuid)) r on r.transaction_id = t.id
  where t.book_id = :b""" + FILTERS + """
    and (cast(:c_on as date) is null
         or (t.occurred_on, t.occurred_time, t.created_at, t.id)
            < (cast(:c_on as date), cast(:c_tm as time), cast(:c_at as timestamptz), cast(:c_id as uuid)))
  order by t.occurred_on desc, t.occurred_time desc, t.created_at desc, t.id desc
- limit :n"""), {"b": book_id, **f.params(), "c_on": c_on, "c_tm": c_tm, "c_at": c_at, "c_id": c_id,
-                "n": limit + 1}).mappings().all()
+ limit :n),
+running as (
+  select e.transaction_id, e.account_id,
+         sum(e.amount) over (partition by e.account_id
+                             order by t2.occurred_on, t2.occurred_time, t2.created_at, t2.id) as balance
+    from entries e join transactions t2 on t2.id = e.transaction_id
+   where e.account_id in (select pe.account_id from entries pe where pe.transaction_id in (select id from page))),
+after as (
+  select r.transaction_id,
+         jsonb_agg(jsonb_build_object('account_id', r.account_id, 'balance', r.balance) order by r.account_id) as balances_after
+    from running r
+   where r.transaction_id in (select id from page)
+   group by r.transaction_id)
+select page.*, coalesce(after.balances_after, '[]') as balances_after
+  from page left join after on after.transaction_id = page.id
+ order by page.occurred_on desc, page.occurred_time desc, page.created_at desc, page.id desc"""),
+                      {"b": book_id, **f.params(), "c_on": c_on, "c_tm": c_tm, "c_at": c_at, "c_id": c_id,
+                       "n": limit + 1}).mappings().all()
     items = [Transaction(**r) for r in rows[:limit]]
+    if f.account_id is not None:
+        for t in items:
+            t.running_balance = next((b.balance for b in t.balances_after if b.account_id == f.account_id), None)
     return Page(items=items, next=_cursor(items[-1]) if len(rows) > limit else None)
 
 
@@ -349,15 +374,16 @@ def deleted(book_id: UUID, db: Session = Depends(get_db)) -> list[Deleted]:
     """Deleted in the last 30 days and not brought back, the latest deleted first."""
     get_book(db, book_id)
     rows = db.execute(text("with " + PEOPLE + """
-select distinct on (h.transaction_id) h.transaction_id as id, h.changed_at as deleted_at,
+select h.transaction_id as id, h.changed_at as deleted_at,
        (select p.name from people p where p.user_id = h.changed_by) as deleted_by, s.snapshot
-  from transaction_history h
+  from (select distinct on (transaction_id) * from transaction_history
+         where book_id = :b and action = 'deleted' order by transaction_id, version desc, id desc) h
   join lateral (select x.snapshot from transaction_history x
-                 where x.book_id = h.book_id and x.transaction_id = h.transaction_id and x.action <> 'deleted' and x.version <= h.version
-                 order by x.version desc, x.id desc limit 1) s on true
- where h.book_id = :b and h.action = 'deleted' and h.changed_at > now() - interval '30 days'
-   and not exists (select 1 from transactions t where t.id = h.transaction_id)
- order by h.transaction_id, h.version desc, h.id desc"""), {"b": book_id}).mappings().all()
+                 where x.book_id = h.book_id and x.transaction_id = h.transaction_id and x.action <> 'deleted' and x.version = h.version
+                   and (x.snapshot->>'created_at')::timestamptz = (h.snapshot->>'created_at')::timestamptz
+                 order by x.id desc limit 1) s on true
+ where h.changed_at > now() - interval '30 days'
+   and not exists (select 1 from transactions t where t.id = h.transaction_id)"""), {"b": book_id}).mappings().all()
     out = [Deleted(id=r["id"], deleted_at=r["deleted_at"], deleted_by=r["deleted_by"], type=r["snapshot"]["type"],
                    occurred_on=r["snapshot"]["occurred_on"], occurred_time=r["snapshot"].get("occurred_time"),
                    category_id=r["snapshot"].get("category_id"), payee=r["snapshot"].get("payee"),

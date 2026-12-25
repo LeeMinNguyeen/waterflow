@@ -1,6 +1,6 @@
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet'
 import AddIcon from '@mui/icons-material/Add'
-import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings'
+import AssistantIcon from '@mui/icons-material/AutoAwesomeOutlined'
 import CheckIcon from '@mui/icons-material/Check'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz'
@@ -10,7 +10,6 @@ import ReceiptLongIcon from '@mui/icons-material/ReceiptLong'
 import LogoutIcon from '@mui/icons-material/Logout'
 import RecurringIcon from '@mui/icons-material/EventRepeatOutlined'
 import PeopleIcon from '@mui/icons-material/PeopleOutlined'
-import PersonIcon from '@mui/icons-material/PersonOutlined'
 import SettingsIcon from '@mui/icons-material/Settings'
 import VisibilityIcon from '@mui/icons-material/VisibilityOutlined'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOffOutlined'
@@ -50,6 +49,8 @@ import { TxnContext } from './txnContext'
 import { TxnDialog, type TxnDefaults } from './TxnDialog'
 
 const SIDEBAR = 224
+
+const isAt = (pathname: string, to: string) => pathname === to || (to.endsWith('/settings') && pathname.startsWith(`${to}/`))
 
 function BookSwitcher({ book }: { book: Book }) {
   const { t } = useTranslation()
@@ -113,6 +114,8 @@ function Frame({ book, children, onAdd }: { book: Book; children: ReactNode; onA
   const { pathname } = useLocation()
   const me = useMe()
   const version = useInstance().data?.server_version
+  // The Assistant fills the window and scrolls inside itself.
+  const full = pathname.endsWith('/assistant')
   const canAdd = book.role !== 'viewer'
   const pages = [
     { to: `/books/${book.id}`, label: t('nav.dashboard'), icon: <DashboardIcon /> },
@@ -121,13 +124,13 @@ function Frame({ book, children, onAdd }: { book: Book; children: ReactNode; onA
     { to: `/books/${book.id}/accounts`, label: t('accounts.title'), icon: <AccountBalanceWalletIcon /> },
     { to: `/books/${book.id}/people`, label: t('nav.people'), icon: <PeopleIcon />, phoneMore: true },
     { to: `/books/${book.id}/categories`, label: t('nav.categories'), icon: <CategoryIcon /> },
-    { to: `/books/${book.id}/settings`, label: t('book.settings'), icon: <SettingsIcon /> },
-    ...(me.data?.profile.is_admin ? [{ to: `/books/${book.id}/admin`, label: t('nav.admin'), icon: <AdminPanelSettingsIcon /> }] : []),
+    { to: `/books/${book.id}/assistant`, label: t('nav.assistant'), icon: <AssistantIcon />, phoneMore: true },
+    { to: `/books/${book.id}/settings`, label: t('settings.title'), icon: <SettingsIcon />, phoneMore: true },
   ]
 
   if (!desktop) {
     return (
-      <PhoneFrame book={book} pages={pages} canAdd={canAdd} onAdd={onAdd} admin={!!me.data?.profile.is_admin}>
+      <PhoneFrame book={book} pages={pages} canAdd={canAdd} onAdd={onAdd}>
         {children}
       </PhoneFrame>
     )
@@ -159,7 +162,7 @@ function Frame({ book, children, onAdd }: { book: Book; children: ReactNode; onA
         )}
         <List sx={{ mt: 2.5, py: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
           {pages.map((p) => (
-            <ListItemButton key={p.to} component={RouterLink} to={p.to} selected={pathname === p.to}
+            <ListItemButton key={p.to} component={RouterLink} to={p.to} selected={isAt(pathname, p.to)}
               sx={(theme) => ({ minHeight: 34, py: 0, px: 1.25, borderRadius: '7px', color: 'text.secondary',
                 '&:hover': { bgcolor: theme.palette.divider },
                 '&.Mui-selected, &.Mui-selected:hover': { bgcolor: theme.palette.divider, color: 'text.primary', fontWeight: 500 } })}>
@@ -170,9 +173,8 @@ function Frame({ book, children, onAdd }: { book: Book; children: ReactNode; onA
         </List>
         <Box sx={{ flex: 1 }} />
         <Box sx={{ borderTop: 1, borderColor: 'divider', pt: 1.5, display: 'flex', alignItems: 'center', gap: 1 }}>
-          <ListItemButton component={RouterLink} to={`/books/${book.id}/profile`} selected={pathname.endsWith('/profile')}
-            sx={(theme) => ({ borderRadius: '7px', px: 1.25, minHeight: 34, py: 0, flex: 1, minWidth: 0, color: 'text.secondary', fontSize: 13,
-              '&.Mui-selected, &.Mui-selected:hover': { bgcolor: theme.palette.divider, color: 'text.primary' } })}>
+          <ListItemButton component={RouterLink} to={`/books/${book.id}/settings/you/profile`}
+            sx={{ borderRadius: '7px', px: 1.25, minHeight: 34, py: 0, flex: 1, minWidth: 0, color: 'text.secondary', fontSize: 13 }}>
             <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{me.data?.profile.username}</Box>
           </ListItemButton>
           <Tooltip title={t('auth.signOut')}>
@@ -182,7 +184,7 @@ function Frame({ book, children, onAdd }: { book: Book; children: ReactNode; onA
           </Tooltip>
         </Box>
       </Drawer>
-      <Box component="main" sx={{ flex: 1, minWidth: 0, px: 6, pt: 4.5, pb: 7 }}>
+      <Box component="main" sx={{ flex: 1, minWidth: 0, ...(full ? fill : { px: 6, pt: 4.5, pb: 7 }) }}>
         <UpdatingNotice />
         <BookInvites />
         {children}
@@ -191,13 +193,15 @@ function Frame({ book, children, onAdd }: { book: Book; children: ReactNode; onA
   )
 }
 
+const fill = { height: '100dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }
+
 type Page = { to: string; label: string; icon: ReactNode; phoneMore?: boolean }
 const NAV_HEIGHT = 64
 
 // Phones: the book's name on top opens a list of books; the main pages sit in
 // a bar at the bottom, within reach of a thumb, with the rest under More.
-function PhoneFrame({ book, pages, canAdd, onAdd, admin, children }: {
-  book: Book; pages: Page[]; canAdd: boolean; onAdd: () => void; admin: boolean; children: ReactNode
+function PhoneFrame({ book, pages, canAdd, onAdd, children }: {
+  book: Book; pages: Page[]; canAdd: boolean; onAdd: () => void; children: ReactNode
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -205,12 +209,7 @@ function PhoneFrame({ book, pages, canAdd, onAdd, admin, children }: {
   const books = useBooks()
   const [sheet, setSheet] = useState<'books' | 'more' | null>(null)
   const main = pages.filter((p) => !p.phoneMore).slice(0, 4) // dashboard, transactions, accounts, categories
-  const more: Page[] = [
-    ...pages.filter((p) => p.phoneMore),
-    { to: `/books/${book.id}/settings`, label: t('book.settings'), icon: <SettingsIcon /> },
-    ...(admin ? [{ to: `/books/${book.id}/admin`, label: t('nav.admin'), icon: <AdminPanelSettingsIcon /> }] : []),
-    { to: `/books/${book.id}/profile`, label: t('nav.profile'), icon: <PersonIcon /> },
-  ]
+  const more = pages.filter((p) => p.phoneMore)
   const current = main.some((p) => p.to === pathname) ? pathname : 'more'
   const go = (to: string, state?: unknown) => {
     setSheet(null)
@@ -218,6 +217,18 @@ function PhoneFrame({ book, pages, canAdd, onAdd, admin, children }: {
   }
   const open = (books.data ?? []).filter((b) => !b.archived_at || b.id === book.id)
   const bottom = `calc(${NAV_HEIGHT}px + env(safe-area-inset-bottom))`
+
+  if (pathname.endsWith('/assistant')) {
+    return (
+      <Box component="main" sx={fill}>
+        <Box sx={{ px: 2, pt: 2, '&:empty': { display: 'none' } }}>
+          <UpdatingNotice />
+          <BookInvites />
+        </Box>
+        {children}
+      </Box>
+    )
+  }
 
   return (
     <Box sx={{ minHeight: '100dvh' }}>
@@ -236,7 +247,7 @@ function PhoneFrame({ book, pages, canAdd, onAdd, admin, children }: {
         <BookInvites />
         {children}
       </Box>
-      {canAdd && (
+      {canAdd && !pathname.includes('/settings') && (
         <Fab color="primary" aria-label={t('txn.add')} onClick={onAdd}
           sx={{ position: 'fixed', right: 16, bottom: `calc(${bottom} + 16px)`, boxShadow: '0 6px 16px rgba(0,0,0,.18)' }}>
           <AddIcon />
@@ -272,7 +283,7 @@ function PhoneFrame({ book, pages, canAdd, onAdd, admin, children }: {
       <Drawer anchor="bottom" open={sheet === 'more'} onClose={() => setSheet(null)} slotProps={{ paper: { sx: { borderTopLeftRadius: 16, borderTopRightRadius: 16, pb: 'env(safe-area-inset-bottom)' } } }}>
         <List>
           {more.map((p) => (
-            <ListItemButton key={p.to} selected={pathname === p.to} onClick={() => go(p.to)}>
+            <ListItemButton key={p.to} selected={isAt(pathname, p.to)} onClick={() => go(p.to)}>
               <ListItemIcon>{p.icon}</ListItemIcon>
               <ListItemText primary={p.label} />
             </ListItemButton>

@@ -1,5 +1,5 @@
 """The daily purge, as purge_login, which can run the purge and nothing else: accounts closed more than 30 days ago,
-then expired sessions, invites and reset links.
+then expired sessions, invites, reset links and AI app connections.
 
 Purged ids go to PURGE_LOG, outside the database, so that after restoring an older backup `--repurge` deletes those
 accounts again. Keep PURGE_LOG at least as long as your oldest backup.
@@ -60,6 +60,11 @@ def purge_expired_sign_in(engine) -> int:
         return conn.execute(text("select purge_expired_sign_in()")).scalar_one()
 
 
+def purge_mcp(engine) -> int:
+    with engine.begin() as conn:
+        return conn.execute(text("select purge_mcp()")).scalar_one()
+
+
 def purge_usage(engine) -> int:
     with engine.begin() as conn:
         return conn.execute(text("select purge_usage()")).scalar_one()
@@ -79,6 +84,7 @@ if __name__ == "__main__":
         errors = []
         for name, step in (("purged {} accounts", lambda: len(run_purge(eng))),
                            ("deleted {} expired sessions", lambda: purge_expired_sign_in(eng)),
+                           ("deleted {} old AI app connections", lambda: purge_mcp(eng)),
                            ("deleted {} old usage numbers", lambda: purge_usage(eng))):
             try:                    # one step failing doesn't skip the other
                 print(name.format(step()))

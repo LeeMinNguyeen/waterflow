@@ -65,3 +65,31 @@ def test_username_changes_are_rate_limited(client):
 def test_a_vietnamese_export_names_every_table_in_vietnamese():
     from app.domain.export import VI
     assert VI["installment plans"] == "trả góp"
+
+
+def test_edit_history_export_names(client):
+    import csv
+    import io
+    import zipfile
+    u = signed_up(client)
+    bid, _ = new_book_with_accounts(client, u)
+    other, _ = new_book_with_accounts(client, u)
+    base = f"/v1/books/{bid}"
+    account, category, txn = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+
+    def make(book, name, group):
+        assert client.post(f"/v1/books/{book}/contacts", headers=auth(u), json={"id": account, "name": name}).status_code == 201
+        assert client.post(f"/v1/books/{book}/categories", headers=auth(u), json={
+            "id": category, "name": group, "kind": "expense", "color": "#2563EB"}).status_code == 201
+
+    make(bid, "Old friend", "Old food")
+    client.post(f"{base}/transactions", headers=auth(u), json={"id": txn, "type": "expense", "occurred_on": "2026-10-05",
+                "category_id": category, "entries": [{"account_id": account, "amount": -1}]})
+    client.delete(f"{base}/transactions/{txn}?version=1", headers=auth(u))
+    assert client.delete(f"{base}/contacts/{account}?version=1", headers=auth(u)).json()["deleted"]
+    assert client.delete(f"{base}/categories/{category}?version=1", headers=auth(u)).json()["deleted"]
+    make(other, "Elsewhere", "Elsewhere too")
+
+    archive = zipfile.ZipFile(io.BytesIO(client.get("/v1/me/export", headers=auth(u)).content))
+    rows = list(csv.DictReader(io.StringIO(archive.read("edit_history.csv").decode("utf-8-sig"))))
+    assert {(r["Category"], r["Amounts"]) for r in rows if "-1 VND" in r["Amounts"]} == {("", "account since deleted: -1 VND")}

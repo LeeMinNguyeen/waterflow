@@ -414,6 +414,60 @@ def test_a_transaction_deleted_meanwhile_is_still_a_conflict(client):
     assert (r.status_code, r.json()) == (409, {"detail": "conflict"})
 
 
+def test_each_transaction_carries_its_accounts_balances_after_it(client):
+    """R-TXN-13: every listed transaction has, for each account it touches, that account's whole balance after it, in
+    the account's currency, in the list's order (date, time, then when it was saved), whatever the filter and page."""
+    u = signed_up(client)
+    bid, accts = new_book_with_accounts(client, u)
+    cash, bank = accts["Cash"], accts["Bank"]
+    usd = _account(client, u, bid, currency="USD", opening_balance=10_000, opened_on="2026-10-01")
+    base = f"/v1/books/{bid}/transactions"
+    food = add_category(client, u, bid, "Food")
+
+    def add(kind, day, entries, at="08:00", **extra):
+        r = client.post(base, headers=auth(u), json={"id": str(uuid.uuid4()), "type": kind, "occurred_on": day,
+                                                     "occurred_time": at, "entries": entries, **extra})
+        assert r.status_code == 201, r.text
+        return r.json()["id"]
+
+    first = add("expense", "2026-10-03", [{"account_id": cash, "amount": -65_000}], category_id=food["id"])
+    second = add("expense", "2026-10-03", [{"account_id": cash, "amount": -5_000}])
+    move = add("transfer", "2026-10-04", [{"account_id": bank, "amount": -2_000_000}, {"account_id": cash, "amount": 2_000_000}])
+    dollars = add("expense", "2026-10-05", [{"account_id": usd, "amount": -250}])
+    earlier = add("expense", "2026-10-02", [{"account_id": cash, "amount": -30_000}])
+
+    def after(**params):
+        page = client.get(base, headers=auth(u), params=params)
+        assert page.status_code == 200, page.text
+        return {t["id"]: {b["account_id"]: b["balance"] for b in t["balances_after"]} for t in page.json()["items"]}
+
+    everything = after()
+    assert everything[earlier] == {cash: 970_000}
+    assert everything[first] == {cash: 905_000}
+    assert everything[second] == {cash: 900_000}
+    assert everything[move] == {bank: 3_000_000, cash: 2_900_000}
+    assert everything[dollars] == {usd: 9_750}
+
+    accounts = {a["id"]: a["balance"] for a in client.get(f"/v1/books/{bid}/accounts", headers=auth(u)).json()}
+    newest = {}
+    for balances in reversed(list(everything.values())):
+        newest.update(balances)
+    assert newest == {a: accounts[a] for a in (cash, bank, usd)}
+
+    assert after(category_id=food["id"]) == {first: {cash: 905_000}}
+    assert after(account_id=bank)[move] == {bank: 3_000_000, cash: 2_900_000}
+    listed = client.get(base, headers=auth(u), params={"account_id": bank}).json()["items"]
+    assert [t["running_balance"] for t in listed] == [3_000_000, 5_000_000]
+
+    page1 = client.get(base, headers=auth(u), params={"limit": 4}).json()
+    page2 = client.get(base, headers=auth(u), params={"limit": 4, "after": page1["next"]}).json()
+    paged = {t["id"]: {b["account_id"]: b["balance"] for b in t["balances_after"]} for t in page1["items"] + page2["items"]}
+    assert paged == everything
+
+    stranger = signed_up(client)
+    assert client.get(base, headers=auth(stranger)).status_code == 404
+
+
 def test_who_saved_each_transaction_is_named_everywhere_it_shows(client, database):
     """Members by username; accounts deleted since, each as its own "Deleted user"."""
     owner = signed_up(client)
@@ -615,4 +669,64 @@ def test_a_restore_is_refused_when_an_older_deletion_is_numbered_higher(client, 
                        " and action = 'created'"), {"t": tid, "v": again})
         c.execute(text("update transaction_history set version = 1 where transaction_id = :t and version = :v"
                        " and action = 'deleted'"), {"t": tid, "v": again})
+    assert client.post(f"{base}/{tid}/restore", headers=auth(u)).status_code == 404
+
+
+def test_a_restored_purchase_keeps_its_plan(client):
+    u = signed_up(client)
+
+    def card_purchase():
+        bid, _ = new_book_with_accounts(client, u)
+        card, buy = str(uuid.uuid4()), str(uuid.uuid4())
+        client.post(f"/v1/books/{bid}/accounts", headers=auth(u), json={"id": card, "name": "Visa", "kind": "credit_card",
+                                                                       "opened_on": "2026-08-01", "statement_day": 20,
+                                                                       "payment_due_day": 5})
+        client.post(f"/v1/books/{bid}/transactions", headers=auth(u), json={
+            "id": buy, "type": "expense", "occurred_on": "2026-10-01", "entries": [{"account_id": card, "amount": -3_000_000}]})
+        return bid, buy
+
+    def plan(bid, pid, buy):
+        r = client.post(f"/v1/books/{bid}/installments", headers=auth(u), json={"id": pid, "transaction_id": buy, "months": 3,
+                                                                              "converted_on": "2026-10-01", "fee": 90_000})
+        assert r.status_code == 201, r.text
+
+    (bid, buy), (other, theirs), pid = card_purchase(), card_purchase(), str(uuid.uuid4())
+    def fees():
+        card = client.get(f"/v1/books/{bid}/installments", headers=auth(u)).json()[0]["account_id"]
+        return client.get(f"/v1/books/{bid}/accounts/{card}/bill", headers=auth(u)).json()["fees"]
+
+    plan(bid, pid, buy)
+    fee = fees()[0]
+    card = client.get(f"/v1/books/{bid}/installments", headers=auth(u)).json()[0]["account_id"]
+    assert client.post(f"/v1/books/{bid}/transactions", headers=auth(u), json={"id": fee["transaction_id"], "type": "expense",
+        "occurred_on": "2026-10-20", "entries": [{"account_id": card, "amount": -fee["amount"]}]}).status_code == 201
+    client.delete(f"/v1/books/{bid}/transactions/{buy}?version=1", headers=auth(u))
+    plan(other, pid, theirs)
+    assert client.post(f"/v1/books/{bid}/transactions/{buy}/restore", headers=auth(u)).status_code == 200
+    back = client.get(f"/v1/books/{bid}/installments", headers=auth(u)).json()
+    assert [(p["transaction_id"], p["months"]) for p in back] == [(buy, 3)]
+    assert fees() == []
+
+    card = client.get(f"/v1/books/{other}/installments", headers=auth(u)).json()[0]["account_id"]
+    due, = client.get(f"/v1/books/{other}/accounts/{card}/bill", headers=auth(u)).json()["fees"]
+    assert due["transaction_id"] != fee["transaction_id"]
+    r = client.post(f"/v1/books/{other}/transactions", headers=auth(u), json={"id": due["transaction_id"], "type": "expense",
+        "occurred_on": "2026-10-20", "entries": [{"account_id": card, "amount": -due["amount"]}]})
+    assert r.status_code == 201, r.text
+    assert client.get(f"/v1/books/{other}/accounts/{card}/bill", headers=auth(u)).json()["fees"] == []
+
+
+def test_a_restore_uses_only_the_version_that_was_deleted(client, database):
+    u = signed_up(client)
+    bid, accounts = new_book_with_accounts(client, u)
+    tid, base = str(uuid.uuid4()), f"/v1/books/{bid}/transactions"
+    made = client.post(base, headers=auth(u), json={"id": tid, "type": "expense", "occurred_on": "2026-10-05",
+                                                    "entries": [{"account_id": accounts["Cash"], "amount": -100}]}).json()
+    assert client.put(f"{base}/{tid}", headers=auth(u), json={
+        "type": "expense", "occurred_on": "2026-10-05", "version": 1,
+        "entries": [{**made["entries"][0], "amount": -200}]}).status_code == 200
+    assert client.delete(f"{base}/{tid}?version=2", headers=auth(u)).status_code == 204
+    with database.connect() as c:
+        c.execute(text("delete from transaction_history where transaction_id = :t and action = 'edited'"), {"t": tid})
+    assert client.get(f"{base}/deleted", headers=auth(u)).json() == []
     assert client.post(f"{base}/{tid}/restore", headers=auth(u)).status_code == 404

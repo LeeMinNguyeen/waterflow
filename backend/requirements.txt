@@ -4,7 +4,9 @@ uvicorn[standard]==0.54.0
 SQLAlchemy==2.1.4
 psycopg[binary]==3.3.6
 tzdata==2026.5          # IANA timezones for validation; the slim image has no system copy
+cryptography==51.0.1     # AI provider keys, encrypted at rest
 argon2-cffi==25.1.0     # self-hosted sign-in: password hashes
 pyotp==2.10.0           # self-hosted sign-in: two-factor codes
 segno==1.6.6           # QR codes: invites and two-factor setup
 python-multipart==0.0.32  # file uploads: restoring a backup from the web app
+mcp==2.4.1              # the Model Context Protocol, for AI apps reading a book

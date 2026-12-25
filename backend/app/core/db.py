@@ -34,17 +34,20 @@ def user_session(user_id: UUID) -> Iterator[Session]:
 
 
 @contextmanager
-def request_session(user_id: UUID) -> Iterator[Session]:
+def request_session(user_id: UUID, ai_save: bool = False) -> Iterator[Session]:
     """Like user_session, for API requests, where the route commits
     (db.commit()) before it returns. FastAPI runs a dependency's cleanup after
     the response is sent, so a commit there could fail (the ledger's shape
     checks run at commit) after the client already got 200. Every transaction
     this session begins gets app.user_id set first, so a route can commit and
-    then read; anything not committed is rolled back when the request ends."""
+    then read; anything not committed is rolled back when the request ends. With `ai_save` the database marks what is
+    written as the Assistant's."""
     with SessionLocal() as session:
         @event.listens_for(session, "after_begin")
         def _set_user(session, transaction, connection):
             connection.execute(text("select set_config('app.user_id', :uid, true)"), {"uid": str(user_id)})
+            if ai_save:
+                connection.execute(text("select set_config('waterflow.ai_save', 'on', true)"))
 
         yield session
 
